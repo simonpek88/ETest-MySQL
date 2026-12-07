@@ -30,7 +30,6 @@
       - Streamlit # 前端框架
       - streamlit-antd-components/extras/keyup # 前端组件库
       - pycryptodome # 数据加密模块
-      - openai/qianfan # A.I.调用模块及文心千帆API调用接口
       - folium/pydeck # 地图可视化
       - python-docx # Word文档操作
       - openpyxl/XlsxWriter # Excel文档操作
@@ -42,7 +41,6 @@
       ![Pandas](https://img.shields.io/badge/Pandas-2.3.1-blue.svg)
       ![Plotly](https://img.shields.io/badge/Plotly-6.2.0-blue.svg)
       ![Openai](https://img.shields.io/badge/Openai-1.98.0-blue.svg)
-      ![Qianfan](https://img.shields.io/badge/Qianfan-0.4.12.3-blue.svg)
       ![Folium](https://img.shields.io/badge/Folium-0.20.0-blue.svg)
       ![Python-docx](https://img.shields.io/badge/Python_docx-1.2.0-blue.svg)
       ![Openpyxl](https://img.shields.io/badge/Openpyxl-3.1.5-blue.svg)
