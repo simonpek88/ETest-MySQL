@@ -41,6 +41,7 @@ examidd
 examresult
 fancywipe
 favques
+feelslike
 fibq
 Fileinfo
 flipcountdown
@@ -74,9 +75,11 @@ mysqldump
 Neue
 nivo
 Objs
+obstime
 openpyxl
 oxml
 pickable
+precip
 pybadges
 pycryptodome
 pydeck
@@ -113,6 +116,11 @@ visitcount
 visitcounter
 VTAB
 wcol
+winddir
+WINDDIRECTIONICON
+windir
+windscale
+windspeed
 Wuqing
 xdsoft
 xfxh
