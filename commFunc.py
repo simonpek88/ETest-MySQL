@@ -482,6 +482,47 @@ def shortAnswerJudge_AI(ques, refAnswer, userAnswer, AIModelName="通义千问")
         return f"【错误】{AIModelName} 判断失败: {e}"
 
 
+def examEvaluate_AI(examText, AIModelName="通义千问"):
+    # 考试评测模块: 接收整份考卷(含每题系统判题结果), 返回 Markdown 格式的强项/弱项/加强建议
+    # AIModelName 可选: 通义千问(默认) / Kimi / DeepSeek
+    try:
+        modelConf = {
+            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus"},
+            "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
+            "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
+        }
+        conf = modelConf.get(AIModelName)
+        if not conf:
+            return ""
+        aikey = getEncryptKeys(conf["key"])
+        prompt = ("你是一名有经验的考试辅导老师。我会提供一份完整考卷：题型、题干、选项、标准答案、用户答案、系统已按 qAnswer 判定的正确性，以及已有解析。\n"
+                  "说明：选择题 qAnswer/userAnswer 中的 0-3 对应选项 A-D，判断题 0 表示错误、1 表示正确；「系统判定」已经按 qAnswer 得出，请以此为准。\n\n"
+                  "请写一段自然、具体、像老师当面反馈的评测，不要套模板，不要用「一、二、三」这类机械编号，也不要把每一节都堆成清单。\n"
+                  "内容要求：\n"
+                  "- 先用一小段说明整体情况和推断依据：答对/答错了哪些题，从这些题能看出什么\n"
+                  "- 再讲强项：哪些知识点或题型掌握得不错，用具体题号或题干关键词支撑\n"
+                  "- 再讲弱项：哪些知识点或题型明显薄弱，用具体错题支撑\n"
+                  "- 最后给出可操作的加强建议和易错提醒，并自然收束一个总体评价\n\n"
+                  "表达要求：\n"
+                  "- 像给学员的评语，语气平实、有针对性，避免空泛套话和夸张措辞\n"
+                  "- 每个判断都要能在给定数据里找到依据，不臆造题目中未出现的知识点\n"
+                  "- 输出 Markdown，但不要用 # 或 ## 大标题；可以用加粗短语或三级标题（###）分隔小节，段落之间空行\n"
+                  "- 每个小节 2-4 句，重点信息用加粗标出")
+        client = OpenAI(api_key=aikey, base_url=conf["base_url"])
+        response = client.chat.completions.create(
+            model=conf["model"],
+            messages=[
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": examText},
+            ],
+            stream=False
+        )
+        return response.choices[0].message.content
+    except Exception as e:
+        logging.error(f"An error occurred while evaluating exam with {AIModelName}: {e}")
+        return f"【错误】{AIModelName} 评测失败: {e}"
+
+
 def CreateExamTable(tablename, examRandom):
     # 查询数据库中是否存在该表（MySQL）
     sql = f"SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{tablename}'"

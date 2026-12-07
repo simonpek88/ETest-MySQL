@@ -32,10 +32,11 @@ from streamlit_timeline import st_timeline
 from xlsxwriter.workbook import Workbook
 
 from commFunc import (GenerExam, deepseek_AI, deepseek_AI_GenerQues,
-                      execute_sql, execute_sql_and_commit, fibJudge_AI,
-                      getParam, getUserEDKeys, kimi_AI, kimi_AI_GenerQues,
-                      shortAnswerJudge_AI, tongyi_AI, tongyi_AI_fib,
-                      tongyi_AI_GenerQues, updateActionUser, updatePyFileinfo)
+                      examEvaluate_AI, execute_sql, execute_sql_and_commit,
+                      fibJudge_AI, getParam, getUserEDKeys, kimi_AI,
+                      kimi_AI_GenerQues, shortAnswerJudge_AI, tongyi_AI,
+                      tongyi_AI_fib, tongyi_AI_GenerQues, updateActionUser,
+                      updatePyFileinfo)
 from commModules import (ClearTables, clearModifyQues, get_update_content,
                          getStationCNALL, getVerInfo, reviseQues)
 from gd_weather import get_city_weather
@@ -3727,7 +3728,7 @@ def getAllStations():
 
 def demo1():
     st.subheader(":orange[A.I. 填空题答案判断]", divider="rainbow")
-    st.caption("整体语义判断, 而非逐字比较。多个空请用英文分号 ; 间隔")
+    st.caption("整体语义判断, 而非逐字比较。多个空请用英文分号 ; 间隔 (Demo)")
     col1, col2 = st.columns([1, 3])
     with col1:
         AIModelName = st.radio("选择判断模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False)
@@ -3752,7 +3753,7 @@ def demo1():
 
 def demo2():
     st.subheader(":orange[A.I. 简答题答案判断]", divider="rainbow")
-    st.caption("整体语义判断, 并核对关键点覆盖情况")
+    st.caption("整体语义判断, 并核对关键点覆盖情况 (Demo)")
     col1, col2 = st.columns([1, 3])
     with col1:
         AIModelName = st.radio("选择判断模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False)
@@ -3775,38 +3776,145 @@ def demo2():
                 st.error("判断失败, 请检查对应模型的 API 密钥配置或稍后重试")
 
 
+def demo3_split_answer(value):
+    text = "" if value is None else str(value)
+    return [x.strip() for x in text.replace("；", ";").split(";") if x.strip()]
+
+
+def demo3_is_correct(qType, qAnswer, userAnswer):
+    if qType == "填空题":
+        std = "" if qAnswer is None else str(qAnswer)
+        user = "" if userAnswer is None else str(userAnswer)
+        return std.replace(" ", "").lower() == user.replace(" ", "").lower()
+    std, user = demo3_split_answer(qAnswer), demo3_split_answer(userAnswer)
+    if not std or not user:
+        return False
+    if qType == "多选题":
+        return sorted(set(std)) == sorted(set(user))
+    return std == user
+
+
+def demo3_format_answer(qType, qOption, answer):
+    parts = demo3_split_answer(answer)
+    if qType == "判断题":
+        labels = ("正确", "错误")
+        return "、".join(labels[int(p)] if p.isdigit() and int(p) < len(labels) else p for p in parts)
+    if qType in ("单选题", "多选题", "选择题"):
+        options = [o.strip() for o in str(qOption or "").replace("；", ";").split(";")]
+        texts = []
+        for p in parts:
+            if p.isdigit() and 0 <= int(p) < len(options):
+                idx = int(p)
+                letter = chr(65 + idx) if idx < 26 else str(idx + 1)
+                texts.append(f"{letter}. {options[idx]}")
+            else:
+                texts.append(p)
+        return "、".join(texts)
+    return "；".join(parts)
+
+
+def demo3():
+    st.subheader(":orange[A.I. 考试评测]", divider="rainbow")
+    st.caption("数据来源: exam_final_考试后评测_Example; 先按测试者逐题判定, 再由 A.I.诊断强项与弱项 (Demo)")
+    col1, col2 = st.columns([1, 3])
+    with col1:
+        AIModelName = st.radio("选择评测模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False)
+    with col2:
+        st.markdown("**评测依据**: 题型、题干、选项、标准答案、用户答案、判题结果及已有解析。\n\n点击“开始评测”将整份考卷和用户每题是否正确发送给 A.I.")
+    if not st.button("开始评测", type="primary"):
+        return
+
+    sql = ("SELECT TABLE_NAME FROM information_schema.TABLES "
+           "WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = LOWER(%s)")
+    tables = execute_sql(cur, sql, ("exam_final_考试后评测_Example",))
+    if not tables:
+        st.error("未找到数据表 exam_final_考试后评测_Example, 请检查数据库")
+        return
+    tableName = tables[0][0]
+
+    sql = (f"SELECT ID, Question, qOption, qAnswer, qType, qAnalysis, userAnswer "
+           f"FROM `{tableName}` WHERE userAnswer IS NOT NULL AND userAnswer <> '' ORDER BY ID")
+    rows = execute_sql(cur, sql)
+    if not rows:
+        st.warning("该表中暂无已作答的考试记录")
+        return
+
+    wrongLines, examLines = [], []
+    rightCount = 0
+    for row in rows:
+        qid, question, qOption, qAnswer, qType, qAnalysis, userAnswer = row
+        qType = "" if qType is None else str(qType).strip()
+        correct = demo3_is_correct(qType, qAnswer, userAnswer)
+        if correct:
+            rightCount += 1
+        stdText = demo3_format_answer(qType, qOption, qAnswer)
+        userText = demo3_format_answer(qType, qOption, userAnswer)
+        if qType in ("单选题", "多选题", "选择题"):
+            optionText = " / ".join(
+                f"{chr(65 + i)}. {o.strip()}"
+                for i, o in enumerate(str(qOption or "").replace("；", ";").split(";"))
+                if o.strip()
+            )
+        else:
+            optionText = ""
+        analysisText = "" if qAnalysis is None else str(qAnalysis).strip()[:1200]
+
+        if not correct:
+            wrongLines.append(
+                f"【第{qid}题 | {qType}】\n"
+                f"题目: {question}\n"
+                + (f"选项: {optionText}\n" if optionText else "")
+                + f"正确答案: {stdText}\n用户答案: {userText}\n"
+                + (f"解析: {analysisText}\n" if analysisText else "")
+            )
+        examLines.append(
+            f"【第{qid}题 | {qType}】\n"
+            f"题目: {question}\n"
+            + (f"选项: {optionText}\n" if optionText else "")
+            + f"标准答案(qAnswer): {qAnswer} -> {stdText}\n"
+            + f"用户答案(userAnswer): {userAnswer} -> {userText}\n"
+            + f"系统判定: {'正确' if correct else '错误'}\n"
+            + (f"解析: {analysisText}\n" if analysisText else "")
+        )
+
+    wrongCount = len(rows) - rightCount
+    summary = (f"总题数: {len(rows)} | 正确: {rightCount} | 错误: {wrongCount} | "
+               f"正确率: {rightCount / len(rows):.0%}")
+    wrongText = summary + "\n\n" + ("\n".join(wrongLines) if wrongLines else "全部答对, 暂无错题。")
+    examText = f"考试概览: {summary}\n\n" + "\n\n".join(examLines)
+
+    #st.markdown("**错误题目 / 正确答案 / 用户答案**")
+    st.title("错误题目 / 正确答案 / 用户答案")
+    st.text_area("", value=wrongText, height=340, key="demo3_wrong_text")
+
+    with st.spinner(f"正在使用 :red[{AIModelName}] 评测整份考卷..."):
+        result = examEvaluate_AI(examText, AIModelName)
+    if not result:
+        st.error("评测失败, 请检查对应模型的 API 密钥配置或稍后重试")
+        return
+    if result.startswith("【错误】"):
+        st.error(result)
+        return
+
+    st.markdown("<style>"
+                "div[data-testid='stMarkdownContainer'] h1,"
+                "div[data-testid='stMarkdownContainer'] h2{font-size:1.2rem!important;line-height:1.6!important;margin:0.6rem 0 0.3rem!important}"
+                "div[data-testid='stMarkdownContainer'] h3{font-size:1.1rem!important;margin:0.5rem 0 0.25rem!important}"
+                "div[data-testid='stMarkdownContainer'] p,"
+                "div[data-testid='stMarkdownContainer'] li{font-size:1.15rem!important;line-height:1.85!important}"
+                "textarea{font-size:1.1rem!important;line-height:1.7!important}"
+                "</style>", unsafe_allow_html=True)
+    #st.markdown("**A.I. 评测报告**")
+    st.title("A.I. 评测报告 :blue[cool] :sunglasses:")
+    st.markdown(result)
+
+
 def displayUserManual():
     pdfFile = "./Demo/ETest使用手册.pdf"
     with open(pdfFile, "rb") as f:
         base64_pdf = base64.b64encode(f.read()).decode('utf-8')
     pdf_display = f'<embed src="data:application/pdf;base64,{base64_pdf}" width="800" height="1000" type="application/pdf">'
     st.markdown(pdf_display, unsafe_allow_html=True)
-
-
-def aiGenerate_Image():
-    st.subheader(":green[A.I.文字生图]", divider="rainbow")
-    st.markdown("严禁使用敏感词汇, 包括但不限于： \n\t:red[**涉及国家安全的信息；\n\t涉及政治与宗教类的信息；\n\t涉及暴力与恐怖主义的信息；\n\t涉及黄赌毒类的信息；\n\t涉及不文明的信息等**]")
-    genImageMode = sac.segmented(
-        items=[
-            sac.SegmentedItem(label="通义万相"),
-        ], label="可选LLM大模型", index=0, align="start", color="red"
-    )
-    txt_generate_image = st.text_input("输入文字，点击按钮即可生成图片", placeholder="一只坐着的橘黄色的猫，表情愉悦，活泼可爱，逼真准确，请勿包含敏感词汇")
-    if genImageMode == "通义万相":
-        txt_generate_image_neg = st.text_input("用来描述不希望在画面中看到的内容", placeholder="低分辨率、错误、最差质量、低质量、残缺、多余的手指、比例不良等")
-    btn_generate_image = st.button("生成图片")
-    if btn_generate_image and txt_generate_image != "":
-        result = [False, ""]
-        AIGMInfo = st.empty()
-        with AIGMInfo.container():
-            st.info(f"正在使用 :green[{genImageMode}] 生成图片, 请稍等...")
-        if genImageMode == "通义万相":
-            result = tywx_generate_image(txt_generate_image.strip(), txt_generate_image_neg.strip())
-        if result[0]:
-            st.image(result[1])
-        else:
-            st.error(f"生成失败: {result[1]}")
-        AIGMInfo.empty()
 
 
 def display_weather(city_code):
@@ -4251,13 +4359,13 @@ if st.session_state.logged_in:
         demo1()
     elif selected == "简答题Demo":
         demo2()
+    elif selected == "考试评测Demo":
+        demo3()
     elif selected == "Changelog":
         changelog()
     elif selected == "Readme":
         aboutReadme()
     elif selected == "使用手册":
         displayUserManual()
-    elif selected == "彩蛋":
-        aiGenerate_Image()
     elif selected == "关于...":
         aboutInfo()
