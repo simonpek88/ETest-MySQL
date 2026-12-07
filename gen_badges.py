@@ -67,11 +67,6 @@ def gen_badge(conn, cur, badge_text_pack, db_type='MySQL', app_name='app_name', 
         cur.execute("SELECT VERSION()")
         # 获取查询结果
         db_ver = cur.fetchone()[0]
-    elif db_type == 'sqlite3':
-        # 执行查询以获取 SQLite 版本号
-        cur.execute("SELECT sqlite_version()")
-        # 获取查询结果
-        db_ver = cur.fetchone()[0]
     else:
         db_ver = 'unknown'
     if check_is_changed(conn, cur, db_type, db_ver, f'{badge_folder}/{db_type}-badge.svg'):
@@ -96,7 +91,7 @@ def gen_support_Ukraine():
 
 def gen_github_commit_badge():
     try:
-        url = "https://img.shields.io/github/commit-activity/t/simonpek88/ETest-SQLite.svg"
+        url = "https://img.shields.io/github/commit-activity/t/simonpek88/ETest-MySQL.svg"
         response = requests.get(url, timeout=30)
 
         if response.status_code == 200:

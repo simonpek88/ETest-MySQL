@@ -95,7 +95,7 @@
 
 ## Git Repository
 
-[E-Test 考试系统](https://github.com/simonpek88/ETest-SQLite.git)
+[E-Test 考试系统](https://github.com/simonpek88/ETest-MySQL.git)
 
 ## License
 

@@ -404,8 +404,9 @@ def actDelTable():
 
 def delStaticExamTable():
     flagExistTable = False
-    sql = "SELECT name from sqlite_master where type = 'table' and name like 'exam_%'"
-    tempTable = execute_sql(cur, sql)
+    sql = ("SELECT TABLE_NAME FROM information_schema.TABLES "
+           "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE %s")
+    tempTable = execute_sql(cur, sql, ('exam_%',))
     if tempTable:
         st.subheader("删除静态题库", divider="red")
         for row in tempTable:
@@ -424,9 +425,10 @@ def resultExcel():
     # 初始化两个空列表，用于存储试卷结果
     examResultPack, examResultPack2 = [], []
     # 构造SQL查询语句，查询所有以"exam_final_"开头的表名
-    sql = "SELECT name from sqlite_master where type = 'table' and name like 'exam_final_%'"
+    sql = ("SELECT TABLE_NAME FROM information_schema.TABLES "
+           "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE %s")
     # 执行SQL查询，获取结果
-    tempTable = execute_sql(cur, sql)
+    tempTable = execute_sql(cur, sql, ('exam_final_%',))
     # 如果查询结果不为空
     if tempTable:
         for row in tempTable:
@@ -860,8 +862,9 @@ def actDelExamTable():
 
 def delExamTable():
     flagExistTable = False
-    sql = "SELECT name from sqlite_master where type = 'table' and name like 'exam_%'"
-    tempTable = execute_sql(cur, sql)
+    sql = ("SELECT TABLE_NAME FROM information_schema.TABLES "
+           "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE %s")
+    tempTable = execute_sql(cur, sql, ('exam_%',))
     if tempTable:
         st.subheader("删除试卷", divider="red")
         for row in tempTable:
@@ -3138,12 +3141,13 @@ def addStation():
         sql = "SELECT ID from stations where Station = '" + sn + "'"
         if execute_sql(cur, sql):
             # 查询是否存在以站室名称命名的临时表
-            sql = f"SELECT * from sqlite_master where type = 'table' and name = 'setup_{sn}'"
-            tempTable = execute_sql(cur, sql)
+            sql = ("SELECT TABLE_NAME FROM information_schema.TABLES "
+                   "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s")
+            tempTable = execute_sql(cur, sql, (f"setup_{sn}",))
             if not tempTable:
                 # 如果不存在，则创建临时表
                 sql = """CREATE TABLE exampleTable (
-                            ID integer not null primary key autoincrement,
+                            ID INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
                             paramName text not null,
                             param integer,
                             paramType text not null
@@ -4331,8 +4335,9 @@ if st.session_state.logged_in:
                     tablename = "morepractise"
                 else:
                     tablename = f"exam_final_{st.session_state.StationCN}_{st.session_state.userName}_{queryExamName}"
-                sql = "SELECT * from sqlite_master where type = 'table' and name = '" + tablename + "'"
-                tempTable = execute_sql(cur, sql)
+                sql = ("SELECT TABLE_NAME FROM information_schema.TABLES "
+                       "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s")
+                tempTable = execute_sql(cur, sql, (tablename,))
                 if tempTable:
                     queryExamAnswer(tablename)
                 else:
