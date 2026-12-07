@@ -304,9 +304,11 @@ def login():
                         # 更新登录记录
                         login_record()
                         ClearTables()
-                        # transform Key to Encrypt(temporary)
-                        #print(getUserEDKeys("", "enc"))
-                        st.set_page_config(layout="wide")
+                        st.set_page_config(
+                            page_title="ETest",
+                            page_icon=":open_book:",
+                            layout="wide",
+                        )
                         st.rerun()
                     else:
                         # 如果密码验证成功但登录失败
