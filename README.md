@@ -21,7 +21,7 @@
 ## Install
 
 1. 下载并安装[Python](https://www.python.org/)(3.9<=版本<=3.13)
-2. 下载并安装[MySQL](https://dev.mysql.com/downloads/mysql/)(8.4.5)
+2. 下载并安装[MySQL](https://dev.mysql.com/downloads/mysql/)(8.4.9)
 3. 克隆仓库到本地或者解压提供的源代码包
 4. 配置环境变量, 将Python和Streamlit的安装路径添加到环境变量中
 5. 安装依赖
@@ -37,7 +37,7 @@
       - ...
 
       ![Python](https://img.shields.io/badge/Python-3.12.6-blue.svg)
-      ![MySQL](https://img.shields.io/badge/MySQL-8.4.5-blue.svg)
+      ![MySQL](https://img.shields.io/badge/MySQL-8.4.9-blue.svg)
       ![Streamlit](https://img.shields.io/badge/Streamlit-1.68.0-blue.svg)
       ![Pandas](https://img.shields.io/badge/Pandas-2.3.1-blue.svg)
       ![Plotly](https://img.shields.io/badge/Plotly-6.2.0-blue.svg)
