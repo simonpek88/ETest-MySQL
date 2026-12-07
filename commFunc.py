@@ -1,12 +1,13 @@
 # coding utf-8
 import base64
+import hmac
+import json
 import logging
 import os
 import random
 import time
-from hashlib import md5
+from hashlib import md5, sha256
 
-import qianfan
 import requests
 from Crypto import Random
 from Crypto.Cipher import AES
@@ -139,6 +140,26 @@ def getUserEDKeys(userStr, edType):
 
     # 返回加密或解密后的字符串
     return strED
+
+
+def gen_jwt():
+    # 和风天气(QWeather) JWT 鉴权: 以 hf_jwt_id 作为 sub, 使用 hf_jwt_key 进行 HS256 签名
+    jwt_id = getEncryptKeys("hf_jwt_id")
+    jwt_key = getEncryptKeys("hf_jwt_key")
+    now = int(time.time())
+    header = {"alg": "HS256", "typ": "JWT"}
+    payload = {"sub": jwt_id, "iat": now, "exp": now + 1800}
+
+    def b64url(data):
+        return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+    signing_input = (
+        b64url(json.dumps(header, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+        + b"."
+        + b64url(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+    )
+    signature = hmac.new(jwt_key.encode("utf-8"), signing_input, sha256).digest()
+    return (signing_input + b"." + b64url(signature)).decode("utf-8")
 
 
 def generContent(ques, option, quesType):
