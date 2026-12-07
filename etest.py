@@ -15,6 +15,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import pydeck as pdk
 import streamlit as st
+import streamlit.components.v1 as components
 import streamlit_antd_components as sac
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -2949,7 +2950,7 @@ def displayTimeCountdown():
                 st.warning(f"⚠️ :red[考试剩余时间已不足{int(remainingTime / 60) + 1}分钟, 请抓紧时间完成考试!]")
             with info1:
                 if remindTimeText != "":
-                    st.iframe(remindTimeText, height=94)
+                    components.html(remindTimeText, height=94)
         sql = f"SELECT count(ID) from {st.session_state.examFinalTable} where userAnswer <> ''"
         acAnswer1 = execute_sql(cur, sql)[0][0]
         sql = f"SELECT count(ID) from {st.session_state.examFinalTable} where userAnswer = ''"
@@ -2967,22 +2968,22 @@ def displayTimeCountdown():
 
 @st.fragment
 def displayBigTime():
-    st.iframe(open("./MyComponentsScript/Clock-Big.txt", "r", encoding="utf-8").read(), height=140)
+    components.html(open("./MyComponentsScript/Clock-Big.txt", "r", encoding="utf-8").read(), height=140)
 
 
 @st.fragment
 def displaySmallTime():
-    st.iframe(open("./MyComponentsScript/Clock-Small.txt", "r", encoding="utf-8").read(), height=34)
+    components.html(open("./MyComponentsScript/Clock-Small.txt", "r", encoding="utf-8").read(), height=34)
 
 
 @st.fragment
 def displaySmallClock():
-    st.iframe(open("./MyComponentsScript/Clock-Number.txt", "r", encoding="utf-8").read(), height=30)
+    components.html(open("./MyComponentsScript/Clock-Number.txt", "r", encoding="utf-8").read(), height=30)
 
 
 @st.fragment
 def displayBigTimeCircle():
-    st.iframe(open("./MyComponentsScript/Clock-Big-Circle.txt", "r", encoding="utf-8").read(), height=260)
+    components.html(open("./MyComponentsScript/Clock-Big-Circle.txt", "r", encoding="utf-8").read(), height=260)
 
 
 @st.fragment
@@ -2990,7 +2991,7 @@ def displayVisitCounter():
     sql = "SELECT pyLM from verinfo where pyFile = 'visitcounter'"
     visitcount = execute_sql(cur, sql)[0][0]
     countScript = (open("./MyComponentsScript/FlipNumber.txt", "r", encoding="utf-8").read()).replace("visitcount", str(visitcount))
-    st.iframe(countScript, height=40)
+    components.html(countScript, height=40)
 
 
 @st.fragment
@@ -3015,7 +3016,7 @@ def displayAppInfo(txt_height=400):
     #infoStr = infoStr.replace("用户评价", f"用户评价: {EMOJI[int(likeCM) - 1][0]} {likeCM} I feel {EMOJI[int(likeCM) - 1][1]}")
     update_type, update_content = get_update_content(f"./CHANGELOG.md")
     infoStr = infoStr.replace("更新内容", f"更新内容: {update_type} - {update_content}")
-    st.iframe(infoStr, height=txt_height)
+    components.html(infoStr, height=txt_height)
 
 
 @st.fragment
@@ -3905,6 +3906,7 @@ if st.session_state.logged_in:
                     sac.MenuItem('关于', icon='layout-wtf', children=[
                         sac.MenuItem('填空题Demo', icon='view-list'),
                         sac.MenuItem('简答题Demo', icon='view-list'),
+                        sac.MenuItem('考试评测Demo', icon='view-list'),
                         sac.MenuItem('Changelog', icon='view-list'),
                         sac.MenuItem('Readme', icon='github'),
                         sac.MenuItem('使用手册', icon='question-diamond'),
