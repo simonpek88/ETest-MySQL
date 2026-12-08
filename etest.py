@@ -639,7 +639,7 @@ def questoWord():
                 ], index=None, return_index=True
             )
             if step is not None:
-                st.image(f"./Images/help/OutputFile{step}.png", caption=f"操作步骤{step + 1}")
+                st.image(f"./Images/help/OutputFile{step}.png", caption=f"操作步骤{step + 1}", alt=f"操作步骤{step + 1}示意图")
         else:
             st.info("请先生成题库")
             quesTable = ""
@@ -1620,7 +1620,7 @@ def displayUserRanking():
     #fig.update_layout(font=dict(family="Courier New, monospace", size=18))
     fig.update_layout(title_text=f"{boardType[:-1]}刷题榜")
     with itemArea.container(border=True):
-        st.plotly_chart(fig, theme="streamlit")
+        st.plotly_chart(fig, theme="streamlit", alt=f"{boardType[:-1]}刷题榜柱状图")
         #st.bar_chart(data=pd.DataFrame({"用户": xData, "试题数": yData}), x="用户", y="试题数", color=(155, 17, 30))
     if boardType == "站室榜" and int(rows[0][2]) > 0:
         if heatmap == "Pydeck":
@@ -1661,7 +1661,8 @@ def displayUserRanking():
                             coverage=1,
                         ),
                     ],
-                )
+                ),
+                alt="站室刷题量热力地图",
             )
         elif heatmap == "Folium":
             heatData = []
@@ -1811,7 +1812,7 @@ def displayCertificate():
                     execute_sql_and_commit(conn, cur, sql)
 
                     # 显示证书图片
-                    st.image(certFile)
+                    st.image(certFile, alt="考试成绩证书")
 
                     # 提供证书下载按钮
                     with open(certFile, "rb") as file:
@@ -2036,7 +2037,7 @@ def studyinfoDetail():
         ], index=None, return_index=True
     )
     if step is not None:
-        st.image(f"./Images/help/themesetup{step}.png", caption=f"{helpInfo[step]}")
+        st.image(f"./Images/help/themesetup{step}.png", caption=f"{helpInfo[step]}", alt=f"主题设置步骤{step + 1}示意图")
 
     # 显示各章节进度详情
     with st.expander("各章节进度详情", icon=":material/format_list_bulleted:", expanded=True):
@@ -2147,7 +2148,7 @@ def actionUserStatus():
         df.loc[index, "累计活动时间"] = f"{hTime}小时{mTime}分{sTime}秒"
 
     # 使用Streamlit显示DataFrame
-    st.dataframe(df, use_container_width=True)
+    st.dataframe(df, width="stretch")
 
 
 @st.fragment
