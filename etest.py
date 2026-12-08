@@ -2501,7 +2501,7 @@ def updateAnswer(userQuesID):
 
 
 @st.dialog("考试成绩")
-def score_dialog(userScore, passScore):
+def score_dialog(userScore, passScore, correctCount, wrongCount):
     examDate = int(time.mktime(time.strptime(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()), "%Y-%m-%d %H:%M:%S")))
     if userScore >= passScore:
         flagPass = 1
@@ -2510,7 +2510,9 @@ def score_dialog(userScore, passScore):
     st.write(f"考生ID:  {st.session_state.userName}")
     st.write(f"考生姓名: {st.session_state.userCName}")
     st.write(f"考试时间: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(examDate))}")
+    st.divider()
     st.subheader(f"考试成绩: {userScore} 分 / 合格分数线为 {passScore} 分")
+    st.write(f"答对题目数: :green[{correctCount} 题]　答错题目数: :red[{wrongCount} 题]（含未作答）")
     if flagPass == 1:
         st.subheader("考试结果: :blue[通过] 👏")
         st.balloons()
@@ -2541,15 +2543,17 @@ def calcScore():
     quesScore = getParam("单题分值", st.session_state.StationCN)
     passScore = getParam("合格分数线", st.session_state.StationCN)
     userScore = 0
+    correctCount = 0
     sql = f"SELECT qAnswer, qType, userAnswer, Question, qOption, qAnalysis, userName, SourceType from {st.session_state.examFinalTable} where userName = {st.session_state.userName} order by ID"
     rows = execute_sql(cur, sql)
     # 练习模式按照生成试题的80%作为合格分线, 考试模式读取管理员设置的分数线
     if st.session_state.examType == "training":
-        passScore = int(len(rows) * 0.8)
+        passScore = int(len(rows) * quesScore * 0.8)
     for row in rows:
         # [使用大模型评判错误的填空题答案] 该模块不稳定, 强制不使用
         flagAIScore = False
         if row[0].replace(" ", "").lower() == row[2].replace(" ", "").lower():
+            correctCount += 1
             userScore += quesScore
             sql = f"UPDATE users set userRanking = userRanking + 1 where userName = {st.session_state.userName}"
             execute_sql_and_commit(conn, cur, sql)
@@ -2578,6 +2582,7 @@ def calcScore():
                             if st.session_state.debug:
                                 print(f"debug: [{row[3]}] [Q:{row[0]} / A:{row[2]}] / A.I.判断: [{fibAI}]")
                             if fibAI == "正确":
+                                correctCount += 1
                                 userScore += quesScore
                                 sql = f"UPDATE users set userRanking = userRanking + 1 where userName = {st.session_state.userName}"
                                 execute_sql_and_commit(conn, cur, sql)
@@ -2594,8 +2599,9 @@ def calcScore():
                 else:
                     sql = f"UPDATE morepractise set WrongTime = WrongTime + 1, userAnswer = '{row[2]}' where Question = '{row[3]}' and qType = '{row[1]}' and userName = {row[6]} and trainingID <> '{st.session_state.trainingID}'"
                     execute_sql_and_commit(conn, cur, sql)
+    wrongCount = len(rows) - correctCount
     if st.session_state.calcScore:
-        score_dialog(userScore, passScore)
+        score_dialog(userScore, passScore, correctCount, wrongCount)
 
 
 @st.fragment
@@ -3684,7 +3690,7 @@ def displayKeyAction():
     # 检查会话状态中的用户密码是否已重新检查
     if st.session_state.userPwRecheck:
         # 构造SQL查询语句，从keyactionlog表中查询操作日志
-        sql = "SELECT userName, userCName, StationCN, userAction, datetime(actionDate, 'unixepoch', 'localtime') from keyactionlog order by actionDate DESC"
+        sql = "SELECT userName, userCName, StationCN, userAction, FROM_UNIXTIME(actionDate) from keyactionlog order by actionDate DESC"
         # 执行SQL查询
         rows = execute_sql(cur, sql)
         # 如果查询结果不为空
@@ -4150,12 +4156,12 @@ if st.session_state.logged_in:
                     nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
                     submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
                 iCol1, iCol2 = st.columns(2)
-                completedPack, cpStr, cpCount = [], "", 0
+                completedPack, unansweredIDs, cpCount = [], [], 0
                 sql = f"SELECT ID, qType from {st.session_state.examFinalTable} where userAnswer = '' order by ID"
                 rows3 = execute_sql(cur, sql)
                 for row3 in rows3:
                     completedPack.append(f"第{row3[0]}题 [{row3[1]}] 未作答")
-                    cpStr = cpStr + str(row3[0]) + "/"
+                    unansweredIDs.append(str(row3[0]))
                 sql = f"SELECT ID, qType from {st.session_state.examFinalTable} where userAnswer <> '' order by ID"
                 rows3 = execute_sql(cur, sql)
                 for row3 in rows3:
@@ -4166,15 +4172,16 @@ if st.session_state.logged_in:
                 elif quesCount - cpCount > 40:
                     iCol1.caption(f":blue[作答提示:] :red[你还有{quesCount - cpCount}道题未作答, 请尽快完成]")
                 elif quesCount - cpCount > 0:
-                    iCol1.caption(f":blue[作答提示:] :red[{cpStr[:-1]}] :blue[题还未作答, 可以在👉右测下拉列表中跳转]")
+                    unansweredText = "、".join(unansweredIDs)
+                    iCol1.caption(f":blue[作答提示:] :red[还有{quesCount - cpCount}题未作答(第{unansweredText}题), 可以在👉右侧下拉列表中跳转]")
                 else:
                     iCol1.caption(":red[你还未开始答题]")
-                iCol2.selectbox(":green[答题卡] :red[[未答题前置排序]]", completedPack, index=None, on_change=quesGoto, key="chosenID")
+                iCol2.selectbox(":green[答题卡] :red[[未答题前置排序]]", completedPack, index=None, placeholder="选择题目跳转", on_change=quesGoto, key="chosenID")
                 st.divider()
-                if (preButton or nextButton or submitButton or st.session_state.goto) and not st.session_state.confirmSubmit:
+                if (preButton or nextButton or submitButton or st.session_state.goto or st.session_state.flagCompleted) and not st.session_state.confirmSubmit:
                     sql = f"SELECT * from {st.session_state.examFinalTable} where ID = {st.session_state.curQues}"
                     row = execute_sql(cur, sql)[0]
-                    if preButton or nextButton or st.session_state.goto:
+                    if preButton or nextButton or st.session_state.goto or st.session_state.flagCompleted:
                         if st.session_state.goto:
                             st.session_state.goto = False
                             st.write("#### :blue[跳转到指定题号: ]")
