@@ -3,16 +3,18 @@
   <meta charset="UTF-8">
   <style>
     body {
-        background: #f0f2f6;
+        background: transparent;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
     }
     .clock {
         position: relative;
         text-align: center;
-        top: 0%;
         left: 50%;
-        transform: translateX(-50%) translateY(-30%);
+        transform: translateX(-50%) translateY(-15%);
         color: #ef850c;
-        font-size: 22px;
+        font-size: 18px;
         font-family: JetBrains Mono, monospace;
         letter-spacing: 3px;
     }

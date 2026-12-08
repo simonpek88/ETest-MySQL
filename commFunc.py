@@ -608,7 +608,7 @@ def execute_sql_and_commit(conn, cur, sql, params=None):
 
 def getParam(paramName, StationCN):
     # 构造SQL查询语句
-    sql = f"SELECT param from Setup_{StationCN} where paramName = '{paramName}'"
+    sql = f"SELECT param from setup_{StationCN} where paramName = '{paramName}'"
     # 执行SQL查询语句
     cur2.execute(sql)
     # 获取查询结果

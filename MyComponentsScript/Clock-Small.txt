@@ -3,6 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <title>Flipper</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+        }
+    </style>
 </head>
 
 <body>
@@ -201,13 +208,13 @@ function padLeftZero(str) {
 .flip {
     display: inline-block;
     position: relative;
-    width: 15px;
-    height: 25px;
-    line-height: 25px;
+    width: 12px;
+    height: 20px;
+    line-height: 20px;
     border: solid 1px #000;
     border-radius: 2px;
     background: #fff;
-    font-size: 16px;
+    font-size: 13px;
     color: #fff;
     box-shadow: 0 0 6px rgba(0, 0, 0, .5);
     text-align: center;
@@ -386,13 +393,13 @@ function padLeftZero(str) {
 
 .clock {
     text-align: center;
-    margin-bottom: 20px;
+    margin-bottom: 0;
 }
 
 .clock em {
     display: inline-block;
-    line-height: 25px;
-    font-size: 16px;
+    line-height: 20px;
+    font-size: 13px;
     font-style: normal;
     vertical-align: top;
 }

@@ -195,7 +195,7 @@ def get_city_info(ip_address):
 
 @st.fragment
 def login():
-    st.set_page_config(layout="centered")
+    #st.set_page_config(layout="centered")
     # 显示应用名称
     st.markdown(f"<font face='微软雅黑' color=purple size=20><center>**{APPNAME_CN}**</center></font>", unsafe_allow_html=True)
     # 局域网访问, 暂时禁用
@@ -649,9 +649,9 @@ def questoWord():
         for row in rows:
             chapterNamePack.append(row[0])
         outChapterName = st.multiselect("章节", chapterNamePack, default=chapterNamePack)
-    sac.switch(label="复核模式", on_label="On", align='start', size='md', value=False, key="sac_recheck")
+    st.toggle("复核模式", value=False, key="sac_recheck")
     if st.session_state.sac_recheck:
-        sac.switch(label="附加答题解析", on_label="On", align='start', size='md', value=False, key="sac_Analysis")
+        st.toggle("附加答题解析", value=False, key="sac_Analysis")
     else:
         if "sac_Analysis" not in st.session_state:
             st.session_state.sac_Analysis = False
@@ -2976,12 +2976,10 @@ def displayBigTime():
     st.iframe(open("./MyComponentsScript/Clock-Big.txt", "r", encoding="utf-8").read(), height=140)
 
 
-@st.fragment
 def displaySmallTime():
     st.iframe(open("./MyComponentsScript/Clock-Small.txt", "r", encoding="utf-8").read(), height=34)
 
 
-@st.fragment
 def displaySmallClock():
     st.iframe(open("./MyComponentsScript/Clock-Number.txt", "r", encoding="utf-8").read(), height=30)
 
@@ -3200,7 +3198,7 @@ def addUser():
         # 再次创建一个密码输入框，用于确认密码
         userPassword2 = st.text_input("请再次输入密码", max_chars=8, type="password", placeholder="请与上一步输入的密码一致", autocomplete="off")
         # 创建一个开关，用于选择用户类型（管理员/普通用户）
-        userType = sac.switch(label="管理员", on_label="On", align='start', size='md', value=False)
+        userType = st.toggle("管理员", value=False)
         # 清除用户姓名中的多余空格
         userCName = userCName.replace("\n", "").replace("\t", "").strip()
         # 检查所有必填项是否都已填写
@@ -3603,9 +3601,9 @@ def resetPassword():
 
                 # 根据用户类型设置开关
                 if rows[0][1] == "admin" or rows[0][1] == "supervisor":
-                    rUserType = sac.switch(label="管理员", value=True, on_label="On", align='start', size='md')
+                    rUserType = st.toggle("管理员", value=True)
                 elif rows[0][1] == "user":
-                    rUserType = sac.switch(label="管理员", value=False, on_label="On", align='start', size='md')
+                    rUserType = st.toggle("管理员", value=False)
 
                 # 显示重置类型提示
                 st.write("重置类型")
@@ -3966,6 +3964,8 @@ if "logged_in" not in st.session_state:
     login()
 
 if st.session_state.logged_in:
+    st.session_state.clockType = bool(getParam("时钟样式", st.session_state.StationCN))
+    st.session_state.debug = bool(getParam("测试模式", st.session_state.StationCN))
     with st.sidebar:
         if st.session_state.clockType:
             displaySmallTime()
@@ -4247,17 +4247,16 @@ if st.session_state.logged_in:
                 elif row[0] == "考题总数":
                     col6.number_input(row[0], min_value=10, max_value=120, value=row[1], key=f"dasetup_{row[2]}", help="仅对考试有效, 练习模式不受限制")
                 elif row[0] == "合格分数线":
-                    st.slider(row[0], min_value=60, max_value=120, value=row[1], step=10, key=f"dasetup_{row[2]}", help=f"建议为{int(quesScore * quesTotal * 0.8)}分")
+                    st.slider(row[0], min_value=60, max_value=100, value=row[1], step=10, key=f"dasetup_{row[2]}", help=f"建议为{int(quesScore * quesTotal * 0.8)}分")
                 elif row[0] == "同场考试次数限制":
                     col7.number_input(row[0], min_value=1, max_value=5, value=row[1], key=f"dasetup_{row[2]}", help="最多5次")
                 elif row[0] == "考试题库每次随机生成":
-                    #st.toggle(row[0], value=row[1], key=f"dasetup_{row[2]}", help="开启有效, 关闭无效")
-                    sac.switch(label=row[0], value=row[1], key=row[0], on_label="On", align='start', size='md')
+                    st.toggle(row[0], value=bool(row[1]), key=row[0])
                     updateSwitchOption(row[0])
                 elif row[0] == "考试时间":
                     st.slider(row[0], min_value=30, max_value=150, value=row[1], step=15, key=f"dasetup_{row[2]}", help="建议为60-90分钟")
                 elif row[0] == "使用大模型评判错误的填空题答案":
-                    sac.switch(label=row[0], value=row[1], key=row[0], on_label="On", align='start', size='md')
+                    st.toggle(row[0], value=bool(row[1]), key=row[0])
                     updateSwitchOption(row[0])
                 else:
                     st.slider(row[0], min_value=1, max_value=150, value=row[1], key=f"dasetup_{row[2]}")
@@ -4281,7 +4280,7 @@ if st.session_state.logged_in:
             sql = f"SELECT paramName, param from setup_{st.session_state.StationCN} where paramType = 'questype' order by ID"
             rows = execute_sql(cur, sql)
             for row in rows:
-                sac.switch(label=row[0], value=row[1], key=row[0], on_label="On", align='start', size='md')
+                st.toggle(row[0], value=bool(row[1]), key=row[0])
                 updateSwitchOption(row[0])
         with st.expander("# :violet[导出文件字体设置]"):
             col20, col21, col22 = st.columns(3)
@@ -4304,10 +4303,10 @@ if st.session_state.logged_in:
             rows = execute_sql(cur, sql)
             for row in rows:
                 if row[0] == "显示考试时间" or row[0] == "A.I.答案解析更新至题库" or row[0] == "测试模式":
-                    sac.switch(label=row[0], value=row[1], key=row[0], on_label="On", align='start', size='md')
+                    st.toggle(row[0], value=bool(row[1]), key=row[0])
                     updateSwitchOption(row[0])
                 elif row[0] == "时钟样式":
-                    sac.switch(label=row[0], value=row[1], key=row[0], on_label="翻牌", off_label="数字", align='start', size='md')
+                    st.toggle(row[0], value=bool(row[1]), key=row[0], help="开启=翻牌，关闭=数字")
                     updateSwitchOption(row[0])
             AIModel, AIModelIndex = [], 0
             sql = f"SELECT paramName, param, ID from setup_{st.session_state.StationCN} where paramName like '%大模型' and paramType = 'others' order by ID"
