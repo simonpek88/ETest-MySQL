@@ -39,7 +39,10 @@ from commFunc import (GenerExam, deepseek_AI, deepseek_AI_GenerQues,
                       updatePyFileinfo)
 from commModules import (ClearTables, clearModifyQues, get_update_content,
                          getStationCNALL, getVerInfo, reviseQues)
-from face_login import face_login_cv, face_login_webrtc
+from face_login import (face_login_cv, face_login_webrtc, get_file_sha256,
+                        open_local_camera, read_local_frame,
+                        release_local_camera, save_local_frame,
+                        update_face_data)
 from gd_weather import get_city_weather
 from gen_badges import gen_badge
 from mysql_pool import get_connection
@@ -184,6 +187,94 @@ def changePassword():
     updateActionUser(st.session_state.userName, "密码修改", st.session_state.loginTime)
 
 
+@st.fragment(run_every=0.2)
+def local_camera_preview(placeholder):
+    cap = st.session_state.get('local_cap')
+    frame = read_local_frame(cap)
+    if frame is not None:
+        st.session_state.portrait_current_frame = frame
+        placeholder.image(frame, channels="BGR", width=400)
+
+
+def get_users_portrait():
+    st.subheader("录入人脸数据", divider="green")
+    st.markdown(":red[仅限录入本人图像]")
+    if st.session_state.userType in ('admin', 'supervisor'):
+        temp_userName, temp_userCName = [], []
+        sql = f"SELECT userName, userCName from users where StationCN = '{st.session_state.StationCN}' order by userCName"
+        rows = execute_sql(cur, sql)
+        for row in rows:
+            temp_userName.append(row[0])
+            temp_userCName.append(row[1])
+        img_userCName = st.selectbox("请选择录入用户", temp_userCName)
+        img_userName = temp_userName[temp_userCName.index(img_userCName)] if img_userCName else None
+    else:
+        img_userName = st.session_state.userName
+        img_userCName = st.session_state.userCName
+        st.markdown(f'##### 当前用户: :blue[{img_userCName}]')
+
+    if st.session_state.get('portrait_user') != img_userName:
+        st.session_state.portrait_user = img_userName
+        st.session_state.portrait_pic_file = None
+
+    host = getattr(st.context, 'headers', {}).get('host', '')
+    client_local = str(host).startswith('localhost')
+    img_file_buffer = None
+    if client_local:
+        st.caption("当前使用本地摄像头实时预览，不需要浏览器授权")
+        cap = st.session_state.get('local_cap')
+        if cap is None or not hasattr(cap, 'isOpened') or not cap.isOpened():
+            cap = open_local_camera()
+            st.session_state.local_cap = cap
+        if cap is None:
+            st.error("未检测到本地摄像头或摄像头被占用")
+        else:
+            preview_placeholder = st.empty()
+            local_camera_preview(preview_placeholder)
+            col1, col2 = st.columns(2)
+            with col1:
+                if st.button("拍摄照片", disabled=img_userName is None or st.session_state.get('portrait_current_frame') is None):
+                    pic_file = save_local_frame(st.session_state.get('portrait_current_frame'), img_userName)
+                    if pic_file:
+                        st.session_state.portrait_pic_file = pic_file
+                    else:
+                        st.error("拍摄失败，请重试")
+            with col2:
+                if st.button("停止预览"):
+                    release_local_camera(st.session_state.get('local_cap'))
+                    st.session_state.local_cap = None
+                    st.session_state.portrait_current_frame = None
+                    st.rerun()
+        pic_file = st.session_state.get('portrait_pic_file')
+        if pic_file and os.path.exists(pic_file):
+            st.image(pic_file, width=400, caption="已拍照片")
+        btn_save_picture = st.button("生成人脸数据", disabled=not pic_file or img_userName is None)
+    else:
+        st.caption("如浏览器要求摄像头权限请允许；局域网 HTTP 访问请改用 localhost 或 HTTPS")
+        img_file_buffer = st.camera_input("获取人脸图像", width=800)
+        btn_save_picture = st.button("生成人脸数据", disabled=img_file_buffer is None or img_userName is None)
+
+    if btn_save_picture:
+        if client_local:
+            pic_file = st.session_state.get('portrait_pic_file')
+        else:
+            pic_file = f"./ID_Photos/{img_userName}_{int(time.time() * 1000)}.jpg"
+            with open(pic_file, "wb") as f:
+                f.write(img_file_buffer.getvalue())
+        if pic_file and os.path.exists(pic_file):
+            file_hash = get_file_sha256(pic_file)
+            update_face_data(pic_file)
+            sql = f"SELECT ID from users_face_data where userName = {img_userName} and file_hash = '{file_hash}'"
+            if execute_sql(cur, sql):
+                st.toast(f"{img_userCName} 人脸数据录入成功")
+                updateActionUser(st.session_state.userName, f"录入{img_userCName}人脸数据", st.session_state.loginTime)
+                st.session_state.portrait_pic_file = None
+            else:
+                st.toast(f"{img_userCName} 未获取到人脸数据，请重拍")
+        else:
+            st.toast(f"{img_userCName} 人脸数据获取失败!")
+
+
 def get_city_info(ip_address):
     reader = geoip2.database.Reader('./GeoCity/GeoLite2-City.mmdb')
     try:
@@ -258,7 +349,7 @@ def render_face_capture():
     img_file_buffer = st.camera_input("获取人脸图像", width=800, key=f"face_cam_{st.session_state.get('face_cam_key', 0)}")
     if img_file_buffer is not None:
         bytes_data = img_file_buffer.getvalue()
-        cap_file = f"./ID_Photos/snapshot_{int(time.time())}.jpg"
+        cap_file = f"./ID_Photos/snapshot_{int(time.time() * 1000)}.jpg"
         with open(cap_file, "wb") as f:
             f.write(bytes_data)
         result = None
@@ -418,6 +509,8 @@ def logout():
         delOutdatedTable()
 
     finally:
+        # 释放本地摄像头预览
+        release_local_camera(st.session_state.get('local_cap'))
         # 关闭游标
         cur.close()
         # 关闭数据库连接
@@ -441,7 +534,7 @@ def aboutInfo():
     st.subheader("关于本软件", divider="rainbow")
     st.subheader(":blue[Powered by Python and Streamlit]")
     cols_limit = 5
-    module_pack = ['Python', 'MySQL', 'Streamlit', 'Pandas', 'Python-Docx', 'Openpyxl', 'DeepSeek', '通义千问', 'Kimi']
+    module_pack = ['Python', 'MySQL', 'Streamlit', 'Pandas', 'Python-Docx', 'Openpyxl', 'Dlib', 'DeepSeek', '通义千问', 'Kimi']
     module_img = st.columns(cols_limit)
     for index, value in enumerate(module_pack):
         module_img[index % cols_limit].caption(value)
@@ -4122,7 +4215,8 @@ if st.session_state.logged_in:
                     sac.MenuItem('账户', icon='person-gear', children=[
                         sac.MenuItem('密码修改', icon='key'),
                         sac.MenuItem('密码重置', icon='bootstrap-reboot'),
-                        sac.MenuItem('密码重构', icon='bootstrap-reboot'),
+                        sac.MenuItem('密码加密', icon='lock'),
+                        sac.MenuItem('人脸识别数据录入', icon='person-bounding-box'),
                         sac.MenuItem('登出', icon='box-arrow-right'),
                     ]),
                     sac.MenuItem('演示', icon='puzzle', children=[
@@ -4468,8 +4562,10 @@ if st.session_state.logged_in:
         changePassword()
     elif selected == "密码重置":
         resetPassword()
-    elif selected == "密码重构":
+    elif selected == "密码加密":
         ENCYPassword()
+    elif selected == "人脸识别数据录入":
+        get_users_portrait()
     elif selected == "登出":
         logout()
     elif selected == "填空题Demo":

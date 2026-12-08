@@ -95,7 +95,7 @@ def update_face_data(filename=None):
             if os.path.splitext(file)[1].lower() == '.jpg' and not os.path.splitext(file)[0].startswith('snapshot_'):
                 pathIn = os.path.join(root, file)
                 if filename:
-                    if pathIn == filename:
+                    if os.path.normpath(pathIn) == os.path.normpath(filename):
                         file_pack.append(pathIn)
                         break
                 else:
@@ -235,6 +235,38 @@ def imread_chinese(path):
     img = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
 
     return img
+
+
+def open_local_camera():
+    cap = cv2.VideoCapture(0)
+    return cap if cap.isOpened() else None
+
+
+def read_local_frame(cap):
+    if cap is None:
+        return None
+    ret, frame = cap.read()
+    return frame if ret else None
+
+
+def save_local_frame(frame, userName):
+    if frame is None or userName is None:
+        return None
+    pic_file = f"./ID_Photos/{userName}_{int(time.time() * 1000)}.jpg"
+    cv2.imwrite(pic_file, frame)
+    return pic_file if os.path.exists(pic_file) else None
+
+
+def release_local_camera(cap):
+    if cap is not None:
+        cap.release()
+
+
+def capture_photo(userName):
+    cap = open_local_camera()
+    frame = read_local_frame(cap) if cap else None
+    release_local_camera(cap)
+    return save_local_frame(frame, userName)
 
 
 conn = get_connection()
