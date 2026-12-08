@@ -9,6 +9,7 @@ node_modules
 package-lock.json
 package.json
 mysql_pool.py
+ID_Photos
 ExamResult/*.*
 outputQues/*.*
 OYC/
