@@ -4009,7 +4009,7 @@ if st.session_state.logged_in:
                     sac.MenuItem('使用手册', icon='question-diamond'),
                     sac.MenuItem('关于...', icon='link-45deg'),
                 ]),
-            ], open_all=True)
+            ], open_all=True, height=500)
         elif st.session_state.examType == "training":
             if st.session_state.userType == "admin" or st.session_state.userType == 'supervisor':
                 selected = sac.menu([
@@ -4038,16 +4038,18 @@ if st.session_state.logged_in:
                         sac.MenuItem('密码重构', icon='bootstrap-reboot'),
                         sac.MenuItem('登出', icon='box-arrow-right'),
                     ]),
+                    sac.MenuItem('演示', icon='puzzle', children=[
+                        sac.MenuItem('填空题Demo', icon='text-wrap'),
+                        sac.MenuItem('简答题Demo', icon='chat-left-text'),
+                        sac.MenuItem('考试评测Demo', icon='clipboard-check'),
+                    ]),
                     sac.MenuItem('关于', icon='layout-wtf', children=[
-                        sac.MenuItem('填空题Demo', icon='view-list'),
-                        sac.MenuItem('简答题Demo', icon='view-list'),
-                        sac.MenuItem('考试评测Demo', icon='view-list'),
                         sac.MenuItem('Changelog', icon='view-list'),
                         sac.MenuItem('Readme', icon='github'),
                         sac.MenuItem('使用手册', icon='question-diamond'),
                         sac.MenuItem('关于...', icon='link-45deg'),
                     ]),
-                ], open_index=[1], open_all=False)
+                ], height=500)
             elif st.session_state.userType == "user":
                 selected = sac.menu([
                     sac.MenuItem('主页', icon='house'),
@@ -4069,7 +4071,7 @@ if st.session_state.logged_in:
                         sac.MenuItem('使用手册', icon='question-diamond'),
                         sac.MenuItem('关于...', icon='link-45deg'),
                     ]),
-                ], open_index=[1, 2, 3, 4, 5, 6], open_all=False)
+                ], height=500)
         if st.session_state.userType == "supervisor":
             spv = getAllStations()
             st.session_state.StationCN = st.selectbox("请选择站室", options=spv[0], index=spv[1])
