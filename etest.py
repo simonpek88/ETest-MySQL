@@ -33,7 +33,8 @@ from xlsxwriter.workbook import Workbook
 from commFunc import (GenerExam, deepseek_AI, deepseek_AI_GenerQues,
                       examEvaluate_AI, execute_sql, execute_sql_and_commit,
                       fibJudge_AI, getParam, getUserEDKeys, kimi_AI,
-                      kimi_AI_GenerQues, shortAnswerJudge_AI, tongyi_AI,
+                      kimi_AI_GenerQues, normalize_identifier_part,
+                      quote_identifier, shortAnswerJudge_AI, tongyi_AI,
                       tongyi_AI_fib, tongyi_AI_GenerQues, updateActionUser,
                       updatePyFileinfo)
 from commModules import (ClearTables, clearModifyQues, get_update_content,
@@ -50,15 +51,18 @@ from word2picture import tywx_generate_image, xfxh_generate_image
 
 @st.fragment
 def updateKeyAction(keyAction):
+    now = int(time.time())
     # 构建查询SQL语句
-    sql = f"SELECT ID from keyactionlog where userName = {st.session_state.userName} and userCName = '{st.session_state.userCName}' and userAction = '{keyAction}' and actionDate = {int(time.time())}"
+    sql = "SELECT ID from keyactionlog where userName = %s and userCName = %s and userAction = %s and actionDate = %s"
+    params = (st.session_state.userName, st.session_state.userCName, keyAction, now)
     # 执行SQL查询
-    if not execute_sql(cur, sql):
+    if not execute_sql(cur, sql, params):
         # 如果查询结果为空，则执行插入操作
         # 构建插入SQL语句
-        sql = f"INSERT INTO keyactionlog(userName, userCName, StationCN, userAction, actionDate) VALUES({st.session_state.userName}, '{st.session_state.userCName}', '{st.session_state.StationCN}', '{keyAction}', {int(time.time())})"
+        sql = "INSERT INTO keyactionlog(userName, userCName, StationCN, userAction, actionDate) VALUES(%s, %s, %s, %s, %s)"
+        params = (st.session_state.userName, st.session_state.userCName, st.session_state.StationCN, keyAction, now)
         # 执行SQL插入并提交事务
-        execute_sql_and_commit(conn, cur, sql)
+        execute_sql_and_commit(conn, cur, sql, params)
 
 
 @st.fragment
@@ -342,8 +346,8 @@ def logout():
 
 
 def login_record():
-    sql = f"INSERT INTO login_rec (userName, userCName, StationCN, login_date) VALUES ({st.session_state.userName}, '{st.session_state.userCName}', '{st.session_state.StationCN}', '{datetime.datetime.now()}')"
-    execute_sql_and_commit(conn, cur, sql)
+    sql = "INSERT INTO login_rec (userName, userCName, StationCN, login_date) VALUES (%s, %s, %s, %s)"
+    execute_sql_and_commit(conn, cur, sql, (st.session_state.userName, st.session_state.userCName, st.session_state.StationCN, datetime.datetime.now()))
 
 
 def aboutInfo():
@@ -1441,18 +1445,20 @@ def AIGenerQues():
                                         quesHeader = quesHeader.replace("选项未给出，需要学生在横线上填写正确答案。", "").replace("选项:", "")
                                 if qAnswer != "" and quesHeader != "" and len(str(qAnswer)) < 200 and len(quesHeader) < 200 and flagSuccess:
                                     if table == "公共题库":
-                                        sql = f"SELECT ID from commquestions where Question = '{quesHeader}' and qType = '{quesType}'"
-                                        if not execute_sql(cur, sql):
-                                            sql = f"INSERT INTO commquestions(Question, qOption, qAnswer, qType, qAnalysis, SourceType) VALUES('{quesHeader}', '{qOption}', '{qAnswer}', '{quesType}', '{qAnalysis}', 'AI-LLM-{AIModelName}')"
-                                            execute_sql_and_commit(conn, cur, sql)
+                                        sql = "SELECT ID from commquestions where Question = %s and qType = %s"
+                                        if not execute_sql(cur, sql, (quesHeader, quesType)):
+                                            sql = "INSERT INTO commquestions(Question, qOption, qAnswer, qType, qAnalysis, SourceType) VALUES(%s, %s, %s, %s, %s, %s)"
+                                            params = (quesHeader, qOption, qAnswer, quesType, qAnalysis, f"AI-LLM-{AIModelName}")
+                                            execute_sql_and_commit(conn, cur, sql, params)
                                             generQuesCount += 1
                                             gqc += 1
                                             displayQues = displayQues + f":blue[**第{generQuesCount}题:**]\n\n:red[题型: ]{quesType}\n\n:red[题目: ]{quesHeader}\n\n:red[选项: ]\n{displayOption}\n\n:red[答案: ]{displayAnswer}\n\n:red[解析: ]{qAnalysis}\n\n{'-' * 40}\n\n"
                                     elif table == "站室题库":
-                                        sql = f"SELECT ID from questions where Question = '{quesHeader}' and qType = '{quesType}' and StationCN = '{chosenStationCN}' and chapterName = '{chapter}'"
-                                        if not execute_sql(cur, sql):
-                                            sql = f"INSERT INTO questions(Question, qOption, qAnswer, qType, qAnalysis, StationCN, chapterName, SourceType) VALUES('{quesHeader}', '{qOption}', '{qAnswer}', '{quesType}', '{qAnalysis}', '{chosenStationCN}', '{chapter}', 'AI-LLM-{AIModelName}')"
-                                            execute_sql_and_commit(conn, cur, sql)
+                                        sql = "SELECT ID from questions where Question = %s and qType = %s and StationCN = %s and chapterName = %s"
+                                        if not execute_sql(cur, sql, (quesHeader, quesType, chosenStationCN, chapter)):
+                                            sql = "INSERT INTO questions(Question, qOption, qAnswer, qType, qAnalysis, StationCN, chapterName, SourceType) VALUES(%s, %s, %s, %s, %s, %s, %s, %s)"
+                                            params = (quesHeader, qOption, qAnswer, quesType, qAnalysis, chosenStationCN, chapter, f"AI-LLM-{AIModelName}")
+                                            execute_sql_and_commit(conn, cur, sql, params)
                                             generQuesCount += 1
                                             gqc += 1
                                             displayQues = displayQues + f":blue[**第{generQuesCount}题:**]\n\n:red[题型: ]{quesType}\n\n:red[题目: ]{quesHeader}\n\n:red[选项: ]\n{displayOption}\n\n:red[答案: ]{displayAnswer}\n\n:red[解析: ]{qAnalysis}\n\n{'-' * 40}\n\n"
@@ -1521,17 +1527,25 @@ def studyinfo():
 
 def cal_heatmap():
     display_area = st.empty()
-    query_date_start = f'{datetime.datetime.now().year}-01-01'
-    query_date_end = f'{datetime.datetime.now().year}-12-31'
+    currentYear = datetime.datetime.now().year
+    query_date_start = f'{currentYear}-01-01'
+    query_date_next = f'{currentYear + 1}-01-01'
     cal_data, raws_data = [], []
     if st.session_state.userType == 'user':
-        sql = f"SELECT login_date, count(login_date) from login_rec where userName = {st.session_state.userName} and login_date >= '{query_date_start}' and login_date <= '{query_date_end}' group by login_date"
+        sql = ("SELECT DATE(login_date), count(*) from login_rec "
+               "where userName = %s and login_date >= %s and login_date < %s "
+               "group by DATE(login_date)")
+        params = (st.session_state.userName, query_date_start, query_date_next)
     else:
-        sql = f"SELECT login_date, count(login_date) from login_rec where login_date >= '{query_date_start}' and login_date <= '{query_date_end}' group by login_date"
-    rows = execute_sql(cur, sql)
+        sql = ("SELECT DATE(login_date), count(*) from login_rec "
+               "where login_date >= %s and login_date < %s "
+               "group by DATE(login_date)")
+        params = (query_date_start, query_date_next)
+    rows = execute_sql(cur, sql, params)
     for row in rows:
+        dayText = row[0].strftime("%Y-%m-%d") if hasattr(row[0], "strftime") else str(row[0])[:10]
         raws_data.append([row[0], int(row[1])])
-        temp = {'value': int(row[1]), 'day': row[0].strftime("%Y-%m-%d")}
+        temp = {'value': int(row[1]), 'day': dayText}
         cal_data.append(temp)
     if raws_data:
         with display_area.container(border=True):
@@ -1543,7 +1557,7 @@ def cal_heatmap():
                     "type": "calendar",
                     "height": 500,
                     "from": query_date_start,
-                    "to": query_date_end,
+                    "to": f'{currentYear}-12-31',
                     "emptyColor": "#eeeeee",
                     "colors": ["#61cdbb", "#97e3d5", "#e8c1a0", "#f47560"],
                     "margin": {"top": 40, "right": 40, "bottom": 40, "left": 40},
@@ -3080,11 +3094,11 @@ def addExamIDD():
                 # 将考试日期转换为时间戳
                 examDate = int(time.mktime(time.strptime(f"{examDate} 23:59:59", "%Y-%m-%d %H:%M:%S")))
                 # 查询数据库中是否已经存在该考试名称和站点
-                sql = f"SELECT ID from examidd where examName = '{examName}' and StationCN = '{st.session_state.StationCN}'"
+                sql = "SELECT ID from examidd where examName = %s and StationCN = %s"
                 # 如果不存在，则插入新的考试场次
-                if not execute_sql(cur, sql):
-                    sql = f"INSERT INTO examidd(examName, validDate, StationCN) VALUES('{examName}', {examDate}, '{st.session_state.StationCN}')"
-                    execute_sql_and_commit(conn, cur, sql)
+                if not execute_sql(cur, sql, (examName, st.session_state.StationCN)):
+                    sql = "INSERT INTO examidd(examName, validDate, StationCN) VALUES(%s, %s, %s)"
+                    execute_sql_and_commit(conn, cur, sql, (examName, examDate, st.session_state.StationCN))
                     # 设置操作成功标志
                     flagSuccess = True
                     # 清空itemArea
@@ -3122,15 +3136,17 @@ def addStation():
         sn = st.text_input("站室名称", value="")
         # 清除输入字符串中的多余空格
         sn = sn.replace("\n", "").replace("\t", "").strip()
+        stationTable = f"setup_{normalize_identifier_part(sn)}"
+        quotedStationTable = quote_identifier(stationTable)
         if sn:
             # 添加按钮
             buttonSubmit = st.button("添加站室名称")
             if buttonSubmit:
                 # 查询站室名称是否已存在
-                sql = "SELECT ID from stations where Station = '" + sn + "'"
-                if not execute_sql(cur, sql):
-                    sql = f"INSERT INTO stations(Station) VALUES('{sn}')"
-                    execute_sql_and_commit(conn, cur, sql)
+                sql = "SELECT ID from stations where Station = %s"
+                if not execute_sql(cur, sql, (sn,)):
+                    sql = "INSERT INTO stations(Station) VALUES(%s)"
+                    execute_sql_and_commit(conn, cur, sql, (sn,))
                     flagSuccess = True
                     # 清空区域
                     itemArea.empty()
@@ -3144,34 +3160,33 @@ def addStation():
 
     if flagSuccess:
         # 查询新添加的站室记录
-        sql = "SELECT ID from stations where Station = '" + sn + "'"
-        if execute_sql(cur, sql):
+        sql = "SELECT ID from stations where Station = %s"
+        if execute_sql(cur, sql, (sn,)):
             # 查询是否存在以站室名称命名的临时表
             sql = ("SELECT TABLE_NAME FROM information_schema.TABLES "
                    "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s")
-            tempTable = execute_sql(cur, sql, (f"setup_{sn}",))
+            tempTable = execute_sql(cur, sql, (stationTable,))
             if not tempTable:
                 # 如果不存在，则创建临时表
-                sql = """CREATE TABLE exampleTable (
+                sql = f"""CREATE TABLE {quotedStationTable} (
                             ID INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
                             paramName text not null,
                             param integer,
                             paramType text not null
                         );"""
-                sql = sql.replace("exampleTable", f"setup_{sn}")
                 cur.execute(sql)
                 conn.commit()
                 # 将默认表的数据插入到新创建的临时表中
-                sql = f"INSERT INTO setup_{sn}(paramName, param, paramType) SELECT paramName, param, paramType from setup_默认"
+                sql = f"INSERT INTO {quotedStationTable}(paramName, param, paramType) SELECT paramName, param, paramType from setup_默认"
                 execute_sql_and_commit(conn, cur, sql)
 
             # 遍历每个章节名称，并检查是否存在对应的章节记录
             for each in ["公共题库", "错题集", "关注题集"]:
-                sql = f"SELECT ID from questionaff where chapterName = '{each}' and StationCN = '{sn}'"
-                if not execute_sql(cur, sql):
+                sql = "SELECT ID from questionaff where chapterName = %s and StationCN = %s"
+                if not execute_sql(cur, sql, (each, sn)):
                     # 如果不存在，则插入新的章节记录
-                    sql = f"INSERT INTO questionaff(chapterName, StationCN, chapterRatio, examChapterRatio) VALUES('{each}', '{sn}', 10, 10)"
-                    execute_sql_and_commit(conn, cur, sql)
+                    sql = "INSERT INTO questionaff(chapterName, StationCN, chapterRatio, examChapterRatio) VALUES(%s, %s, 10, 10)"
+                    execute_sql_and_commit(conn, cur, sql, (each, sn))
 
             # 显示添加成功的消息
             st.success(f"[{sn}] 站室添加成功")
@@ -3225,13 +3240,13 @@ def addUser():
                     # 输出选择的站室
                     st.write(station)
                     # 检查用户是否已存在
-                    sql = "SELECT ID from users where userName = " + str(un)
-                    if not execute_sql(cur, sql):
+                    sql = "SELECT ID from users where userName = %s"
+                    if not execute_sql(cur, sql, (un,)):
                         # 加密密码
                         userPassword1 = getUserEDKeys(userPassword1, "enc")
                         # 插入新用户数据
-                        sql = f"INSERT INTO users(userName, userCName, userType, StationCN, userPassword) VALUES({un}, '{userCName}', '{ut}', '{station}', '{userPassword1}')"
-                        execute_sql_and_commit(conn, cur, sql)
+                        sql = "INSERT INTO users(userName, userCName, userType, StationCN, userPassword) VALUES(%s, %s, %s, %s, %s)"
+                        execute_sql_and_commit(conn, cur, sql, (un, userCName, ut, station, userPassword1))
                         # 设置操作成功标志
                         flagSuccess = True
                         # 清空容器

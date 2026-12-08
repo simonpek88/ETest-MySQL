@@ -11,6 +11,7 @@ pool = PooledDB(
     password='7745',  # 数据库密码
     database='etest-mysql',  # 数据库名称
     charset='utf8mb4', # 数据库编码
+    init_command="SET time_zone = '+08:00'",  # 统一使用北京时间（UTC+8）
     autocommit=True,  # 自动提交事务
     maxconnections=30,  # 最大连接数
     mincached=3,  # 初始化时最小空闲连接数

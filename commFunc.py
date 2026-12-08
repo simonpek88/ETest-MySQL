@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import random
+import re
 import time
 from hashlib import md5, sha256
 
@@ -18,6 +19,15 @@ from mysql_pool import get_connection
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
 # cSpell:ignoreRegExp /\b[A-Z]\b/g
+
+
+def normalize_identifier_part(value):
+    text = re.sub(r"[^0-9A-Za-z_\u4e00-\u9fff]", "_", str(value).strip())
+    return text or "unnamed"
+
+
+def quote_identifier(identifier):
+    return "`" + str(identifier).replace("`", "``") + "`"
 
 
 def pad(data):
@@ -524,9 +534,10 @@ def examEvaluate_AI(examText, AIModelName="通义千问"):
 
 
 def CreateExamTable(tablename, examRandom):
+    quotedTable = quote_identifier(tablename)
     # 查询数据库中是否存在该表（MySQL）
-    sql = f"SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{tablename}'"
-    cur2.execute(sql)
+    sql = "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s"
+    cur2.execute(sql, (tablename,))
     tempTable = cur2.fetchone()
 
     flagTableExist = bool(tempTable)
@@ -534,7 +545,7 @@ def CreateExamTable(tablename, examRandom):
     if flagTableExist:
         if tablename.find("exam_final_") != -1 or examRandom:
             # 如果表存在且需要重建，则删除旧表
-            execute_sql_and_commit(conn2, cur2, f"DROP TABLE IF EXISTS {tablename}")
+            execute_sql_and_commit(conn2, cur2, f"DROP TABLE IF EXISTS {quotedTable}")
             flagTableExist = False
     else:
         flagTableExist = False
@@ -542,7 +553,7 @@ def CreateExamTable(tablename, examRandom):
     if not flagTableExist:
         if tablename.find("exam_final_") != -1:
             # 创建 exam_final_xxx 表结构
-            sql = f"""CREATE TABLE `{tablename}` (
+            sql = f"""CREATE TABLE {quotedTable} (
                         ID INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
                         Question TEXT NOT NULL,
                         qOption TEXT,
@@ -556,7 +567,7 @@ def CreateExamTable(tablename, examRandom):
 
         elif tablename.find("exam_") != -1:
             # 创建 exam_xxx 表结构
-            sql = f"""CREATE TABLE `{tablename}` (
+            sql = f"""CREATE TABLE {quotedTable} (
                         ID INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
                         Question TEXT NOT NULL,
                         qOption TEXT,
@@ -586,8 +597,8 @@ def execute_sql(cur, sql, params=None):
             cur.execute(sql)
         return cur.fetchall()
     except Exception as e:
-        logging.error(f"An error occurred while executing SQL: {sql}, Error: {e}")
-        return []
+        logging.exception("An error occurred while executing SQL: %s", sql)
+        raise RuntimeError(f"SQL执行失败: {e}") from e
 
 
 # noinspection PyBroadException
@@ -602,8 +613,8 @@ def execute_sql_and_commit(conn, cur, sql, params=None):
         conn.commit()
         return True
     except Exception as e:
-        logging.error(f"An error occurred while executing SQL: {sql}, Error: {e}")
-        return False
+        logging.exception("An error occurred while executing SQL: %s", sql)
+        raise RuntimeError(f"SQL执行失败: {e}") from e
 
 
 def getParam(paramName, StationCN):
@@ -649,73 +660,93 @@ def getChapterRatio(StationCN, qAff, examType):
 
 # noinspection DuplicatedCode
 def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examRandom, flagNewOnly):
+    stationPart = normalize_identifier_part(StationCN)
+    userNamePart = normalize_identifier_part(userName)
+    examNamePart = normalize_identifier_part(examName)
     if examRandom:
-        examTable = f"exam_{StationCN}_{userName}_{examName}"
-        examFinalTable = f"exam_final_{StationCN}_{userName}_{examName}"
+        examTable = f"exam_{stationPart}_{userNamePart}_{examNamePart}"
+        examFinalTable = f"exam_final_{stationPart}_{userNamePart}_{examNamePart}"
     else:
-        examTable = f"exam_{StationCN}_{examName}"
-        examFinalTable = f"exam_final_{StationCN}_{examName}"
+        examTable = f"exam_{stationPart}_{examNamePart}"
+        examFinalTable = f"exam_final_{stationPart}_{examNamePart}"
+    quotedExamTable = quote_identifier(examTable)
+    quotedExamFinalTable = quote_identifier(examFinalTable)
     flagTableExist = CreateExamTable(examTable, examRandom)
     if not flagTableExist:
+        normalChapters = [each for each in qAffPack if each not in ("错题集", "公共题库")]
         for k in quesType:
             if flagNewOnly and examType == "training":
-                sql = f"SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions where (ID not in (SELECT cid from studyinfo where questable = 'questions' and userName = {userName}) and StationCN = '{StationCN}' and qType = '{k[0]}') and (chapterName = '"
+                sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
+                       "where (ID not in (SELECT cid from studyinfo where questable = 'questions' and userName = %s) "
+                       "and StationCN = %s and qType = %s) and ")
+                params = [userName, StationCN, k[0]]
             else:
-                sql = f"SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions where (StationCN = '{StationCN}' and qType = '{k[0]}') and (chapterName = '"
-            for each in qAffPack:
-                if each != "错题集" and each != "公共题库":
-                    sql = sql + each + "' or chapterName = '"
-            sql = sql[:-20] + "')"
-            rows = execute_sql(cur2, sql)
+                sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
+                       "where (StationCN = %s and qType = %s) and ")
+                params = [StationCN, k[0]]
+            if normalChapters:
+                sql += "(" + " or ".join(["chapterName = %s"] * len(normalChapters)) + ")"
+                params.extend(normalChapters)
+            else:
+                sql += "1 = 0"
+            rows = execute_sql(cur2, sql, tuple(params))
             for row in rows:
                 chapterRatio = getChapterRatio(StationCN, row[5], examType)
-                sql = f"INSERT INTO {examTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES('{row[0]}', '{row[1]}', '{row[2]}', '{row[3]}', '{row[4]}', {random.randint(int(1000 - 100 * chapterRatio), int(1100 - 100 * chapterRatio))}, '{row[6]}')"
-                #sql = f"INSERT INTO {examTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES('{row[0]}', '{row[1]}', '{row[2]}', '{row[3]}', '{row[4]}', {random.randint(1, 1100)}, '{row[6]}')"
-                execute_sql_and_commit(conn2, cur2, sql)
+                randomID = random.randint(int(1000 - 100 * chapterRatio), int(1100 - 100 * chapterRatio))
+                sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES(%s, %s, %s, %s, %s, %s, %s)"
+                execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[6]))
         if "错题集" in qAffPack and examType == "training":
             chapterRatio = getChapterRatio(StationCN, "错题集", examType)
             for k in quesType:
-                sql = f"SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from morepractise where qType = '{k[0]}' and userName = {userName} order by WrongTime DESC"
-                rows = execute_sql(cur2, sql)
+                sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from morepractise where qType = %s and userName = %s order by WrongTime DESC"
+                rows = execute_sql(cur2, sql, (k[0], userName))
                 for row in rows:
-                    sql = "SELECT ID from " + examTable + " where Question = '" + row[0] + "'"
-                    if not execute_sql(cur2, sql):
-                        sql = f"INSERT INTO {examTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES('{row[0]}', '{row[1]}', '{row[2]}', '{row[3]}', '{row[4]}', {random.randint(int(1000 - 100 * chapterRatio), int(1100 - 100 * chapterRatio))}, '{row[5]}')"
-                        execute_sql_and_commit(conn2, cur2, sql)
+                    sql = f"SELECT ID from {quotedExamTable} where Question = %s"
+                    if not execute_sql(cur2, sql, (row[0],)):
+                        randomID = random.randint(int(1000 - 100 * chapterRatio), int(1100 - 100 * chapterRatio))
+                        sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES(%s, %s, %s, %s, %s, %s, %s)"
+                        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[5]))
         if "关注题集" in qAffPack and examType == "training":
             chapterRatio = getChapterRatio(StationCN, "关注题集", examType)
             for k in quesType:
-                sql = f"SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from favques where qType = '{k[0]}' and userName = {userName} order by ID"
-                rows = execute_sql(cur2, sql)
+                sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from favques where qType = %s and userName = %s order by ID"
+                rows = execute_sql(cur2, sql, (k[0], userName))
                 for row in rows:
-                    sql = "SELECT ID from " + examTable + " where Question = '" + row[0] + "'"
-                    if not execute_sql(cur2, sql):
-                        sql = f"INSERT INTO {examTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES('{row[0]}', '{row[1]}', '{row[2]}', '{row[3]}', '{row[4]}', {random.randint(int(1000 - 100 * chapterRatio), int(1100 - 100 * chapterRatio))}, '{row[5]}')"
-                        execute_sql_and_commit(conn2, cur2, sql)
+                    sql = f"SELECT ID from {quotedExamTable} where Question = %s"
+                    if not execute_sql(cur2, sql, (row[0],)):
+                        randomID = random.randint(int(1000 - 100 * chapterRatio), int(1100 - 100 * chapterRatio))
+                        sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES(%s, %s, %s, %s, %s, %s, %s)"
+                        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[5]))
         if '公共题库' in qAffPack:
             chapterRatio = getChapterRatio(StationCN, "公共题库", examType)
             for k in quesType:
                 if flagNewOnly and examType == "training":
-                    sql = f"SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from commquestions where ID not in (SELECT cid from studyinfo where questable = 'commquestions' and userName = {userName}) and qType = '{k[0]}' order by ID"
+                    sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from commquestions "
+                           "where ID not in (SELECT cid from studyinfo where questable = 'commquestions' and userName = %s) "
+                           "and qType = %s order by ID")
+                    params = (userName, k[0])
                 else:
-                    sql = f"SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from commquestions where qType = '{k[0]}' order by ID"
-                rows = execute_sql(cur2, sql)
+                    sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from commquestions where qType = %s order by ID"
+                    params = (k[0],)
+                rows = execute_sql(cur2, sql, params)
                 for row in rows:
-                    sql = "SELECT ID from " + examTable + " where Question = '" + row[0] + "'"
-                    if not execute_sql(cur2, sql):
-                        sql = f"INSERT INTO {examTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES('{row[0]}', '{row[1]}', '{row[2]}', '{row[3]}', '{row[4]}', {random.randint(int(1000 - 100 * chapterRatio), int(1100 - 100 * chapterRatio))}, '{row[5]}')"
-                        #sql = f"INSERT INTO {examTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES('{row[0]}', '{row[1]}', '{row[2]}', '{row[3]}', '{row[4]}', {random.randint(1, 1100)}, '{row[5]}')"
-                        execute_sql_and_commit(conn2, cur2, sql)
+                    sql = f"SELECT ID from {quotedExamTable} where Question = %s"
+                    if not execute_sql(cur2, sql, (row[0],)):
+                        randomID = random.randint(int(1000 - 100 * chapterRatio), int(1100 - 100 * chapterRatio))
+                        sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES(%s, %s, %s, %s, %s, %s, %s)"
+                        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[5]))
     CreateExamTable(examFinalTable, examRandom)
     for k in quesType:
-        sql = f"INSERT INTO {examFinalTable}(Question, qOption, qAnswer, qType, qAnalysis, SourceType) SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from {examTable} where qType = '{k[0]}' order by randomID limit 0, {k[1]}"
-        execute_sql_and_commit(conn2, cur2, sql)
-        sql = f"SELECT MAX(id) from {examFinalTable}"
-        auto_id = execute_sql(cur2, sql)[0][0]
-        execute_sql_and_commit(conn2, cur2, f"ALTER TABLE {examFinalTable} AUTO_INCREMENT = {auto_id + 1}")
-    execute_sql_and_commit(conn2, cur2, f"UPDATE {examFinalTable} SET userAnswer = ''")
+        sql = (f"INSERT INTO {quotedExamFinalTable}(Question, qOption, qAnswer, qType, qAnalysis, SourceType) "
+               f"SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from {quotedExamTable} "
+               "where qType = %s order by randomID limit 0, %s")
+        execute_sql_and_commit(conn2, cur2, sql, (k[0], k[1]))
+        sql = f"SELECT MAX(id) from {quotedExamFinalTable}"
+        auto_id = execute_sql(cur2, sql)[0][0] or 0
+        execute_sql_and_commit(conn2, cur2, f"ALTER TABLE {quotedExamFinalTable} AUTO_INCREMENT = {auto_id + 1}")
+    execute_sql_and_commit(conn2, cur2, f"UPDATE {quotedExamFinalTable} SET userAnswer = ''")
     quesCS = getParam("考题总数", StationCN)
-    sql = "SELECT Count(ID) from " + examFinalTable
+    sql = f"SELECT Count(ID) from {quotedExamFinalTable}"
     quesCount = execute_sql(cur2, sql)[0][0]
     if quesCount == quesCS or (examType == 'training' and quesCount > 0):
         return True, quesCount, examTable, examFinalTable
@@ -724,8 +755,9 @@ def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examR
 
 
 def updateActionUser(activeUser, actionUser, loginTime):
-    sql = f"UPDATE users SET actionUser = '{actionUser}', activeTime_session = {int(time.time()) - loginTime} where userName = {activeUser}"
-    execute_sql_and_commit(conn2, cur2, sql)
+    sql = "UPDATE users SET actionUser = %s, activeTime_session = %s where userName = %s"
+    params = (actionUser, int(time.time()) - loginTime, activeUser)
+    execute_sql_and_commit(conn2, cur2, sql, params)
 
 
 def updatePyFileinfo():
