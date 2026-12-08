@@ -3,10 +3,12 @@ import hashlib
 import os
 import time
 
+os.environ.setdefault('OPENCV_VIDEOIO_PRIORITY_MSMF', '0')
+
 import cv2
 import face_recognition
 import numpy as np
-from mysql_pool_cpython import get_connection  # type: ignore
+from mysql_pool import get_connection  # type: ignore
 
 import dlib
 from commFunc import execute_sql, execute_sql_and_commit
@@ -16,9 +18,9 @@ from commFunc import execute_sql, execute_sql_and_commit
 # cSpell:ignoreRegExp /\b[A-Z]\b/g
 
 
-def face_login_cv(StationCN):
-    known_encoding, userID_Pack, file_hash_pack = load_face_data(StationCN)
-    userID = None
+def face_login_cv(StationCN, only_user_name=None):
+    known_encoding, userName_Pack, file_hash_pack = load_face_data(StationCN, only_user_name)
+    userName = None
     # 获取摄像头
     cap = cv2.VideoCapture(0)
     # 检查摄像头是否成功打开
@@ -37,7 +39,7 @@ def face_login_cv(StationCN):
         result = face_compare(known_encoding, frame)
         if result[0] or i > 40:
             if result[0]:
-                userID = userID_Pack[result[1]]
+                userName = userName_Pack[result[1]]
             break
         else:
             i += 1
@@ -48,8 +50,8 @@ def face_login_cv(StationCN):
     # 关闭所有窗口
     #cv2.destroyAllWindows()
 
-    if userID:
-        sql = f"SELECT userID, userCName, userType, StationCN from users where userID = {userID}"
+    if userName:
+        sql = f"SELECT userName, userCName, userType, StationCN from users where userName = {userName}"
         result = execute_sql(cur, sql)
         return result
 
@@ -64,12 +66,7 @@ def clean_snapshot():
                 os.remove(pathIn)
 
 
-def face_compare(known_faces, face_image, pathIn=None, toleranceValue=0.45, use_dyna_tolerance=True):
-    if use_dyna_tolerance:
-        sql = "SELECT param_value from users_setup where param_name = 'face_tolerance'"
-        cur.execute(sql)
-        toleranceValue = round(cur.fetchone()[0] / 100, 2)
-    #print(round(toleranceValue, 2))
+def face_compare(known_faces, face_image, pathIn=None, toleranceValue=0.45):
     if pathIn:
         face_image = face_recognition.load_image_file(pathIn)
     #clean_snapshot()
@@ -105,27 +102,27 @@ def update_face_data(filename=None):
                     file_pack.append(pathIn)
     for pathIn in file_pack:
         face_data = ''
-        userID = pathIn[pathIn.rfind('\\') + 1:-4]
-        if userID.find('_') != -1:
-            userID = userID[:userID.find('_')]
+        userName = pathIn[pathIn.rfind('\\') + 1:-4]
+        if userName.find('_') != -1:
+            userName = userName[:userName.find('_')]
         file_hash = get_file_sha256(pathIn)
-        sql = f"SELECT ID from users_face_data where userID = {userID} and file_hash = '{file_hash}'"
+        sql = f"SELECT ID from users_face_data where userName = {userName} and file_hash = '{file_hash}'"
         if not execute_sql(cur, sql):
             face_image = face_recognition.load_image_file(pathIn)
             face_locations = face_recognition.face_locations(face_image)
             tmp_encodings = face_recognition.face_encodings(face_image, face_locations, num_jitters=10, model='large')
             if tmp_encodings:
                 face_data = ' '.join([str(item) for item in tmp_encodings[0].flatten()])
-                sql = f"SELECT userCName, StationCN from users where userID = {userID}"
+                sql = f"SELECT userCName, StationCN from users where userName = {userName}"
                 cur.execute(sql)
                 result = cur.fetchone()
                 if result:
                     sql = """
-                        INSERT INTO users_face_data (userID, userCName, face_data, StationCN, file_hash, img_filename)
+                        INSERT INTO users_face_data (userName, userCName, face_data, StationCN, file_hash, img_filename)
                         VALUES (%s, %s, %s, %s, %s, %s)
                     """
                     cur.execute(sql, (
-                        userID,
+                        userName,
                         result[0],
                         face_data,
                         result[1],
@@ -133,7 +130,7 @@ def update_face_data(filename=None):
                         pathIn
                     ))
                     conn.commit()
-                    #print(userID, result[0], result[1], file_hash)
+                    #print(userName, result[0], result[1], file_hash)
                 else:
                     print(f'{pathIn} 获取用户信息失败! 请核对照片ID')
             else:
@@ -150,45 +147,47 @@ def get_file_sha256(file_path):
     return sha256_hash.hexdigest()
 
 
-def load_face_data(StationCN):
-    userID_pack, face_data_pack, file_hash_pack = [], [], []
-    sql = f"SELECT userID, face_data, file_hash FROM users_face_data where StationCN = '{StationCN}'"
+def load_face_data(StationCN, only_user_name=None):
+    userName_pack, face_data_pack, file_hash_pack = [], [], []
+    sql = f"SELECT userName, face_data, file_hash FROM users_face_data where StationCN = '{StationCN}'"
+    if only_user_name is not None:
+        sql += f" and userName = {only_user_name}"
     rows = execute_sql(cur, sql)
     for row in rows:
-        userID_pack.append(row[0])
+        userName_pack.append(row[0])
         face_data_pack.append(np.array(row[1].split(), dtype=float))
         file_hash_pack.append(row[2])
 
-    return face_data_pack, userID_pack, file_hash_pack
+    return face_data_pack, userName_pack, file_hash_pack
 
 
-def face_login_webrtc(StationCN, frame, tolerance=0.45):
-    known_encoding, userID_Pack, file_hash_pack = load_face_data(StationCN)
-    userID = None
+def face_login_webrtc(StationCN, frame, tolerance=0.45, only_user_name=None):
+    known_encoding, userName_Pack, file_hash_pack = load_face_data(StationCN, only_user_name)
+    userName = None
     result = face_compare(known_encoding, frame, pathIn=frame, toleranceValue=tolerance)
     if result[0]:
-        userID = userID_Pack[result[1]]
+        userName = userName_Pack[result[1]]
 
-    if userID:
-        sql = f"SELECT userID, userCName, userType, StationCN from users where userID = {userID}"
+    if userName:
+        sql = f"SELECT userName, userCName, userType, StationCN from users where userName = {userName}"
         result = execute_sql(cur, sql)
         return result
 
     return None
 
 
-def face_recognize_webrtc(StationCN, frame, tolerance=0.45, use_dyna_tolerance=False):
-    known_encoding, userID_Pack, file_hash_pack = load_face_data(StationCN)
-    user_id_distance = []
-    result = face_compare(known_encoding, frame, pathIn=frame, toleranceValue=tolerance, use_dyna_tolerance=use_dyna_tolerance)
+def face_recognize_webrtc(StationCN, frame, tolerance=0.45):
+    known_encoding, userName_Pack, file_hash_pack = load_face_data(StationCN)
+    user_name_distance = []
+    result = face_compare(known_encoding, frame, pathIn=frame, toleranceValue=tolerance)
     if result[0]:
         draw_face_point(frame)
         for index, value in enumerate(result[3]):
             if value:
-                user_id_distance.append((round(result[4][index], 3), userID_Pack[index], file_hash_pack[index]))
-        user_id_distance.sort()
+                user_name_distance.append((round(result[4][index], 3), userName_Pack[index], file_hash_pack[index]))
+        user_name_distance.sort()
 
-    return user_id_distance
+    return user_name_distance
 
 
 def draw_face_point(img_file):
@@ -204,8 +203,8 @@ def draw_face_point(img_file):
     dets = detector(img, 1)
     # 使用enumerate 函数遍历序列中的元素以及它们的下标
     # 下标k即为人脸序号
-    # left：人脸左边距离图片左边界的距离 ；right：人脸右边距离图片左边界的距离
-    # top：人脸上边距离图片上边界的距离 ；bottom：人脸下边距离图片上边界的距离
+    # left：人脸左边距离图片左边界的距离 ；right：人脸右边距离图片右边界的距离
+    # top：人脸上边距离图片上边界的距离 ；bottom：人脸下边距离图片下边界的距离
     for k, d in enumerate(dets):
         #print("dets{}".format(d))
         #print("Detection {}: Left: {} Top: {} Right: {} Bottom: {}".format(k, d.left(), d.top(), d.right(), d.bottom()))
