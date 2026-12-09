@@ -4608,7 +4608,7 @@ def demo3():
 
     #st.markdown("**错误题目 / 正确答案 / 用户答案**")
     st.title("错误题目 / 正确答案 / 用户答案")
-    st.text_area("", value=wrongText, height=340, key="demo3_wrong_text")
+    st.text_area("错误详情", value=wrongText, height=340, key="demo3_wrong_text", label_visibility="collapsed")
 
     with st.spinner(f"正在使用 :red[{AIModelName}] 评测整份练习卷..."):
         result = examEvaluateJson_AI(examText, AIModelName)
@@ -4745,7 +4745,7 @@ def wrongBookAnalysis():
     mcol3.metric("错误频次合计", totalTimes)
     mcol4.metric("高频错题(>=3)", stubbornTotal)
     st.title("错题章节 / 频次汇总")
-    st.text_area("", value=summary + "\n\n" + "\n\n".join(chapterLines), height=300, key="wrong_book_chapter_text")
+    st.text_area("错题详情", value=summary + "\n\n" + "\n\n".join(chapterLines), height=300, key="wrong_book_chapter_text", label_visibility="collapsed")
 
     with st.spinner(f"正在使用 :red[{AIModelName}] 生成个人能力画像..."):
         profileJson = wrongBookProfileEvaluateJson_AI(analysisText, AIModelName)

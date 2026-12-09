@@ -9,6 +9,9 @@ node_modules
 package-lock.json
 package.json
 mysql_pool.py
+.mcp.json
+.playwright-mcp
+.serena/
 ID_Photos
 ExamResult/*.*
 outputQues/*.*
