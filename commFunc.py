@@ -1174,9 +1174,9 @@ def renderExamEvaluateMarkdown(data):
 
 
 def examEvaluateJson_AI(examText, AIModelName="通义千问"):
-    # 考试评测 JSON 模块: 返回结构化强项/弱项/建议, 再由 renderExamEvaluateMarkdown 渲染展示
+    # 练习评测 JSON 模块: 返回结构化强项/弱项/建议, 再由 renderExamEvaluateMarkdown 渲染展示
     prompt = (
-        "你是一名有经验的考试辅导老师。我会提供一份完整考卷：题型、题干、选项、标准答案、用户答案、系统判定结果和已有解析。\n"
+        "你是一名有经验的培训辅导老师。我会提供一份完整练习卷：题型、题干、选项、标准答案、用户答案、系统判定结果和已有解析。\n"
         "系统判定已经按 qAnswer 得出，请以此为准；每个判断都要能在给定数据里找到依据，不臆造题目中未出现的知识点。\n"
         "只输出一个合法 JSON 对象，不要输出 Markdown，不要输出额外解释。\n"
         "JSON 结构固定如下：\n"
@@ -1190,7 +1190,7 @@ def examEvaluateJson_AI(examText, AIModelName="通义千问"):
         "}\n"
         "overallLevel 只能是：优秀 / 良好 / 合格 / 需加强；overallScore 为 0-100 的数字。"
     )
-    raw = _callAIModelJson(AIModelName, prompt, examText, "考试评测")
+    raw = _callAIModelJson(AIModelName, prompt, examText, "练习评测")
     if raw.get("_error"):
         return raw
     result = {

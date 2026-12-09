@@ -4537,21 +4537,21 @@ def demo3_format_answer(qType, qOption, answer):
 
 
 def demo3():
-    st.subheader(":orange[A.I. 考试评测]", divider="rainbow")
-    st.caption("数据来源: exam_final_考试后评测_Example; A.I. 返回结构化 JSON, 页面以 Markdown 展示强项与弱项 (Demo)")
+    st.subheader(":orange[A.I. 练习评测]", divider="rainbow")
+    st.caption("数据来源: 练习评测样本; A.I. 返回结构化 JSON, 页面以 Markdown 展示强项与弱项 (Demo)")
     col1, col2 = st.columns([1, 3])
     with col1:
         AIModelName = st.radio("选择评测模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False)
     with col2:
-        st.markdown("**评测依据**: 题型、题干、选项、标准答案、用户答案、判题结果及已有解析。\n\n点击“开始评测”将整份考卷和用户每题是否正确发送给 A.I.")
+        st.markdown("**评测依据**: 题型、题干、选项、标准答案、用户答案、判题结果及已有解析。\n\n点击“开始评测”将整份练习卷和用户每题是否正确发送给 A.I.")
     if not st.button("开始评测", type="primary"):
         return
 
     sql = ("SELECT TABLE_NAME FROM information_schema.TABLES "
            "WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = LOWER(%s)")
-    tables = execute_sql(cur, sql, ("exam_final_考试后评测_Example",))
+    tables = execute_sql(cur, sql, ("练习评测样本",))
     if not tables:
-        st.error("未找到数据表 exam_final_考试后评测_Example, 请检查数据库")
+        st.error("未找到数据表 练习评测样本, 请检查数据库")
         return
     tableName = tables[0][0]
 
@@ -4559,7 +4559,7 @@ def demo3():
            f"FROM `{tableName}` WHERE userAnswer IS NOT NULL AND userAnswer <> '' ORDER BY ID")
     rows = execute_sql(cur, sql)
     if not rows:
-        st.warning("该表中暂无已作答的考试记录")
+        st.warning("该表中暂无已作答的练习记录")
         return
 
     wrongLines, examLines = [], []
@@ -4604,13 +4604,13 @@ def demo3():
     summary = (f"总题数: {len(rows)} | 正确: {rightCount} | 错误: {wrongCount} | "
                f"正确率: {rightCount / len(rows):.0%}")
     wrongText = summary + "\n\n" + ("\n".join(wrongLines) if wrongLines else "全部答对, 暂无错题。")
-    examText = f"考试概览: {summary}\n\n" + "\n\n".join(examLines)
+    examText = f"练习概览: {summary}\n\n" + "\n\n".join(examLines)
 
     #st.markdown("**错误题目 / 正确答案 / 用户答案**")
     st.title("错误题目 / 正确答案 / 用户答案")
     st.text_area("", value=wrongText, height=340, key="demo3_wrong_text")
 
-    with st.spinner(f"正在使用 :red[{AIModelName}] 评测整份考卷..."):
+    with st.spinner(f"正在使用 :red[{AIModelName}] 评测整份练习卷..."):
         result = examEvaluateJson_AI(examText, AIModelName)
     if not result:
         st.error("评测失败, 请检查对应模型的 API 密钥配置或稍后重试")
@@ -4631,7 +4631,7 @@ def demo3():
                 "textarea{font-size:1.1rem!important;line-height:1.7!important}"
                 "</style>", unsafe_allow_html=True)
     #st.markdown("**A.I. 评测报告**")
-    st.title("A.I. 评测报告 :blue[cool] :sunglasses:")
+    st.title("A.I. 练习评测报告 :blue[cool] :sunglasses:")
     st.markdown(result.get("reportMarkdown"))
 
 
@@ -4907,7 +4907,7 @@ if st.session_state.logged_in:
                     sac.MenuItem('演示', icon='puzzle', children=[
                         sac.MenuItem('填空题Demo', icon='text-wrap'),
                         sac.MenuItem('简答题Demo', icon='chat-left-text'),
-                        sac.MenuItem('考试评测Demo', icon='clipboard-check'),
+                        sac.MenuItem('练习评测Demo', icon='clipboard-check'),
                     ]),
                     sac.MenuItem('关于', icon='layout-wtf', children=[
                         sac.MenuItem('Changelog', icon='view-list'),
@@ -5273,7 +5273,7 @@ if st.session_state.logged_in:
         demo1()
     elif selected == "简答题Demo":
         demo2()
-    elif selected == "考试评测Demo":
+    elif selected == "练习评测Demo":
         demo3()
     elif selected == "Changelog":
         changelog()
