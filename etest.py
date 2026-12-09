@@ -30,13 +30,18 @@ from streamlit_javascript import st_javascript
 from streamlit_timeline import st_timeline
 from xlsxwriter.workbook import Workbook
 
-from commFunc import (GenerExam, deepseek_AI, deepseek_AI_GenerQues,
-                      examEvaluate_AI, execute_sql, execute_sql_and_commit,
-                      fibJudge_AI, getParam, getUserEDKeys, kimi_AI,
-                      kimi_AI_GenerQues, normalize_identifier_part,
-                      quote_identifier, shortAnswerJudge_AI, tongyi_AI,
-                      tongyi_AI_fib, tongyi_AI_GenerQues, updateActionUser,
-                      updatePyFileinfo, wrongBookEvaluate_AI)
+from commFunc import (GenerAdaptiveExam, GenerExam, deepseek_AI,
+                      deepseek_AI_GenerQues, examEvaluateJson_AI, execute_sql,
+                      execute_sql_and_commit,
+                      distributeSourceCounts, ensureUserAbilityProfileTable,
+                      fibJudgeJson_AI, getParam, getUserAbilityProfile,
+                      getUserEDKeys, kimi_AI, kimi_AI_GenerQues,
+                      normalizeSourceRatios, normalize_identifier_part,
+                      normalizeAbilityProfile, quote_identifier,
+                      saveUserAbilityProfile,
+                      shortAnswerJudgeJson_AI, tongyi_AI, tongyi_AI_fib,
+                      tongyi_AI_GenerQues, updateActionUser, updatePyFileinfo,
+                      wrongBookProfileEvaluateJson_AI)
 from commModules import (ClearTables, clearModifyQues, get_update_content,
                          getStationCNALL, getVerInfo, reviseQues)
 from face_login import (face_login_cv, face_login_webrtc, get_file_sha256,
@@ -2650,6 +2655,516 @@ def training():
         st.error(f":red[⚠️] **{st.session_state.StationCN}试卷生成失败, :red[{failInfo[:-1]}] 试题数量不足, 请检查题库设置或增加以上题型候选试题**")
 
 
+def distributeCounts(names, weights, total):
+    # 按权重分配题量, names/weights 已按优先级排好序
+    if not names or total <= 0:
+        return []
+    count = min(len(names), total)
+    chosenNames = names[:count]
+    chosenWeights = [max(1, int(weights[i])) for i in range(count)]
+    result = [1] * count
+    remain = total - count
+    if remain <= 0:
+        return result
+    weightSum = sum(chosenWeights)
+    raw = [remain * weight / weightSum for weight in chosenWeights]
+    for index in range(count):
+        result[index] += int(raw[index])
+    left = remain - sum(int(value) for value in raw)
+    order = sorted(range(count), key=lambda i: (-(raw[i] - int(raw[i])), -chosenWeights[i], i))
+    for index in order[:left]:
+        result[index] += 1
+    return result
+
+
+def buildProfileTrainingParams(profile, stationCN, userName):
+    # 个人画像 → training组卷参数, 只读取画像, 不修改用户画像
+    scope = profile.get("trainingScope") if isinstance(profile, dict) else {}
+    if not isinstance(scope, dict):
+        scope = {}
+    sources = scope.get("sources") if isinstance(scope.get("sources"), dict) else {}
+
+    sql = "SELECT chapterName from questionaff where StationCN = %s order by ID"
+    rows = execute_sql(cur, sql, (stationCN,))
+    validChapters = [str(row[0]).strip() for row in rows if row and str(row[0]).strip()]
+    specialChapters = ["公共题库", "错题集", "关注题集"]
+    validSet = set(validChapters)
+    for chapter in specialChapters:
+        if chapter not in validSet:
+            validSet.add(chapter)
+
+    chapterAlias = {
+        "错题": "错题集",
+        "错题本": "错题集",
+        "关注": "关注题集",
+        "收藏": "关注题集",
+        "公共": "公共题库",
+        "公共题": "公共题库",
+    }
+    chapterItems = []
+    for item in scope.get("chapters", []) if isinstance(scope.get("chapters"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        name = chapterAlias.get(name, name)
+        if name not in validSet:
+            continue
+        chapterItems.append({
+            "name": name,
+            "weight": int(max(1, min(10, int(float(item.get("weight") or 5))))),
+            "priority": int(max(1, min(10, int(float(item.get("priority") or 5))))),
+        })
+    chapterItems.sort(key=lambda item: (item["priority"], -item["weight"], item["name"]))
+
+    chapterPack, ratioPack = [], {}
+    for item in chapterItems:
+        if item["name"] not in chapterPack:
+            chapterPack.append(item["name"])
+            ratioPack[item["name"]] = item["weight"]
+
+    wrongRatio = max(0.0, min(1.0, float(sources.get("wrong") or 0)))
+    unlearnedRatio = max(0.0, min(1.0, float(sources.get("unlearned") or 0)))
+    if wrongRatio > 0 and "错题集" in validSet and "错题集" not in chapterPack:
+        chapterPack.append("错题集")
+        ratioPack["错题集"] = max(2, int(round(wrongRatio * 10)))
+
+    if not chapterPack:
+        chapterPack = [chapter for chapter in validChapters if chapter not in specialChapters]
+        if not chapterPack:
+            chapterPack = [chapter for chapter in validChapters if chapter in specialChapters]
+
+    quotedSetup = quote_identifier(f"setup_{stationCN}")
+    sql = f"SELECT paramName from {quotedSetup} where paramType = 'questype' and param = 1 order by ID"
+    allowedRows = execute_sql(cur, sql)
+    allowedTypes = [str(row[0]).strip() for row in allowedRows if row and str(row[0]).strip()]
+    if not allowedTypes:
+        allowedTypes = ["单选题", "多选题", "判断题", "填空题"]
+
+    typeAlias = {
+        "单选": "单选题",
+        "多选题": "多选题",
+        "多选": "多选题",
+        "判断": "判断题",
+        "填空": "填空题",
+        "选择题": "单选题",
+    }
+    qTypeItems = []
+    seenTypes = set()
+    for item in scope.get("questionTypes", []) if isinstance(scope.get("questionTypes"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        name = typeAlias.get(name, name)
+        if name not in allowedTypes or name in seenTypes:
+            continue
+        seenTypes.add(name)
+        qTypeItems.append({
+            "name": name,
+            "weight": int(max(1, min(10, int(float(item.get("weight") or 5))))),
+            "priority": int(max(1, min(10, int(float(item.get("priority") or 5))))),
+        })
+    qTypeItems.sort(key=lambda item: (item["priority"], -item["weight"], item["name"]))
+
+    suggestedCount = int(max(1, min(100, int(float(scope.get("suggestedCount") or 20)))))
+    if qTypeItems:
+        counts = distributeCounts(
+            [item["name"] for item in qTypeItems],
+            [item["weight"] for item in qTypeItems],
+            suggestedCount,
+        )
+        quesType = [[item["name"], count] for item, count in zip(qTypeItems, counts)]
+    else:
+        sql = "SELECT mcq, mmcq, tfq, fibq from indivquescount where userName = %s"
+        rows = execute_sql(cur, sql, (userName,))
+        if rows:
+            fallbackNames = ["单选题", "多选题", "判断题", "填空题"]
+            fallbackWeights = [max(0, int(row or 0)) for row in rows[0]]
+            usable = [(name, weight) for name, weight in zip(fallbackNames, fallbackWeights) if weight > 0 and name in allowedTypes]
+            if usable:
+                usable.sort(key=lambda item: -item[1])
+                counts = distributeCounts([name for name, _ in usable], [weight for _, weight in usable], suggestedCount)
+                quesType = [[name, count] for (name, _), count in zip(usable, counts)]
+            else:
+                quesType = [["单选题", suggestedCount]]
+        else:
+            quesType = [["单选题", suggestedCount]]
+
+    quesType = [[name, int(count)] for name, count in quesType if int(count) > 0]
+    flagNewOnly = unlearnedRatio >= 0.4 and unlearnedRatio >= wrongRatio
+    return chapterPack, quesType, ratioPack, flagNewOnly, normalizeSourceRatios(sources)
+
+
+def applyGeneratedExamSession(genResult, actionName):
+    st.session_state.examTable = genResult[2]
+    st.session_state.examFinalTable = genResult[3]
+    st.session_state.curQues = 0
+    st.session_state.examStartTime = int(time.time())
+    st.session_state.confirmSubmit = False
+    st.session_state.flagCompleted = False
+    st.session_state.goto = False
+    st.session_state.radioCompleted = False
+    st.session_state.calcScore = False
+    st.session_state.delExam = False
+    st.session_state.trainingID = str(time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time()))))
+    st.session_state.examChosen = False
+    updateActionUser(st.session_state.userName, actionName, st.session_state.loginTime)
+
+
+def smartTraining():
+    st.subheader(":violet[一键练习]", divider="rainbow")
+    st.caption("根据个人能力画像设置练习范围、题型和题源比例；没有画像时使用普通练习题库生成方式。")
+
+    if st.session_state.examType != "training":
+        st.warning("智能练习只在练习模式可用, 请先切换到练习模式")
+        return
+
+    profile = getUserAbilityProfile(st.session_state.userName)
+    if not profile:
+        st.info("当前用户暂无个人画像, 已切换到普通练习题库生成方式")
+        st.caption("完成几次普通练习并积累错题后, 可到“个人画像”生成画像, 再使用一键练习。")
+        training()
+        return
+
+    st.markdown(profile.get("reportMarkdown", ""))
+
+    if not st.button("按画像生成练习", type="primary", key="smart_training_generate"):
+        return
+
+    chapterPack, quesType, ratioPack, flagNewOnly, sources = buildProfileTrainingParams(
+        profile,
+        st.session_state.StationCN,
+        st.session_state.userName,
+    )
+    totalCount = sum(int(item[1]) for item in quesType)
+    if not chapterPack or totalCount <= 0:
+        st.error("画像中的练习范围无法转换为有效题库, 请重新生成个人画像")
+        return
+
+    st.session_state.examName = "练习题库"
+    reviseQues()
+    genResult = GenerAdaptiveExam(
+        chapterPack,
+        st.session_state.StationCN,
+        st.session_state.userName,
+        st.session_state.examName,
+        quesType,
+        sources,
+        ratioPack,
+    )
+    if not genResult or not genResult[0]:
+        st.error("智能练习题库生成失败, 请检查题库候选题数量或重新生成个人画像")
+        return
+
+    applyGeneratedExamSession(genResult, "生成画像练习试题")
+    st.success(f"智能练习题库生成完毕, 共 {genResult[1]} 道题, 请到左侧“题库练习”开始答题")
+    st.markdown(
+        "本次范围由画像自动设置："
+        + "、".join(chapterPack)
+        + f"；题型题量："
+        + "、".join(f"{name} {count}题" for name, count in quesType)
+        + f"；题源比例：错题{sources['wrong']:.0%} / 未学习{sources['unlearned']:.0%} / 普通题库{sources['normal']:.0%}"
+    )
+
+
+def getRecommendedQuestionRows(profile, stationCN, userName, limit=50):
+    chapterPack, quesType, ratioPack, flagNewOnly, sources = buildProfileTrainingParams(
+        profile, stationCN, userName
+    )
+    normalChapters = [each for each in chapterPack if each not in ("错题集", "公共题库", "关注题集")]
+    includePublic = "公共题库" in chapterPack
+    includeWrong = "错题集" in chapterPack
+    seen = set()
+    result = []
+
+    def addRows(rows, sourceName, quota, reasonBuilder):
+        ranked = sorted(rows, key=lambda row: (-float(ratioPack.get(row[5], 5)), str(row[0])))
+        for row in ranked[:quota]:
+            key = (str(row[0]), str(row[3]))
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append({
+                "来源": sourceName,
+                "章节": str(row[5] or "未分类"),
+                "题型": str(row[3] or "未分类"),
+                "题干": str(row[0] or "")[:120],
+                "推荐理由": reasonBuilder(row),
+            })
+
+    for qType, count in quesType:
+        quotaPack = distributeSourceCounts(min(int(count), limit), sources)
+        if includeWrong:
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType, WrongTime "
+                   "from morepractise where qType = %s and userName = %s order by WrongTime DESC")
+            rows = execute_sql(cur, sql, ("错题集", qType, userName))
+            addRows(rows, "错题巩固", quotaPack["wrong"], lambda row: f"错题，错误频次 {int(row[7] or 0)}")
+
+        if normalChapters:
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
+                   "where ID not in (SELECT cid from studyinfo where questable = 'questions' and userName = %s) "
+                   "and StationCN = %s and qType = %s and ("
+                   + " or ".join(["chapterName = %s"] * len(normalChapters)) + ")")
+            params = [userName, stationCN, qType] + normalChapters
+            rows = execute_sql(cur, sql, tuple(params))
+            addRows(rows, "未学习题", quotaPack["unlearned"], lambda row: "画像范围内未学习题，优先覆盖")
+
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
+                   "where StationCN = %s and qType = %s and ("
+                   + " or ".join(["chapterName = %s"] * len(normalChapters)) + ")")
+            params = [stationCN, qType] + normalChapters
+            rows = execute_sql(cur, sql, tuple(params))
+            addRows(rows, "普通题库", quotaPack["normal"], lambda row: "画像范围内普通题，保持基础覆盖")
+
+        if includePublic:
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType from commquestions "
+                   "where ID not in (SELECT cid from studyinfo where questable = 'commquestions' and userName = %s) "
+                   "and qType = %s")
+            rows = execute_sql(cur, sql, ("公共题库", userName, qType))
+            addRows(rows, "未学习题", quotaPack["unlearned"], lambda row: "公共题库未学习题，优先覆盖")
+
+    return result[:limit], chapterPack, quesType, sources
+
+
+def recommendedQuestions():
+    st.subheader(":violet[推荐题单]", divider="rainbow")
+    st.caption("根据个人画像生成推荐题目列表, 用于查看练什么和为什么练, 不会自动进入答题环节。")
+
+    if st.session_state.examType != "training":
+        st.warning("推荐题单只在练习模式可用, 请先切换到练习模式")
+        return
+
+    profile = getUserAbilityProfile(st.session_state.userName)
+    if not profile:
+        st.info("当前用户暂无个人画像, 请先到“个人画像”生成画像")
+        return
+
+    rows, chapterPack, quesType, sources = getRecommendedQuestionRows(
+        profile,
+        st.session_state.StationCN,
+        st.session_state.userName,
+        limit=40,
+    )
+    if not rows:
+        st.warning("暂未生成推荐题单, 请检查画像范围或题库候选题数量")
+        return
+
+    st.caption(
+        "画像范围: " + "、".join(chapterPack)
+        + f"；题源比例: 错题{sources['wrong']:.0%} / 未学习{sources['unlearned']:.0%} / 普通题库{sources['normal']:.0%}"
+    )
+    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+    st.caption("推荐题单仅作查看和训练建议, 不会改变当前答题流程。")
+
+
+def specialPractice():
+    st.subheader(":violet[专项练习卷]", divider="rainbow")
+    st.caption("从个人画像的薄弱章节和题型中选择一个方向, 生成练习卷；仅用于 training 模式。")
+
+    if st.session_state.examType != "training":
+        st.warning("专项练习卷只在练习模式可用, 请先切换到练习模式")
+        return
+
+    profile = getUserAbilityProfile(st.session_state.userName)
+    if not profile:
+        st.info("当前用户暂无个人画像, 请先到“个人画像”生成画像")
+        return
+
+    chapterPack, quesType, ratioPack, flagNewOnly, sources = buildProfileTrainingParams(
+        profile,
+        st.session_state.StationCN,
+        st.session_state.userName,
+    )
+    if not chapterPack or not quesType:
+        st.warning("画像中没有可用的专项范围, 请重新生成个人画像")
+        return
+
+    col1, col2 = st.columns(2)
+    focusChapter = col1.selectbox("专项章节", chapterPack, index=0, key="special_practice_chapter")
+    typeNames = [item[0] for item in quesType]
+    focusType = col2.selectbox("专项题型", typeNames, index=0, key="special_practice_type")
+    defaultCount = min(10, sum(int(item[1]) for item in quesType))
+    questionCount = st.number_input("练习卷题量", min_value=5, max_value=50, value=max(5, defaultCount), step=5)
+
+    if not st.button("生成专项练习卷", type="primary", key="special_practice_generate"):
+        return
+
+    focusRatio = {focusChapter: 10}
+    if focusChapter == "错题集":
+        focusRatio["错题集"] = 10
+    focusSources = sources
+    if focusChapter == "错题集":
+        focusSources = {"wrong": 1.0, "unlearned": 0.0, "normal": 0.0}
+    elif focusChapter == "公共题库":
+        focusSources = {"wrong": 0.0, "unlearned": 0.3, "normal": 0.7}
+
+    st.session_state.examName = "练习题库"
+    reviseQues()
+    genResult = GenerAdaptiveExam(
+        [focusChapter],
+        st.session_state.StationCN,
+        st.session_state.userName,
+        st.session_state.examName,
+        [[focusType, int(questionCount)]],
+        focusSources,
+        focusRatio,
+    )
+    if not genResult or not genResult[0]:
+        st.error("专项练习卷生成失败, 请检查该章节/题型的候选题数量")
+        return
+
+    applyGeneratedExamSession(genResult, "生成专项练习试题")
+    st.success(f"专项练习卷生成完毕, 共 {genResult[1]} 道题, 请到左侧“题库练习”开始答题")
+    st.markdown(f"专项范围: {focusChapter} / {focusType}；题量: {questionCount}题")
+
+
+def buildProfileDataSourceText(userName):
+    lines = []
+    hasData = False
+
+    rows = execute_sql(cur, "SELECT COUNT(*), COUNT(DISTINCT chapterName), MAX(startTime) FROM studyinfo WHERE userName = %s", (userName,))
+    if rows:
+        learnCount = int(rows[0][0] or 0)
+        chapterCount = int(rows[0][1] or 0)
+        lastTime = rows[0][2]
+        if learnCount:
+            hasData = True
+            lastText = datetime.datetime.fromtimestamp(int(lastTime)).strftime("%Y-%m-%d %H:%M:%S") if lastTime else "未知"
+            lines.append(f"学习记录: 学习记录数 {learnCount} | 覆盖章节 {chapterCount} | 最近学习时间 {lastText}")
+
+    rows = execute_sql(cur, "SELECT chapterName, COUNT(*) FROM studyinfo WHERE userName = %s GROUP BY chapterName ORDER BY COUNT(*) DESC LIMIT 8", (userName,))
+    if rows:
+        lines.append("学习章节分布: " + "、".join(f"{row[0]} {int(row[1] or 0)}次" for row in rows))
+
+    rows = execute_sql(cur, "SELECT mcq, mmcq, tfq, fibq FROM indivquescount WHERE userName = %s", (userName,))
+    if rows:
+        lines.append("个人题型设置: 单选题 {0} / 多选题 {1} / 判断题 {2} / 填空题 {3}".format(*[int(value or 0) for value in rows[0]]))
+
+    rows = execute_sql(cur, "SELECT userRanking FROM users WHERE userName = %s", (userName,))
+    if rows:
+        lines.append(f"学习积分(userRanking): {int(rows[0][0] or 0)}")
+
+    rows = execute_sql(cur, "SELECT COUNT(*), AVG(examScore), MAX(examScore), SUM(CASE WHEN examPass = 1 THEN 1 ELSE 0 END) FROM examresult WHERE userName = %s", (userName,))
+    if rows and int(rows[0][0] or 0) > 0:
+        hasData = True
+        examCount = int(rows[0][0] or 0)
+        avgScore = float(rows[0][1] or 0)
+        maxScore = int(rows[0][2] or 0)
+        passCount = int(rows[0][3] or 0)
+        lines.append(
+            f"历史考试辅助数据(仅作参考): 考试次数 {examCount} | 平均分 {avgScore:.1f} | 最高分 {maxScore} | 合格次数 {passCount}"
+        )
+
+    return "\n\n".join(lines), hasData
+
+
+def trainingDashboard():
+    st.subheader(":violet[培训效果看板]", divider="rainbow")
+    st.caption("以个人练习、错题收敛和学习覆盖为主, 不考试化统计；可按站室和时间范围查看培训重点。")
+
+    ensureUserAbilityProfileTable()
+    stationOptions = getStationCNALL(flagALL=True)
+    if st.session_state.userType == "supervisor":
+        selectedStation = st.session_state.StationCN
+        st.caption(f"当前站室: {selectedStation}")
+    else:
+        defaultValue = st.session_state.StationCN if st.session_state.StationCN in stationOptions else stationOptions[0]
+        selectedStation = st.select_slider("站室", stationOptions, value=defaultValue)
+
+    rangeText = st.selectbox("时间范围", ("近7天", "近30天", "近90天", "全部"), index=1)
+    daysMap = {"近7天": 7, "近30天": 30, "近90天": 90}
+    stationWhere = "" if selectedStation == "全站" else " and u.StationCN = %s"
+    stationParams = [] if selectedStation == "全站" else [selectedStation]
+
+    if rangeText in daysMap:
+        cutoff = int(time.time()) - daysMap[rangeText] * 86400
+        studyWhere = " and si.startTime >= %s" + stationWhere
+        studyParams = [cutoff] + stationParams
+    else:
+        studyWhere = stationWhere
+        studyParams = list(stationParams)
+
+    sql = ("SELECT COUNT(*), COUNT(DISTINCT si.userName), COUNT(DISTINCT si.chapterName) "
+           "from studyinfo si JOIN users u on si.userName = u.userName where 1 = 1" + studyWhere)
+    rows = execute_sql(cur, sql, tuple(studyParams))
+    learnCount, activeUsers, coveredChapters = (0, 0, 0)
+    if rows:
+        learnCount, activeUsers, coveredChapters = int(rows[0][0] or 0), int(rows[0][1] or 0), int(rows[0][2] or 0)
+
+    wrongWhere = "" if selectedStation == "全站" else " and u.StationCN = %s"
+    wrongParams = [] if selectedStation == "全站" else [selectedStation]
+    sql = ("SELECT COUNT(*), SUM(CASE WHEN m.WrongTime >= 3 THEN 1 ELSE 0 END), COUNT(DISTINCT m.userName) "
+           "from morepractise m JOIN users u on m.userName = u.userName where m.WrongTime >= 1" + wrongWhere)
+    rows = execute_sql(cur, sql, tuple(wrongParams))
+    wrongCount, stubbornCount, wrongUsers = (0, 0, 0)
+    if rows:
+        wrongCount = int(rows[0][0] or 0)
+        stubbornCount = int(rows[0][1] or 0)
+        wrongUsers = int(rows[0][2] or 0)
+
+    sql = ("SELECT COUNT(*), AVG(p.overallScore) from user_ability_profile p JOIN users u on p.userName = u.userName "
+           "where 1 = 1" + wrongWhere)
+    rows = execute_sql(cur, sql, tuple(wrongParams))
+    profileCount, avgScore = (0, 0.0)
+    if rows:
+        profileCount = int(rows[0][0] or 0)
+        avgScore = float(rows[0][1] or 0)
+
+    mcol1, mcol2, mcol3, mcol4, mcol5 = st.columns(5)
+    mcol1.metric("学习记录", learnCount)
+    mcol2.metric("活跃员工", activeUsers)
+    mcol3.metric("覆盖章节", coveredChapters)
+    mcol4.metric("错题数", wrongCount)
+    mcol5.metric("高频错题", stubbornCount)
+
+    sql = ("SELECT si.chapterName, COUNT(*) as learn_count, COUNT(DISTINCT si.userName) as user_count "
+           "from studyinfo si JOIN users u on si.userName = u.userName where 1 = 1" + studyWhere +
+           " GROUP BY si.chapterName ORDER BY learn_count DESC LIMIT 12")
+    rows = execute_sql(cur, sql, tuple(studyParams))
+    if rows:
+        chapterDf = pd.DataFrame(rows, columns=["章节", "学习次数", "学习人数"])
+        st.markdown("### 章节练习分布")
+        st.bar_chart(chapterDf.set_index("章节")["学习次数"])
+
+    sql = ("SELECT COALESCE((SELECT q.chapterName from questions q where q.Question = m.Question "
+           "and q.qType = m.qType and q.qAnswer = m.qAnswer and q.StationCN = m.StationCN ORDER BY q.ID LIMIT 1), '未分类') as chapterName, "
+           "COUNT(*) as wrong_count, SUM(m.WrongTime) as wrong_times "
+           "from morepractise m JOIN users u on m.userName = u.userName where m.WrongTime >= 1" + wrongWhere +
+           " GROUP BY chapterName ORDER BY wrong_times DESC LIMIT 12")
+    rows = execute_sql(cur, sql, tuple(wrongParams))
+    if rows:
+        st.markdown("### 高频薄弱章节")
+        st.dataframe(pd.DataFrame(rows, columns=["章节", "错题数", "错误频次合计"]), hide_index=True, use_container_width=True)
+
+    sql = ("SELECT u.userName, u.userCName, u.StationCN, "
+           "COALESCE(s.learn_count, 0), COALESCE(w.wrong_count, 0), COALESCE(w.stubborn_count, 0), "
+           "p.overallLevel, p.overallScore, s.last_time "
+           "from users u "
+           "LEFT JOIN (SELECT userName, COUNT(*) learn_count, MAX(startTime) last_time FROM studyinfo GROUP BY userName) s on u.userName = s.userName "
+           "LEFT JOIN (SELECT userName, COUNT(*) wrong_count, SUM(CASE WHEN WrongTime >= 3 THEN 1 ELSE 0 END) stubborn_count FROM morepractise WHERE WrongTime >= 1 GROUP BY userName) w on u.userName = w.userName "
+           "LEFT JOIN user_ability_profile p on u.userName = p.userName "
+           "where 1 = 1" + wrongWhere +
+           " ORDER BY stubborn_count DESC, wrong_count DESC, learn_count DESC, u.userName")
+    rows = execute_sql(cur, sql, tuple(wrongParams))
+    if rows:
+        st.markdown("### 员工培训概览")
+        table = []
+        for row in rows:
+            lastTime = row[8]
+            lastText = datetime.datetime.fromtimestamp(int(lastTime)).strftime("%Y-%m-%d") if lastTime else ""
+            table.append({
+                "用户编码": row[0],
+                "姓名": row[1],
+                "站室": row[2],
+                "学习记录": int(row[3] or 0),
+                "错题数": int(row[4] or 0),
+                "高频错题": int(row[5] or 0),
+                "画像等级": row[6] or "",
+                "画像分": row[7] if row[7] is not None else "",
+                "最近学习": lastText,
+            })
+        st.dataframe(pd.DataFrame(table), hide_index=True, use_container_width=True)
+
+
 @st.fragment
 def updateCRTraining():
     for key in st.session_state.keys():
@@ -3932,7 +4447,7 @@ def getAllStations():
 
 def demo1():
     st.subheader(":orange[A.I. 填空题答案判断]", divider="rainbow")
-    st.caption("整体语义判断, 而非逐字比较。多个空请用英文分号 ; 间隔 (Demo)")
+    st.caption("整体语义判断, 而非逐字比较。A.I. 返回结构化 JSON, 页面以 Markdown 展示 (Demo)")
     col1, col2 = st.columns([1, 3])
     with col1:
         AIModelName = st.radio("选择判断模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False)
@@ -3946,18 +4461,20 @@ def demo1():
             st.warning("请完整填写挖空题干、标准答案和用户填空")
         else:
             with st.spinner(f"正在使用 :red[{AIModelName}] 进行整体判断..."):
-                result = fibJudge_AI(text1, text2, text3, AIModelName)
-            if result.startswith("【错误】"):
-                st.error(result)
-            elif result:
-                st.markdown(result)
-            else:
+                result = fibJudgeJson_AI(text1, text2, text3, AIModelName)
+            if not result:
                 st.error("判断失败, 请检查对应模型的 API 密钥配置或稍后重试")
+            elif result.get("_error"):
+                st.error(result.get("_error"))
+            elif result.get("reportMarkdown"):
+                st.markdown(result.get("reportMarkdown"))
+            else:
+                st.error("判断结果格式异常, 请稍后重试")
 
 
 def demo2():
     st.subheader(":orange[A.I. 简答题答案判断]", divider="rainbow")
-    st.caption("整体语义判断, 并核对关键点覆盖情况 (Demo)")
+    st.caption("整体语义判断并核对关键点覆盖情况。A.I. 返回结构化 JSON, 页面以 Markdown 展示 (Demo)")
     col1, col2 = st.columns([1, 3])
     with col1:
         AIModelName = st.radio("选择判断模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False)
@@ -3971,13 +4488,15 @@ def demo2():
             st.warning("请完整填写题干、参考答案和用户回答")
         else:
             with st.spinner(f"正在使用 :red[{AIModelName}] 进行判断..."):
-                result = shortAnswerJudge_AI(text1, text2, text3, AIModelName)
-            if result.startswith("【错误】"):
-                st.error(result)
-            elif result:
-                st.markdown(result)
-            else:
+                result = shortAnswerJudgeJson_AI(text1, text2, text3, AIModelName)
+            if not result:
                 st.error("判断失败, 请检查对应模型的 API 密钥配置或稍后重试")
+            elif result.get("_error"):
+                st.error(result.get("_error"))
+            elif result.get("reportMarkdown"):
+                st.markdown(result.get("reportMarkdown"))
+            else:
+                st.error("判断结果格式异常, 请稍后重试")
 
 
 def demo3_split_answer(value):
@@ -4019,7 +4538,7 @@ def demo3_format_answer(qType, qOption, answer):
 
 def demo3():
     st.subheader(":orange[A.I. 考试评测]", divider="rainbow")
-    st.caption("数据来源: exam_final_考试后评测_Example; 先按测试者逐题判定, 再由 A.I.诊断强项与弱项 (Demo)")
+    st.caption("数据来源: exam_final_考试后评测_Example; A.I. 返回结构化 JSON, 页面以 Markdown 展示强项与弱项 (Demo)")
     col1, col2 = st.columns([1, 3])
     with col1:
         AIModelName = st.radio("选择评测模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False)
@@ -4092,12 +4611,15 @@ def demo3():
     st.text_area("", value=wrongText, height=340, key="demo3_wrong_text")
 
     with st.spinner(f"正在使用 :red[{AIModelName}] 评测整份考卷..."):
-        result = examEvaluate_AI(examText, AIModelName)
+        result = examEvaluateJson_AI(examText, AIModelName)
     if not result:
         st.error("评测失败, 请检查对应模型的 API 密钥配置或稍后重试")
         return
-    if result.startswith("【错误】"):
-        st.error(result)
+    if result.get("_error"):
+        st.error(result.get("_error"))
+        return
+    if not result.get("reportMarkdown"):
+        st.error("评测结果格式异常, 请稍后重试")
         return
 
     st.markdown("<style>"
@@ -4110,18 +4632,25 @@ def demo3():
                 "</style>", unsafe_allow_html=True)
     #st.markdown("**A.I. 评测报告**")
     st.title("A.I. 评测报告 :blue[cool] :sunglasses:")
-    st.markdown(result)
+    st.markdown(result.get("reportMarkdown"))
 
 
 def wrongBookAnalysis():
-    st.subheader(":orange[A.I. 错题集分析]", divider="rainbow")
-    st.caption("数据来源: morepractise; 仅统计当前用户本人的错题; 按章节与错误频次分析个人薄弱点")
+    st.subheader(":orange[A.I. 个人能力画像]", divider="rainbow")
+    st.caption("数据来源: 错题集为主, 融合学习记录、题型设置、积分和考试辅助数据; 画像按员工唯一编号覆盖保存, 不保留历史画像")
     col1, col2 = st.columns([1, 3])
     with col1:
         AIModelName = st.radio("选择分析模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False, key="wrong_book_ai_model")
     with col2:
-        st.markdown("**分析依据**: 章节、题型、题干、标准答案、用户答案、错误频次及已有解析。\n\n点击“开始分析”将当前用户错题按章节汇总后发送给 A.I.")
-    if not st.button("开始分析", type="primary", key="wrong_book_analyze"):
+        st.markdown("**分析依据**: 错题章节、题型、题干、标准答案、用户答案、错误频次及已有解析为主；学习记录、题型设置、积分和考试结果作为辅助。\n\n点击“生成/更新画像”后，A.I. 返回结构化 JSON，系统保存画像并以 Markdown 展示。")
+
+    savedProfile = getUserAbilityProfile(st.session_state.userName)
+    if savedProfile:
+        with st.expander("已保存的个人能力画像", expanded=False):
+            st.caption(f"更新时间: {savedProfile.get('generatedAt', '未知')}")
+            st.markdown(savedProfile.get("reportMarkdown", ""))
+
+    if not st.button("生成/更新画像", type="primary", key="wrong_book_analyze"):
         return
 
     sql = (
@@ -4134,8 +4663,9 @@ def wrongBookAnalysis():
         "ORDER BY m.WrongTime DESC, chapterName, m.ID"
     )
     rows = execute_sql(cur, sql, (st.session_state.userName,))
-    if not rows:
-        st.info("当前用户暂无错题数据")
+    sourceText, hasSourceData = buildProfileDataSourceText(st.session_state.userName)
+    if not rows and not hasSourceData:
+        st.info("当前用户暂无错题和其他学习数据, 暂无法生成画像")
         return
 
     chapterStats = {}
@@ -4206,6 +4736,8 @@ def wrongBookAnalysis():
     analysisText = (f"错题集概览: {summary}\n\n"
                     "章节汇总(按错误频次合计排序):\n" + "\n\n".join(chapterLines) + "\n\n"
                     "重点错题明细(按错误频次排序, 最多25道):\n" + "\n\n".join(detailLines))
+    if sourceText:
+        analysisText += "\n\n多源学习数据:\n" + sourceText
 
     mcol1, mcol2, mcol3, mcol4 = st.columns(4)
     mcol1.metric("错题数", totalWrong)
@@ -4215,14 +4747,22 @@ def wrongBookAnalysis():
     st.title("错题章节 / 频次汇总")
     st.text_area("", value=summary + "\n\n" + "\n\n".join(chapterLines), height=300, key="wrong_book_chapter_text")
 
-    with st.spinner(f"正在使用 :red[{AIModelName}] 分析当前用户错题集..."):
-        result = wrongBookEvaluate_AI(analysisText, AIModelName)
-    if not result:
-        st.error("分析失败, 请检查对应模型的 API 密钥配置或稍后重试")
+    with st.spinner(f"正在使用 :red[{AIModelName}] 生成个人能力画像..."):
+        profileJson = wrongBookProfileEvaluateJson_AI(analysisText, AIModelName)
+    if not profileJson:
+        st.error("画像生成失败, 请检查对应模型的 API 密钥配置或稍后重试")
         return
-    if result.startswith("【错误】"):
-        st.error(result)
+    if profileJson.get("_error"):
+        st.error(profileJson.get("_error"))
         return
+
+    profile = normalizeAbilityProfile(
+        profileJson,
+        st.session_state.userName,
+        st.session_state.userCName,
+        st.session_state.StationCN,
+    )
+    savedProfile = saveUserAbilityProfile(profile)
 
     st.markdown("<style>"
                 "div[data-testid='stMarkdownContainer'] h1,"
@@ -4232,8 +4772,8 @@ def wrongBookAnalysis():
                 "div[data-testid='stMarkdownContainer'] li{font-size:1.15rem!important;line-height:1.85!important}"
                 "textarea{font-size:1.1rem!important;line-height:1.7!important}"
                 "</style>", unsafe_allow_html=True)
-    st.title("A.I. 错题集分析报告 :blue[book] :chart_with_upwards_trend:")
-    st.markdown(result)
+    st.title("A.I. 个人能力画像报告 :blue[book] :chart_with_upwards_trend:")
+    st.markdown(savedProfile.get("reportMarkdown", ""))
 
 
 def displayUserManual():
@@ -4297,12 +4837,24 @@ if st.session_state.logged_in:
         else:
             displaySmallClock()
         if st.session_state.examType == "exam":
-            selected = sac.menu([
+            examMenuItems = [
                 sac.MenuItem('主页', icon='house'),
                 sac.MenuItem('功能', icon='grid-3x3-gap', children=[
                     sac.MenuItem('选择考试', icon='list-task'),
                     sac.MenuItem('开始考试', icon='pencil-square'),
                 ]),
+            ]
+            if st.session_state.userType in ("admin", "supervisor"):
+                examMenuItems.append(sac.MenuItem('管理', icon='gear', children=[
+                    sac.MenuItem('培训看板', icon='bar-chart-line-fill'),
+                    sac.MenuItem('数据录入', icon='database-add'),
+                    sac.MenuItem('试题修改', icon='clipboard-check'),
+                    sac.MenuItem('文件导出', icon='journal-arrow-down'),
+                    sac.MenuItem('题库功能', icon='database-gear'),
+                    sac.MenuItem('参数设置', icon='gear'),
+                    ]))
+
+            examMenuItems.extend([
                 sac.MenuItem('账户', icon='person-gear', children=[
                     sac.MenuItem('密码修改', icon='key', disabled=True),
                     sac.MenuItem('登出', icon='box-arrow-right'),
@@ -4312,7 +4864,8 @@ if st.session_state.logged_in:
                     sac.MenuItem('使用手册', icon='question-diamond'),
                     sac.MenuItem('关于...', icon='link-45deg'),
                 ]),
-            ], open_all=True, height=500)
+            ])
+            selected = sac.menu(examMenuItems, open_all=True, height=500)
         elif st.session_state.examType == "training":
             if st.session_state.userType == "admin" or st.session_state.userType == 'supervisor':
                 selected = sac.menu([
@@ -4320,6 +4873,15 @@ if st.session_state.logged_in:
                     sac.MenuItem('功能', icon='grid-3x3-gap', children=[
                         sac.MenuItem('生成题库', icon='list-task'),
                         sac.MenuItem('题库练习', icon='pencil-square'),
+                    ]),
+                    sac.MenuItem('智能练习', icon='magic', children=[
+                        sac.MenuItem('个人画像', icon='person-badge'),
+                        sac.MenuItem('一键练习', icon='lightning-charge'),
+                        sac.MenuItem('推荐题单', icon='list-check'),
+                        sac.MenuItem('专项练习卷', icon='file-earmark-richtext'),
+                    ]),
+                    sac.MenuItem('管理', icon='gear', children=[
+                        sac.MenuItem('培训看板', icon='bar-chart-line-fill'),
                         sac.MenuItem('数据录入', icon='database-add'),
                         sac.MenuItem('试题修改', icon='clipboard-check'),
                         sac.MenuItem('文件导出', icon='journal-arrow-down'),
@@ -4346,7 +4908,6 @@ if st.session_state.logged_in:
                         sac.MenuItem('填空题Demo', icon='text-wrap'),
                         sac.MenuItem('简答题Demo', icon='chat-left-text'),
                         sac.MenuItem('考试评测Demo', icon='clipboard-check'),
-                        sac.MenuItem('错题集分析Demo', icon='bar-chart-line-fill'),
                     ]),
                     sac.MenuItem('关于', icon='layout-wtf', children=[
                         sac.MenuItem('Changelog', icon='view-list'),
@@ -4361,6 +4922,12 @@ if st.session_state.logged_in:
                     sac.MenuItem('功能', icon='grid-3x3-gap', children=[
                         sac.MenuItem('生成题库', icon='list-task'),
                         sac.MenuItem('题库练习', icon='pencil-square'),
+                    ]),
+                    sac.MenuItem('智能练习', icon='magic', children=[
+                        sac.MenuItem('个人画像', icon='person-badge'),
+                        sac.MenuItem('一键练习', icon='lightning-charge'),
+                        sac.MenuItem('推荐题单', icon='list-check'),
+                        sac.MenuItem('专项练习卷', icon='file-earmark-richtext'),
                     ]),
                     sac.MenuItem('信息', icon='info-circle', children=[
                         sac.MenuItem('学习信息', icon='book'),
@@ -4423,6 +4990,12 @@ if st.session_state.logged_in:
             training()
         else:
             st.error("你不能重复选择考试场次")
+    elif selected == "一键练习":
+        smartTraining()
+    elif selected == "推荐题单":
+        recommendedQuestions()
+    elif selected == "专项练习卷":
+        specialPractice()
     elif selected == "题库练习" or selected == "开始考试":
         if st.session_state.examType == "exam":
             updateActionUser(st.session_state.userName, "考试", st.session_state.loginTime)
@@ -4527,6 +5100,8 @@ if st.session_state.logged_in:
                 st.info("请先生成新的题库", icon="ℹ️")
             elif st.session_state.examType == "exam":
                 st.info("请先选择考试场次并点击开始考试", icon="ℹ️")
+    elif selected == "培训看板":
+        trainingDashboard()
     elif selected == "数据录入":
         st.subheader(":orange[基础数据录入]", divider="violet")
         selectFunc = st.selectbox("请选择数据表", ["考试场次", "站室", "用户"], index=None, help="请选择数据表")
@@ -4680,6 +5255,8 @@ if st.session_state.logged_in:
         displayKeyAction()
     elif selected == "学习信息":
         studyinfo()
+    elif selected == "个人画像":
+        wrongBookAnalysis()
     elif selected == "证书及榜单":
         userRanking()
     elif selected == "密码修改":
@@ -4698,8 +5275,6 @@ if st.session_state.logged_in:
         demo2()
     elif selected == "考试评测Demo":
         demo3()
-    elif selected == "错题集分析Demo":
-        wrongBookAnalysis()
     elif selected == "Changelog":
         changelog()
     elif selected == "Readme":

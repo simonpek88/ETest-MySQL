@@ -574,6 +574,647 @@ def wrongBookEvaluate_AI(wrongBookText, AIModelName="通义千问"):
         return f"【错误】{AIModelName} 错题集分析失败: {e}"
 
 
+ABILITY_PROFILE_SCHEMA_VERSION = "ability-profile-v1"
+
+
+def ensureUserAbilityProfileTable():
+    # 用户能力画像: 每个 userName 仅保留一条最新画像
+    sql = """CREATE TABLE IF NOT EXISTS user_ability_profile (
+                ID INT NOT NULL AUTO_INCREMENT,
+                userName INT NOT NULL,
+                userCName TINYTEXT,
+                StationCN TINYTEXT,
+                overallLevel VARCHAR(32),
+                overallScore DECIMAL(5,2),
+                summary TEXT,
+                analysisJson LONGTEXT,
+                reportMarkdown LONGTEXT,
+                updatedAt DATETIME NOT NULL,
+                PRIMARY KEY (ID),
+                UNIQUE KEY uk_user_ability_profile_userName (userName)
+             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"""
+    execute_sql_and_commit(conn2, cur2, sql)
+
+
+def extractJsonObject(text):
+    content = "" if text is None else str(text).strip()
+    if content.startswith("```"):
+        lines = content.splitlines()
+        if lines and lines[0].strip().startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        content = "\n".join(lines).strip()
+    start = content.find("{")
+    end = content.rfind("}")
+    if start == -1 or end <= start:
+        raise ValueError("A.I. 返回内容中未找到 JSON 对象")
+    return json.loads(content[start:end + 1])
+
+
+def _toText(value, default=""):
+    if value is None:
+        return default
+    text = str(value).strip()
+    return text if text else default
+
+
+def _toNumber(value, default=0):
+    try:
+        if value is None or str(value).strip() == "":
+            return float(default)
+        return float(value)
+    except (TypeError, ValueError):
+        return float(default)
+
+
+def _clamp(value, minValue, maxValue):
+    return min(max(value, minValue), maxValue)
+
+
+def _normalizeInsightItems(rawItems, withScore=False):
+    result = []
+    if not isinstance(rawItems, list):
+        return result
+    for raw in rawItems:
+        if not isinstance(raw, dict):
+            continue
+        name = _toText(raw.get("name"))
+        if not name:
+            continue
+        item = {
+            "name": name,
+            "evidence": _toText(raw.get("evidence")),
+            "suggestion": _toText(raw.get("suggestion")),
+        }
+        if withScore:
+            item["level"] = _toText(raw.get("level"), "未评估")
+            item["score"] = round(_clamp(_toNumber(raw.get("score"), 0), 0, 100), 1)
+        result.append(item)
+    return result[:10]
+
+
+def _normalizeScopeItems(rawItems):
+    result = []
+    if not isinstance(rawItems, list):
+        return result
+    for raw in rawItems:
+        if not isinstance(raw, dict):
+            continue
+        name = _toText(raw.get("name"))
+        if not name:
+            continue
+        result.append({
+            "name": name,
+            "weight": int(_clamp(_toNumber(raw.get("weight"), 5), 1, 10)),
+            "priority": int(_clamp(_toNumber(raw.get("priority"), 3), 1, 10)),
+            "reason": _toText(raw.get("reason")),
+        })
+    return result[:10]
+
+
+def normalizeAbilityProfile(rawProfile, userName, userCName, stationCN):
+    # 将 A.I. 返回的 JSON 规范化为画像表稳定结构
+    raw = rawProfile if isinstance(rawProfile, dict) else {}
+    trainingScope = raw.get("trainingScope") if isinstance(raw.get("trainingScope"), dict) else {}
+    rawSources = trainingScope.get("sources") if isinstance(trainingScope.get("sources"), dict) else {}
+
+    sources = {}
+    for key in ("wrong", "unlearned", "normal"):
+        value = _clamp(_toNumber(rawSources.get(key), 0), 0, 1)
+        sources[key] = round(value, 2)
+    sourceTotal = sum(sources.values())
+    if sourceTotal <= 0:
+        sources = {"wrong": 0.4, "unlearned": 0.2, "normal": 0.4}
+    else:
+        sources = {key: round(value / sourceTotal, 2) for key, value in sources.items()}
+        sources["normal"] = round(sources["normal"] + round(1 - sum(sources.values()), 2), 2)
+
+    profile = {
+        "schemaVersion": ABILITY_PROFILE_SCHEMA_VERSION,
+        "userName": userName,
+        "userCName": _toText(userCName),
+        "StationCN": _toText(stationCN),
+        "modelName": _toText(raw.get("_model") or raw.get("modelName")),
+        "overallLevel": _toText(raw.get("overallLevel"), "未评估"),
+        "overallScore": round(_clamp(_toNumber(raw.get("overallScore"), 0), 0, 100), 1),
+        "summary": _toText(raw.get("summary"), "暂无总体评价。"),
+        "strengths": _normalizeInsightItems(raw.get("strengths")),
+        "weakPoints": _normalizeInsightItems(raw.get("weakPoints"), withScore=True),
+        "trainingScope": {
+            "chapters": _normalizeScopeItems(trainingScope.get("chapters")),
+            "questionTypes": _normalizeScopeItems(trainingScope.get("questionTypes")),
+            "sources": sources,
+            "suggestedCount": int(_clamp(_toNumber(trainingScope.get("suggestedCount"), 20), 1, 100)),
+        },
+    }
+    profile["generatedAt"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    profile["reportMarkdown"] = renderAbilityProfileMarkdown(profile)
+    return profile
+
+
+def renderAbilityProfileMarkdown(profile):
+    # 结构化画像 → Markdown 展示文本
+    data = profile if isinstance(profile, dict) else {}
+    trainingScope = data.get("trainingScope") if isinstance(data.get("trainingScope"), dict) else {}
+    sources = trainingScope.get("sources") if isinstance(trainingScope.get("sources"), dict) else {}
+    strengths = data.get("strengths") if isinstance(data.get("strengths"), list) else []
+    weakPoints = data.get("weakPoints") if isinstance(data.get("weakPoints"), list) else []
+    chapters = trainingScope.get("chapters") if isinstance(trainingScope.get("chapters"), list) else []
+    questionTypes = trainingScope.get("questionTypes") if isinstance(trainingScope.get("questionTypes"), list) else []
+
+    lines = [
+        "### 总体评价",
+        "",
+        f"**能力等级**：{_toText(data.get('overallLevel'), '未评估')}",
+        f"**能力得分**：{_toText(data.get('overallScore'), '0')}",
+        f"**更新时间**：{_toText(data.get('generatedAt'), '未知')}",
+        "",
+        _toText(data.get("summary"), "暂无总体评价。"),
+        "",
+        "### 优势项",
+        "",
+    ]
+    if strengths:
+        for item in strengths:
+            if not isinstance(item, dict):
+                continue
+            lines.append(f"- **{_toText(item.get('name'), '未命名')}**：{_toText(item.get('evidence'), '暂无依据')}")
+            suggestion = _toText(item.get("suggestion"))
+            if suggestion:
+                lines.append(f"  - 建议：{suggestion}")
+    else:
+        lines.append("- 暂无明确优势项。")
+
+    lines.extend(["", "### 薄弱项", ""])
+    if weakPoints:
+        for item in weakPoints:
+            if not isinstance(item, dict):
+                continue
+            score = _toText(item.get("score"), "0")
+            level = _toText(item.get("level"), "未评估")
+            lines.append(f"- **{_toText(item.get('name'), '未命名')}**（{level}，{score}分）")
+            evidence = _toText(item.get("evidence"))
+            if evidence:
+                lines.append(f"  - 依据：{evidence}")
+            suggestion = _toText(item.get("suggestion"))
+            if suggestion:
+                lines.append(f"  - 建议：{suggestion}")
+    else:
+        lines.append("- 暂无明确薄弱项。")
+
+    lines.extend(["", "### 建议练习范围", ""])
+    lines.append(f"- **建议题量**：{_toText(trainingScope.get('suggestedCount'), '20')} 题")
+    lines.append("- **重点章节**：")
+    if chapters:
+        for item in chapters:
+            if not isinstance(item, dict):
+                continue
+            lines.append(
+                f"  - {_toText(item.get('name'), '未命名')}：权重 {_toText(item.get('weight'), '5')}/10，"
+                f"优先级 {_toText(item.get('priority'), '3')}；{_toText(item.get('reason'), '暂无说明')}"
+            )
+    else:
+        lines.append("  - 暂无明确章节建议。")
+
+    lines.append("- **重点题型**：")
+    if questionTypes:
+        for item in questionTypes:
+            if not isinstance(item, dict):
+                continue
+            lines.append(
+                f"  - {_toText(item.get('name'), '未命名')}：权重 {_toText(item.get('weight'), '5')}/10，"
+                f"优先级 {_toText(item.get('priority'), '3')}；{_toText(item.get('reason'), '暂无说明')}"
+            )
+    else:
+        lines.append("  - 暂无明确题型建议。")
+
+    wrongRatio = _toNumber(sources.get("wrong"), 0.4)
+    unlearnedRatio = _toNumber(sources.get("unlearned"), 0.2)
+    normalRatio = _toNumber(sources.get("normal"), 0.4)
+    lines.extend([
+        "- **题源比例**："
+        f"错题巩固 {wrongRatio:.0%} / 未学习题 {unlearnedRatio:.0%} / 普通题库 {normalRatio:.0%}",
+        "",
+        "> 结构化结果用于后续练习范围配置；当前报告按 Markdown 展示，便于直接阅读。",
+    ])
+    return "\n".join(lines)
+
+
+def saveUserAbilityProfile(profile):
+    # 覆盖式保存: 一个 userName 只保留一条最新画像
+    ensureUserAbilityProfileTable()
+    data = profile if isinstance(profile, dict) else {}
+    data["generatedAt"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    data["reportMarkdown"] = renderAbilityProfileMarkdown(data)
+    analysisJson = json.dumps(data, ensure_ascii=False)
+    sql = """INSERT INTO user_ability_profile
+             (userName, userCName, StationCN, overallLevel, overallScore, summary, analysisJson, reportMarkdown, updatedAt)
+             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+             ON DUPLICATE KEY UPDATE
+             userCName = VALUES(userCName),
+             StationCN = VALUES(StationCN),
+             overallLevel = VALUES(overallLevel),
+             overallScore = VALUES(overallScore),
+             summary = VALUES(summary),
+             analysisJson = VALUES(analysisJson),
+             reportMarkdown = VALUES(reportMarkdown),
+             updatedAt = VALUES(updatedAt)"""
+    params = (
+        data.get("userName"),
+        data.get("userCName"),
+        data.get("StationCN"),
+        data.get("overallLevel"),
+        data.get("overallScore"),
+        data.get("summary"),
+        analysisJson,
+        data.get("reportMarkdown"),
+        data.get("generatedAt"),
+    )
+    execute_sql_and_commit(conn2, cur2, sql, params)
+    return data
+
+
+def getUserAbilityProfile(userName):
+    ensureUserAbilityProfileTable()
+    sql = """SELECT userName, userCName, StationCN, overallLevel, overallScore, summary,
+             analysisJson, reportMarkdown, updatedAt
+             FROM user_ability_profile WHERE userName = %s LIMIT 1"""
+    rows = execute_sql(cur2, sql, (userName,))
+    if not rows:
+        return None
+    row = rows[0]
+    profile = {}
+    if row[6]:
+        try:
+            loaded = json.loads(row[6])
+            if isinstance(loaded, dict):
+                profile = loaded
+        except (TypeError, ValueError):
+            profile = {}
+    profile.update({
+        "userName": row[0],
+        "userCName": _toText(row[1]),
+        "StationCN": _toText(row[2]),
+        "overallLevel": _toText(row[3]),
+        "overallScore": row[4],
+        "summary": _toText(row[5]),
+        "reportMarkdown": _toText(row[7]) or renderAbilityProfileMarkdown(profile),
+        "generatedAt": str(row[8]),
+    })
+    return profile
+
+
+def wrongBookProfileEvaluateJson_AI(analysisText, AIModelName="通义千问"):
+    # 错题集能力画像模块: 接收错题汇总文本, 返回严格 JSON 结构化画像
+    # AIModelName 可选: 通义千问(默认) / Kimi / DeepSeek
+    try:
+        modelConf = {
+            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus"},
+            "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
+            "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
+        }
+        conf = modelConf.get(AIModelName)
+        if not conf:
+            return {"_error": f"不支持的模型: {AIModelName}"}
+        aikey = getEncryptKeys(conf["key"])
+        prompt = (
+            "你是一名有经验的培训辅导老师。我会提供某位学员的多源学习数据，可能包括：错题汇总、学习记录、个人题型设置、积分和考试辅助数据。\n"
+            "请以错题和学习行为为主，考试数据仅作辅助参考；基于给定数据生成个人能力画像，用于后续设置练习范围。\n\n"
+            "输出要求：\n"
+            "- 只输出一个合法 JSON 对象，不要输出 Markdown，不要输出额外解释\n"
+            "- 所有字符串使用中文，判断必须能在给定数据中找到依据，不臆造未出现的内容\n"
+            "- overallLevel 只能是：优秀 / 良好 / 合格 / 需加强\n"
+            "- overallScore 为 0-100 的数字\n"
+            "- chapters 和 questionTypes 的 name 必须从输入数据中出现过的章节或题型里选择，不要创造新名称\n"
+            "- weight 为 1-10 的数字，priority 为 1-10 的数字，数值越大越优先\n"
+            "- sources 中 wrong/unlearned/normal 为 0-1 的小数，分别代表错题巩固、未学习题、普通题库比例\n"
+            "- suggestedCount 为 1-100 的整数\n\n"
+            "JSON 结构固定如下：\n"
+            "{\n"
+            "  \"overallLevel\": \"合格\",\n"
+            "  \"overallScore\": 70,\n"
+            "  \"summary\": \"总体评价\",\n"
+            "  \"strengths\": [{\"name\": \"题型或章节\", \"evidence\": \"依据\", \"suggestion\": \"建议\"}],\n"
+            "  \"weakPoints\": [{\"name\": \"题型或章节\", \"level\": \"薄弱\", \"score\": 50, \"evidence\": \"依据\", \"suggestion\": \"建议\"}],\n"
+            "  \"trainingScope\": {\n"
+            "    \"chapters\": [{\"name\": \"章节\", \"weight\": 8, \"priority\": 1, \"reason\": \"原因\"}],\n"
+            "    \"questionTypes\": [{\"name\": \"题型\", \"weight\": 8, \"priority\": 1, \"reason\": \"原因\"}],\n"
+            "    \"sources\": {\"wrong\": 0.4, \"unlearned\": 0.2, \"normal\": 0.4},\n"
+            "    \"suggestedCount\": 20\n"
+            "  }\n"
+            "}"
+        )
+        client = OpenAI(api_key=aikey, base_url=conf["base_url"])
+        response = client.chat.completions.create(
+            model=conf["model"],
+            messages=[
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": analysisText},
+            ],
+            stream=False
+        )
+        content = response.choices[0].message.content
+        profile = extractJsonObject(content)
+        if not isinstance(profile, dict):
+            raise ValueError("A.I. 返回的 JSON 顶层不是对象")
+        profile["_model"] = AIModelName
+        return profile
+    except Exception as e:
+        logging.error(f"An error occurred while generating ability profile JSON with {AIModelName}: {e}")
+        return {"_error": f"【错误】{AIModelName} 能力画像生成失败: {e}"}
+
+
+def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel):
+    modelConf = {
+        "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus"},
+        "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
+        "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
+    }
+    conf = modelConf.get(AIModelName)
+    if not conf:
+        return {"_error": f"不支持的模型: {AIModelName}"}
+    try:
+        aikey = getEncryptKeys(conf["key"])
+        client = OpenAI(api_key=aikey, base_url=conf["base_url"])
+        response = client.chat.completions.create(
+            model=conf["model"],
+            messages=[
+                {"role": "system", "content": systemPrompt},
+                {"role": "user", "content": content},
+            ],
+            stream=False
+        )
+        data = extractJsonObject(response.choices[0].message.content)
+        if not isinstance(data, dict):
+            raise ValueError("A.I. 返回的 JSON 顶层不是对象")
+        data["_model"] = AIModelName
+        return data
+    except Exception as e:
+        logging.error(f"An error occurred while generating {errorLabel} JSON with {AIModelName}: {e}")
+        return {"_error": f"【错误】{AIModelName} {errorLabel}生成失败: {e}"}
+
+
+def renderFibJudgeMarkdown(data):
+    result = data if isinstance(data, dict) else {}
+    details = result.get("details") if isinstance(result.get("details"), list) else []
+    lines = [
+        "### 判断结果",
+        "",
+        f"**判断结果**：{_toText(result.get('result'), '未判断')}",
+        "",
+        _toText(result.get("summary"), "暂无判断说明。"),
+        "",
+        "### 逐空判断",
+        "",
+    ]
+    if details:
+        for index, item in enumerate(details, 1):
+            if not isinstance(item, dict):
+                continue
+            lines.append(
+                f"- **第 {_toText(item.get('blank'), _toText(item.get('index'), index))} 空**："
+                f"{_toText(item.get('result'), '未判断')}"
+            )
+            standardAnswer = _toText(item.get("standardAnswer") or item.get("standard_answer"))
+            userAnswer = _toText(item.get("userAnswer") or item.get("user_answer"))
+            reason = _toText(item.get("reason"))
+            if standardAnswer:
+                lines.append(f"  - 标准答案：{standardAnswer}")
+            if userAnswer:
+                lines.append(f"  - 用户答案：{userAnswer}")
+            if reason:
+                lines.append(f"  - 判断依据：{reason}")
+    else:
+        lines.append("- A.I. 未返回逐空判断明细。")
+
+    suggestion = _toText(result.get("suggestion"))
+    if suggestion:
+        lines.extend(["", "### 改进建议", "", suggestion])
+    return "\n".join(lines)
+
+
+def fibJudgeJson_AI(ques, stdAnswer, userAnswer, AIModelName="通义千问"):
+    # 填空题 JSON 判断: 返回结构化结果, 再由 renderFibJudgeMarkdown 渲染展示
+    prompt = (
+        "你是一名填空题批改专家。我会依次提供：<挖空题干>、<标准答案>、<用户答案>。\n"
+        "请从整句语义判断是否等价，允许同义词、等价表述和单位换算，不要逐字比较。\n"
+        "只输出一个合法 JSON 对象，不要输出 Markdown，不要输出额外解释。\n"
+        "JSON 结构固定如下：\n"
+        "{\n"
+        "  \"result\": \"正确\",\n"
+        "  \"summary\": \"整体判断说明\",\n"
+        "  \"details\": [\n"
+        "    {\"blank\": 1, \"standardAnswer\": \"标准答案\", \"userAnswer\": \"用户答案\", \"result\": \"正确\", \"reason\": \"判断依据\"}\n"
+        "  ],\n"
+        "  \"suggestion\": \"改进建议\"\n"
+        "}\n"
+        "result 只能是：正确 / 错误；details 必须逐个空给出。"
+    )
+    content = f"<挖空题干>:\n{ques}\n\n<标准答案>:\n{stdAnswer}\n\n<用户答案>:\n{userAnswer}"
+    raw = _callAIModelJson(AIModelName, prompt, content, "填空题判断")
+    if raw.get("_error"):
+        return raw
+    result = {
+        "schemaVersion": "fib-judge-v1",
+        "result": _toText(raw.get("result"), "未判断"),
+        "summary": _toText(raw.get("summary"), "暂无判断说明。"),
+        "details": [],
+        "suggestion": _toText(raw.get("suggestion")),
+        "modelName": _toText(raw.get("_model")),
+    }
+    details = raw.get("details") if isinstance(raw.get("details"), list) else []
+    for item in details:
+        if not isinstance(item, dict):
+            continue
+        result["details"].append({
+            "blank": _toText(item.get("blank") or item.get("index"), len(result["details"]) + 1),
+            "standardAnswer": _toText(item.get("standardAnswer") or item.get("standard_answer")),
+            "userAnswer": _toText(item.get("userAnswer") or item.get("user_answer")),
+            "result": _toText(item.get("result"), "未判断"),
+            "reason": _toText(item.get("reason")),
+        })
+    result["reportMarkdown"] = renderFibJudgeMarkdown(result)
+    return result
+
+
+def renderShortAnswerJudgeMarkdown(data):
+    result = data if isinstance(data, dict) else {}
+    keyPoints = result.get("keyPoints") if isinstance(result.get("keyPoints"), list) else []
+    lines = [
+        "### 判断结果",
+        "",
+        f"**判断结果**：{_toText(result.get('result'), '未判断')}",
+        "",
+        _toText(result.get("summary"), "暂无判断说明。"),
+        "",
+        "### 关键点覆盖情况",
+        "",
+    ]
+    if keyPoints:
+        for item in keyPoints:
+            if not isinstance(item, dict):
+                continue
+            lines.append(
+                f"- **{_toText(item.get('point') or item.get('name'), '关键点')}**："
+                f"{_toText(item.get('coverage') or item.get('result'), '未判断')}"
+            )
+            reason = _toText(item.get("reason"))
+            if reason:
+                lines.append(f"  - 依据：{reason}")
+    else:
+        lines.append("- A.I. 未返回关键点覆盖明细。")
+
+    process = _toText(result.get("process"))
+    if process:
+        lines.extend(["", "### 判断过程", "", process])
+    suggestion = _toText(result.get("suggestion"))
+    if suggestion:
+        lines.extend(["", "### 改进建议", "", suggestion])
+    return "\n".join(lines)
+
+
+def shortAnswerJudgeJson_AI(ques, refAnswer, userAnswer, AIModelName="通义千问"):
+    # 简答题 JSON 判断: 返回结构化关键点覆盖情况, 再由 renderShortAnswerJudgeMarkdown 渲染展示
+    prompt = (
+        "你是一名简答题批改专家。我会依次提供：<题目>、<参考答案>、<用户回答>。\n"
+        "请从整体语义判断，允许等价表述和同义替换，逐条核对参考答案中的关键要点。\n"
+        "只输出一个合法 JSON 对象，不要输出 Markdown，不要输出额外解释。\n"
+        "JSON 结构固定如下：\n"
+        "{\n"
+        "  \"result\": \"部分正确\",\n"
+        "  \"summary\": \"整体判断说明\",\n"
+        "  \"keyPoints\": [\n"
+        "    {\"point\": \"关键要点\", \"coverage\": \"已覆盖\", \"reason\": \"覆盖情况说明\"}\n"
+        "  ],\n"
+        "  \"process\": \"整体判断过程\",\n"
+        "  \"suggestion\": \"改进建议\"\n"
+        "}\n"
+        "result 只能是：正确 / 部分正确 / 错误；coverage 只能是：已覆盖 / 部分覆盖 / 未覆盖。"
+    )
+    content = f"<题目>:\n{ques}\n\n<参考答案>:\n{refAnswer}\n\n<用户回答>:\n{userAnswer}"
+    raw = _callAIModelJson(AIModelName, prompt, content, "简答题判断")
+    if raw.get("_error"):
+        return raw
+    result = {
+        "schemaVersion": "short-answer-judge-v1",
+        "result": _toText(raw.get("result"), "未判断"),
+        "summary": _toText(raw.get("summary"), "暂无判断说明。"),
+        "keyPoints": [],
+        "process": _toText(raw.get("process")),
+        "suggestion": _toText(raw.get("suggestion")),
+        "modelName": _toText(raw.get("_model")),
+    }
+    keyPoints = raw.get("keyPoints") if isinstance(raw.get("keyPoints"), list) else []
+    for item in keyPoints:
+        if not isinstance(item, dict):
+            continue
+        result["keyPoints"].append({
+            "point": _toText(item.get("point") or item.get("name"), "关键点"),
+            "coverage": _toText(item.get("coverage") or item.get("result"), "未判断"),
+            "reason": _toText(item.get("reason")),
+        })
+    result["reportMarkdown"] = renderShortAnswerJudgeMarkdown(result)
+    return result
+
+
+def renderExamEvaluateMarkdown(data):
+    result = data if isinstance(data, dict) else {}
+    strengths = result.get("strengths") if isinstance(result.get("strengths"), list) else []
+    weakPoints = result.get("weakPoints") if isinstance(result.get("weakPoints"), list) else []
+    advices = result.get("advices") if isinstance(result.get("advices"), list) else []
+    lines = [
+        "### 总体评价",
+        "",
+        f"**综合等级**：{_toText(result.get('overallLevel'), '未评估')}",
+        f"**综合得分**：{_toText(result.get('overallScore'), '0')}",
+        "",
+        _toText(result.get("summary"), "暂无总体评价。"),
+        "",
+        "### 强项",
+        "",
+    ]
+    if strengths:
+        for item in strengths:
+            if not isinstance(item, dict):
+                continue
+            lines.append(f"- **{_toText(item.get('name'), '未命名')}**：{_toText(item.get('evidence'), '暂无依据')}")
+            suggestion = _toText(item.get("suggestion"))
+            if suggestion:
+                lines.append(f"  - 建议：{suggestion}")
+    else:
+        lines.append("- 暂无明确强项。")
+
+    lines.extend(["", "### 弱项", ""])
+    if weakPoints:
+        for item in weakPoints:
+            if not isinstance(item, dict):
+                continue
+            score = _toText(item.get("score"), "0")
+            level = _toText(item.get("level"), "未评估")
+            lines.append(f"- **{_toText(item.get('name'), '未命名')}**（{level}，{score}分）")
+            evidence = _toText(item.get("evidence"))
+            if evidence:
+                lines.append(f"  - 依据：{evidence}")
+            suggestion = _toText(item.get("suggestion"))
+            if suggestion:
+                lines.append(f"  - 建议：{suggestion}")
+    else:
+        lines.append("- 暂无明确弱项。")
+
+    lines.extend(["", "### 加强建议", ""])
+    if advices:
+        for item in advices:
+            if not isinstance(item, dict):
+                continue
+            lines.append(f"- **{_toText(item.get('name'), '建议')}**：{_toText(item.get('detail'), '暂无说明')}")
+    else:
+        lines.append("- 暂无明确加强建议。")
+    return "\n".join(lines)
+
+
+def examEvaluateJson_AI(examText, AIModelName="通义千问"):
+    # 考试评测 JSON 模块: 返回结构化强项/弱项/建议, 再由 renderExamEvaluateMarkdown 渲染展示
+    prompt = (
+        "你是一名有经验的考试辅导老师。我会提供一份完整考卷：题型、题干、选项、标准答案、用户答案、系统判定结果和已有解析。\n"
+        "系统判定已经按 qAnswer 得出，请以此为准；每个判断都要能在给定数据里找到依据，不臆造题目中未出现的知识点。\n"
+        "只输出一个合法 JSON 对象，不要输出 Markdown，不要输出额外解释。\n"
+        "JSON 结构固定如下：\n"
+        "{\n"
+        "  \"overallLevel\": \"合格\",\n"
+        "  \"overallScore\": 70,\n"
+        "  \"summary\": \"总体评价\",\n"
+        "  \"strengths\": [{\"name\": \"题型或知识点\", \"evidence\": \"依据\", \"suggestion\": \"建议\"}],\n"
+        "  \"weakPoints\": [{\"name\": \"题型或知识点\", \"level\": \"薄弱\", \"score\": 50, \"evidence\": \"依据\", \"suggestion\": \"建议\"}],\n"
+        "  \"advices\": [{\"name\": \"建议主题\", \"detail\": \"具体建议\"}]\n"
+        "}\n"
+        "overallLevel 只能是：优秀 / 良好 / 合格 / 需加强；overallScore 为 0-100 的数字。"
+    )
+    raw = _callAIModelJson(AIModelName, prompt, examText, "考试评测")
+    if raw.get("_error"):
+        return raw
+    result = {
+        "schemaVersion": "exam-evaluate-v1",
+        "overallLevel": _toText(raw.get("overallLevel"), "未评估"),
+        "overallScore": round(_clamp(_toNumber(raw.get("overallScore"), 0), 0, 100), 1),
+        "summary": _toText(raw.get("summary"), "暂无总体评价。"),
+        "strengths": _normalizeInsightItems(raw.get("strengths")),
+        "weakPoints": _normalizeInsightItems(raw.get("weakPoints"), withScore=True),
+        "advices": [],
+        "modelName": _toText(raw.get("_model")),
+    }
+    advices = raw.get("advices") if isinstance(raw.get("advices"), list) else []
+    for item in advices:
+        if not isinstance(item, dict):
+            continue
+        result["advices"].append({
+            "name": _toText(item.get("name"), "建议"),
+            "detail": _toText(item.get("detail") or item.get("suggestion")),
+        })
+    result["reportMarkdown"] = renderExamEvaluateMarkdown(result)
+    return result
+
+
 def CreateExamTable(tablename, examRandom):
     quotedTable = quote_identifier(tablename)
     # 查询数据库中是否存在该表（MySQL）
@@ -699,8 +1340,15 @@ def getChapterRatio(StationCN, qAff, examType):
     return cr
 
 
+def getEffectiveChapterRatio(StationCN, qAff, examType, ratioPack=None):
+    # 画像练习可以临时覆盖章节权重, 该参数只允许在 training 模式生效
+    if examType == "training" and isinstance(ratioPack, dict) and qAff in ratioPack:
+        return ratioPack[qAff]
+    return getChapterRatio(StationCN, qAff, examType)
+
+
 # noinspection DuplicatedCode
-def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examRandom, flagNewOnly):
+def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examRandom, flagNewOnly, ratioPack=None):
     stationPart = normalize_identifier_part(StationCN)
     userNamePart = normalize_identifier_part(userName)
     examNamePart = normalize_identifier_part(examName)
@@ -732,12 +1380,12 @@ def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examR
                 sql += "1 = 0"
             rows = execute_sql(cur2, sql, tuple(params))
             for row in rows:
-                chapterRatio = getChapterRatio(StationCN, row[5], examType)
+                chapterRatio = getEffectiveChapterRatio(StationCN, row[5], examType, ratioPack)
                 randomID = random.randint(int(1000 - 100 * chapterRatio), int(1100 - 100 * chapterRatio))
                 sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES(%s, %s, %s, %s, %s, %s, %s)"
                 execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[6]))
         if "错题集" in qAffPack and examType == "training":
-            chapterRatio = getChapterRatio(StationCN, "错题集", examType)
+            chapterRatio = getEffectiveChapterRatio(StationCN, "错题集", examType, ratioPack)
             for k in quesType:
                 sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from morepractise where qType = %s and userName = %s order by WrongTime DESC"
                 rows = execute_sql(cur2, sql, (k[0], userName))
@@ -748,7 +1396,7 @@ def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examR
                         sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES(%s, %s, %s, %s, %s, %s, %s)"
                         execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[5]))
         if "关注题集" in qAffPack and examType == "training":
-            chapterRatio = getChapterRatio(StationCN, "关注题集", examType)
+            chapterRatio = getEffectiveChapterRatio(StationCN, "关注题集", examType, ratioPack)
             for k in quesType:
                 sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from favques where qType = %s and userName = %s order by ID"
                 rows = execute_sql(cur2, sql, (k[0], userName))
@@ -759,7 +1407,7 @@ def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examR
                         sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES(%s, %s, %s, %s, %s, %s, %s)"
                         execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[5]))
         if '公共题库' in qAffPack:
-            chapterRatio = getChapterRatio(StationCN, "公共题库", examType)
+            chapterRatio = getEffectiveChapterRatio(StationCN, "公共题库", examType, ratioPack)
             for k in quesType:
                 if flagNewOnly and examType == "training":
                     sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from commquestions "
@@ -793,6 +1441,163 @@ def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examR
         return True, quesCount, examTable, examFinalTable
     else:
         return False, quesCount, examTable, examFinalTable
+
+
+def normalizeSourceRatios(sources):
+    # 统一错题/未学习/普通题库比例, 只用于练习组卷
+    raw = sources if isinstance(sources, dict) else {}
+    ratios = {}
+    for key in ("wrong", "unlearned", "normal"):
+        ratios[key] = round(_clamp(_toNumber(raw.get(key), 0), 0, 1), 2)
+    total = sum(ratios.values())
+    if total <= 0:
+        return {"wrong": 0.4, "unlearned": 0.2, "normal": 0.4}
+    ratios = {key: round(value / total, 2) for key, value in ratios.items()}
+    ratios["normal"] = round(ratios["normal"] + round(1 - sum(ratios.values()), 2), 2)
+    return ratios
+
+
+def distributeSourceCounts(total, sources):
+    # 按题源比例分配题量, 使用最大余数法保证合计等于 total
+    ratios = normalizeSourceRatios(sources)
+    if total <= 0:
+        return {"wrong": 0, "unlearned": 0, "normal": 0}
+    counts, remainders = {}, []
+    for key in ("wrong", "unlearned", "normal"):
+        rawValue = total * ratios[key]
+        counts[key] = int(rawValue)
+        remainders.append((rawValue - counts[key], key))
+    left = total - sum(counts.values())
+    remainders.sort(key=lambda item: (-item[0], item[1]))
+    for _, key in remainders[:left]:
+        counts[key] += 1
+    return counts
+
+
+def _rankAdaptiveRows(rows, ratioPack):
+    # 根据画像中的章节权重进行排序, 同权重内随机
+    pack = ratioPack if isinstance(ratioPack, dict) else {}
+    ranked = []
+    for row in rows:
+        chapterName = _toText(row[5] if len(row) > 5 else "", "未分类")
+        weight = _toNumber(pack.get(chapterName), 5)
+        ranked.append((weight * random.random(), row))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    return [row for _, row in ranked]
+
+
+def GenerAdaptiveExam(qAffPack, StationCN, userName, examName, quesType, sources, ratioPack=None):
+    # 卷前自适应组卷: 按错题/未学习/普通题库比例生成练习卷, 不改动答题与判分流程
+    stationPart = normalize_identifier_part(StationCN)
+    userNamePart = normalize_identifier_part(userName)
+    examNamePart = normalize_identifier_part(examName)
+    examTable = f"exam_{stationPart}_{userNamePart}_{examNamePart}"
+    examFinalTable = f"exam_final_{stationPart}_{userNamePart}_{examNamePart}"
+    quotedExamTable = quote_identifier(examTable)
+    quotedExamFinalTable = quote_identifier(examFinalTable)
+    CreateExamTable(examTable, True)
+    CreateExamTable(examFinalTable, True)
+
+    sourceRatios = normalizeSourceRatios(sources)
+    normalChapters = [each for each in qAffPack if each not in ("错题集", "公共题库", "关注题集")]
+    includePublic = "公共题库" in qAffPack
+    includeWrong = "错题集" in qAffPack
+    includeFav = "关注题集" in qAffPack
+    selectedKeys = set()
+
+    def questionKey(row):
+        return (_toText(row[0]), _toText(row[3]))
+
+    def insertRow(row, randomID):
+        key = questionKey(row)
+        if key in selectedKeys:
+            return False
+        selectedKeys.add(key)
+        sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES(%s, %s, %s, %s, %s, %s, %s)"
+        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[6]))
+        sql = f"INSERT INTO {quotedExamFinalTable}(Question, qOption, qAnswer, qType, qAnalysis, SourceType) VALUES(%s, %s, %s, %s, %s, %s)"
+        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], row[6]))
+        return True
+
+    insertIndex = 0
+    for item in quesType:
+        qType = item[0]
+        total = int(item[1])
+        if total <= 0:
+            continue
+        quota = distributeSourceCounts(total, sourceRatios)
+        pools = {"wrong": [], "unlearned": [], "normal": []}
+
+        if includeWrong:
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType "
+                   "from morepractise where qType = %s and userName = %s order by WrongTime DESC")
+            rows = execute_sql(cur2, sql, ("错题集", qType, userName))
+            pools["wrong"].extend(_rankAdaptiveRows(rows, ratioPack))
+
+        sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
+               "where (ID not in (SELECT cid from studyinfo where questable = 'questions' and userName = %s) "
+               "and StationCN = %s and qType = %s) and ")
+        params = [userName, StationCN, qType]
+        if normalChapters:
+            sql += "(" + " or ".join(["chapterName = %s"] * len(normalChapters)) + ")"
+            params.extend(normalChapters)
+        else:
+            sql += "1 = 0"
+        rows = execute_sql(cur2, sql, tuple(params))
+        pools["unlearned"].extend(_rankAdaptiveRows(rows, ratioPack))
+
+        sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
+               "where (StationCN = %s and qType = %s) and ")
+        params = [StationCN, qType]
+        if normalChapters:
+            sql += "(" + " or ".join(["chapterName = %s"] * len(normalChapters)) + ")"
+            params.extend(normalChapters)
+        else:
+            sql += "1 = 0"
+        rows = execute_sql(cur2, sql, tuple(params))
+        pools["normal"].extend(_rankAdaptiveRows(rows, ratioPack))
+
+        if includePublic:
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType from commquestions "
+                   "where ID not in (SELECT cid from studyinfo where questable = 'commquestions' and userName = %s) "
+                   "and qType = %s order by ID")
+            rows = execute_sql(cur2, sql, ("公共题库", userName, qType))
+            pools["unlearned"].extend(_rankAdaptiveRows(rows, ratioPack))
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType from commquestions "
+                   "where qType = %s order by ID")
+            rows = execute_sql(cur2, sql, ("公共题库", qType))
+            pools["normal"].extend(_rankAdaptiveRows(rows, ratioPack))
+
+        if includeFav:
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType "
+                   "from favques where qType = %s and userName = %s order by ID")
+            rows = execute_sql(cur2, sql, ("关注题集", qType, userName))
+            pools["normal"].extend(_rankAdaptiveRows(rows, ratioPack))
+
+        chosen = []
+        for sourceName in ("wrong", "unlearned", "normal"):
+            for row in pools[sourceName][:quota[sourceName]]:
+                if questionKey(row) not in {(questionKey(item)) for item in chosen}:
+                    chosen.append(row)
+        selectedCount = len(chosen)
+        if selectedCount < total:
+            for sourceName in ("normal", "unlearned", "wrong"):
+                for row in pools[sourceName]:
+                    if len(chosen) >= total:
+                        break
+                    if questionKey(row) not in {(questionKey(item)) for item in chosen}:
+                        chosen.append(row)
+
+        for row in chosen:
+            insertIndex += 1
+            insertRow(row, insertIndex)
+
+    execute_sql_and_commit(conn2, cur2, f"UPDATE {quotedExamFinalTable} SET userAnswer = ''")
+    sql = f"SELECT Count(ID) from {quotedExamFinalTable}"
+    quesCount = execute_sql(cur2, sql)[0][0]
+    if quesCount > 0:
+        return True, quesCount, examTable, examFinalTable
+    return False, quesCount, examTable, examFinalTable
 
 
 def updateActionUser(activeUser, actionUser, loginTime):
