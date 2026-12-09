@@ -36,7 +36,7 @@ from commFunc import (GenerExam, deepseek_AI, deepseek_AI_GenerQues,
                       kimi_AI_GenerQues, normalize_identifier_part,
                       quote_identifier, shortAnswerJudge_AI, tongyi_AI,
                       tongyi_AI_fib, tongyi_AI_GenerQues, updateActionUser,
-                      updatePyFileinfo)
+                      updatePyFileinfo, wrongBookEvaluate_AI)
 from commModules import (ClearTables, clearModifyQues, get_update_content,
                          getStationCNALL, getVerInfo, reviseQues)
 from face_login import (face_login_cv, face_login_webrtc, get_file_sha256,
@@ -4113,6 +4113,129 @@ def demo3():
     st.markdown(result)
 
 
+def wrongBookAnalysis():
+    st.subheader(":orange[A.I. 错题集分析]", divider="rainbow")
+    st.caption("数据来源: morepractise; 仅统计当前用户本人的错题; 按章节与错误频次分析个人薄弱点")
+    col1, col2 = st.columns([1, 3])
+    with col1:
+        AIModelName = st.radio("选择分析模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False, key="wrong_book_ai_model")
+    with col2:
+        st.markdown("**分析依据**: 章节、题型、题干、标准答案、用户答案、错误频次及已有解析。\n\n点击“开始分析”将当前用户错题按章节汇总后发送给 A.I.")
+    if not st.button("开始分析", type="primary", key="wrong_book_analyze"):
+        return
+
+    sql = (
+        "SELECT m.ID, m.Question, m.qOption, m.qAnswer, m.qType, m.qAnalysis, m.userAnswer, m.WrongTime, m.StationCN, "
+        "COALESCE("
+        "(SELECT q.chapterName FROM questions q WHERE q.Question = m.Question AND q.qType = m.qType AND q.qAnswer = m.qAnswer AND q.StationCN = m.StationCN ORDER BY q.ID LIMIT 1), "
+        "(SELECT '公共题库' FROM commquestions c WHERE c.Question = m.Question AND c.qType = m.qType AND c.qAnswer = m.qAnswer LIMIT 1), "
+        "'未分类') AS chapterName "
+        "FROM morepractise m WHERE m.userName = %s AND m.WrongTime >= 1 "
+        "ORDER BY m.WrongTime DESC, chapterName, m.ID"
+    )
+    rows = execute_sql(cur, sql, (st.session_state.userName,))
+    if not rows:
+        st.info("当前用户暂无错题数据")
+        return
+
+    chapterStats = {}
+    detailRows = []
+    for row in rows:
+        qid, question, qOption, qAnswer, qType, qAnalysis, userAnswer, wrongTime, stationCN, chapterName = row
+        chapterName = str(chapterName or "未分类")
+        qType = "" if qType is None else str(qType).strip()
+        wrongTime = int(wrongTime or 0)
+        stats = chapterStats.setdefault(chapterName, {"count": 0, "sum": 0, "max": 0, "stubborn": 0, "types": {}})
+        stats["count"] += 1
+        stats["sum"] += wrongTime
+        stats["max"] = max(stats["max"], wrongTime)
+        if wrongTime >= 3:
+            stats["stubborn"] += 1
+        typeName = qType or "未分类题型"
+        stats["types"][typeName] = stats["types"].get(typeName, 0) + 1
+        detailRows.append((chapterName, qType, question, qOption, qAnswer, userAnswer, qAnalysis, wrongTime, qid))
+
+    sortedChapters = sorted(
+        chapterStats.items(),
+        key=lambda item: (-item[1]["sum"], -item[1]["stubborn"], -item[1]["count"], item[0])
+    )
+    totalWrong = len(rows)
+    totalTimes = sum(stats["sum"] for stats in chapterStats.values())
+    stubbornTotal = sum(1 for row in rows if int(row[7] or 0) >= 3)
+    summary = (f"当前用户错题总数: {totalWrong} | 覆盖章节: {len(chapterStats)} | "
+               f"错误频次合计: {totalTimes} | 高频错题: {stubbornTotal}")
+
+    chapterLines = []
+    for chapterName, stats in sortedChapters:
+        typeText = "、".join(
+            f"{typeName} {count}题"
+            for typeName, count in sorted(stats["types"].items(), key=lambda item: (-item[1], item[0]))
+        )
+        topQuestions = [row for row in detailRows if row[0] == chapterName][:3]
+        topText = "；".join(
+            f"{str(row[2] or '').replace(chr(10), ' ')[:50]}(错误频次={row[7]})" for row in topQuestions
+        )
+        chapterLines.append(
+            f"【章节: {chapterName}】错题数: {stats['count']} | 错误频次合计: {stats['sum']} | "
+            f"平均错误频次: {stats['sum'] / stats['count']:.1f} | 最高错误频次: {stats['max']} | 高频错题: {stats['stubborn']}\n"
+            f"题型分布: {typeText}\n"
+            f"代表错题: {topText}"
+        )
+
+    detailLines = []
+    for chapterName, qType, question, qOption, qAnswer, userAnswer, qAnalysis, wrongTime, qid in detailRows[:25]:
+        stdText = demo3_format_answer(qType, qOption, qAnswer)
+        userText = demo3_format_answer(qType, qOption, userAnswer)
+        if qType in ("单选题", "多选题", "选择题"):
+            optionText = " / ".join(
+                f"{chr(65 + i)}. {option.strip()}"
+                for i, option in enumerate(str(qOption or "").replace("；", ";").split(";"))
+                if option.strip()
+            )
+        else:
+            optionText = ""
+        analysisText = "" if qAnalysis is None else str(qAnalysis).strip()[:800]
+        detailLines.append(
+            f"【错题ID {qid} | 章节: {chapterName} | 题型: {qType or '未分类题型'} | 错误频次: {wrongTime}】\n"
+            f"题目: {question}\n"
+            + (f"选项: {optionText}\n" if optionText else "")
+            + f"标准答案(qAnswer): {qAnswer} -> {stdText}\n用户答案(userAnswer): {userAnswer} -> {userText}\n"
+            + (f"解析: {analysisText}\n" if analysisText else "")
+        )
+
+    analysisText = (f"错题集概览: {summary}\n\n"
+                    "章节汇总(按错误频次合计排序):\n" + "\n\n".join(chapterLines) + "\n\n"
+                    "重点错题明细(按错误频次排序, 最多25道):\n" + "\n\n".join(detailLines))
+
+    mcol1, mcol2, mcol3, mcol4 = st.columns(4)
+    mcol1.metric("错题数", totalWrong)
+    mcol2.metric("覆盖章节", len(chapterStats))
+    mcol3.metric("错误频次合计", totalTimes)
+    mcol4.metric("高频错题(>=3)", stubbornTotal)
+    st.title("错题章节 / 频次汇总")
+    st.text_area("", value=summary + "\n\n" + "\n\n".join(chapterLines), height=300, key="wrong_book_chapter_text")
+
+    with st.spinner(f"正在使用 :red[{AIModelName}] 分析当前用户错题集..."):
+        result = wrongBookEvaluate_AI(analysisText, AIModelName)
+    if not result:
+        st.error("分析失败, 请检查对应模型的 API 密钥配置或稍后重试")
+        return
+    if result.startswith("【错误】"):
+        st.error(result)
+        return
+
+    st.markdown("<style>"
+                "div[data-testid='stMarkdownContainer'] h1,"
+                "div[data-testid='stMarkdownContainer'] h2{font-size:1.2rem!important;line-height:1.6!important;margin:0.6rem 0 0.3rem!important}"
+                "div[data-testid='stMarkdownContainer'] h3{font-size:1.1rem!important;margin:0.5rem 0 0.25rem!important}"
+                "div[data-testid='stMarkdownContainer'] p,"
+                "div[data-testid='stMarkdownContainer'] li{font-size:1.15rem!important;line-height:1.85!important}"
+                "textarea{font-size:1.1rem!important;line-height:1.7!important}"
+                "</style>", unsafe_allow_html=True)
+    st.title("A.I. 错题集分析报告 :blue[book] :chart_with_upwards_trend:")
+    st.markdown(result)
+
+
 def displayUserManual():
     pdfFile = "./Demo/ETest使用手册.pdf"
     with open(pdfFile, "rb") as f:
@@ -4223,6 +4346,7 @@ if st.session_state.logged_in:
                         sac.MenuItem('填空题Demo', icon='text-wrap'),
                         sac.MenuItem('简答题Demo', icon='chat-left-text'),
                         sac.MenuItem('考试评测Demo', icon='clipboard-check'),
+                        sac.MenuItem('错题集分析Demo', icon='bar-chart-line-fill'),
                     ]),
                     sac.MenuItem('关于', icon='layout-wtf', children=[
                         sac.MenuItem('Changelog', icon='view-list'),
@@ -4574,6 +4698,8 @@ if st.session_state.logged_in:
         demo2()
     elif selected == "考试评测Demo":
         demo3()
+    elif selected == "错题集分析Demo":
+        wrongBookAnalysis()
     elif selected == "Changelog":
         changelog()
     elif selected == "Readme":

@@ -533,6 +533,47 @@ def examEvaluate_AI(examText, AIModelName="通义千问"):
         return f"【错误】{AIModelName} 评测失败: {e}"
 
 
+def wrongBookEvaluate_AI(wrongBookText, AIModelName="通义千问"):
+    # 错题集分析模块: 接收当前用户的章节统计与重点错题明细, 返回 Markdown 格式的薄弱章节与复习建议
+    # AIModelName 可选: 通义千问(默认) / Kimi / DeepSeek
+    try:
+        modelConf = {
+            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus"},
+            "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
+            "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
+        }
+        conf = modelConf.get(AIModelName)
+        if not conf:
+            return ""
+        aikey = getEncryptKeys(conf["key"])
+        prompt = ("你是一名有经验的培训辅导老师。我会提供某位学员的错题集汇总：章节统计（错题数、错误频次合计、平均错误频次、最高错误频次、高频错题数）和重点错题明细（章节、题型、题干、标准答案、用户答案、错误频次、已有解析）。\n"
+                  "说明：错误频次是该题累计未清除的错误次数，数值越高表示越顽固；这些数据只属于当前用户，不要与其他学员比较。选择题答案中的 0-3 对应选项 A-D，判断题 0 表示错误、1 表示正确，明细里同时给出了可读形式。\n\n"
+                  "请写一段自然、具体、像老师当面反馈的分析，不要套模板，不要用「一、二、三」这类机械编号，也不要把每一节都堆成清单。\n"
+                  "内容要求：\n"
+                  "- 先用一小段说明整体薄弱情况，并以章节统计和错误频次作为依据\n"
+                  "- 再讲最需要优先处理的章节：按错误频次合计、最高错误频次和高频错题数综合判断，用具体章节和题目关键词支撑\n"
+                  "- 再讲高频错题：点出错误频次最高的几道题，结合答案或解析说明可能的误区\n"
+                  "- 最后给出可操作的复习顺序和练习建议，并自然收束一个总体评价\n\n"
+                  "表达要求：\n"
+                  "- 语气平实、有针对性，避免空泛套话和夸张措辞\n"
+                  "- 每个判断都要能在给定数据里找到依据，不臆造题目中未出现的知识点\n"
+                  "- 输出 Markdown，但不要用 # 或 ## 大标题；可以用加粗短语或三级标题（###）分隔小节，段落之间空行\n"
+                  "- 每个小节 2-4 句，重点信息用加粗标出")
+        client = OpenAI(api_key=aikey, base_url=conf["base_url"])
+        response = client.chat.completions.create(
+            model=conf["model"],
+            messages=[
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": wrongBookText},
+            ],
+            stream=False
+        )
+        return response.choices[0].message.content
+    except Exception as e:
+        logging.error(f"An error occurred while analyzing wrong book with {AIModelName}: {e}")
+        return f"【错误】{AIModelName} 错题集分析失败: {e}"
+
+
 def CreateExamTable(tablename, examRandom):
     quotedTable = quote_identifier(tablename)
     # 查询数据库中是否存在该表（MySQL）
