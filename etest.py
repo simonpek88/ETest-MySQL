@@ -193,12 +193,12 @@ def changePassword():
 
 
 @st.fragment(run_every=0.2)
-def local_camera_preview(placeholder):
+def local_camera_preview():
     cap = st.session_state.get('local_cap')
     frame = read_local_frame(cap)
     if frame is not None:
         st.session_state.portrait_current_frame = frame
-        placeholder.image(frame, channels="BGR", width=400)
+        st.image(frame, channels="BGR", width=400)
 
 
 def get_users_portrait():
@@ -234,8 +234,7 @@ def get_users_portrait():
         if cap is None:
             st.error("未检测到本地摄像头或摄像头被占用")
         else:
-            preview_placeholder = st.empty()
-            local_camera_preview(preview_placeholder)
+            local_camera_preview()
             col1, col2 = st.columns(2)
             with col1:
                 if st.button("拍摄照片", disabled=img_userName is None or st.session_state.get('portrait_current_frame') is None):
