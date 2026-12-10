@@ -287,6 +287,16 @@ def regLearnPage(conn, cur):
         _regPractice(conn, cur, reg_id)
 
 
+def _ans_display(qAnswer, qType):
+    """把索引答案转为可读文本：判断题0/1->错误/正确，选择类0;1->A;B。"""
+    ans = str(qAnswer or "").strip()
+    if not ans:
+        return "未作答"
+    if qType == "判断题":
+        return "正确" if ans == "1" else "错误"
+    return ";".join(chr(65 + int(i)) for i in ans.split(";") if i != "")
+
+
 def _regPractice(conn, cur, reg_id):
     st.markdown("##### 练习：单选10 / 多选5 / 判断5，共20题")
     st.caption("练习仅用于学习，不记分、不留痕；可随时重新抽题")
@@ -312,14 +322,18 @@ def _regPractice(conn, cur, reg_id):
                 st.markdown(f"**第{idx+1}题 [{qType}]** {question}")
                 options = qOption.split(";") if qOption else []
                 if qType == "多选题":
-                    chosen = st.multiselect("选择答案", options, key=f"regans_{qid}")
-                    state["answers"][qid] = ";".join(str(options.index(c)) for c in chosen)
+                    picked = []
+                    for i, o in enumerate(options):
+                        if st.checkbox(f"{chr(65+i)}. {o}", key=f"regans_{qid}_{i}"):
+                            picked.append(str(i))
+                    state["answers"][qid] = ";".join(picked)
                 elif qType == "判断题":
                     chosen = st.radio("选择答案", ["正确", "错误"], index=None, key=f"regans_{qid}", horizontal=True)
                     state["answers"][qid] = ("1" if chosen == "正确" else "0") if chosen is not None else ""
                 else:  # 单选题
-                    chosen = st.radio("选择答案", options, index=None, key=f"regans_{qid}", horizontal=True)
-                    state["answers"][qid] = str(options.index(chosen)) if chosen is not None else ""
+                    display = [f"{chr(65+i)}. {o}" for i, o in enumerate(options)]
+                    chosen = st.radio("选择答案", display, index=None, key=f"regans_{qid}", horizontal=True)
+                    state["answers"][qid] = str(display.index(chosen)) if chosen is not None else ""
 
         if st.button("提交练习", type="primary", key="reg_prac_submit"):
             state["submitted"] = True
@@ -335,7 +349,7 @@ def _regPractice(conn, cur, reg_id):
             icon = ":green[✔]" if ok else ":red[✘]"
             with st.container(border=True):
                 st.markdown(f"{icon} **第{idx+1}题 [{qType}]** {question}")
-                st.caption(f"正确答案: {qAnswer}  你的答案: {user_ans or '未作答'}")
+                st.caption(f"正确答案: {_ans_display(qAnswer, qType)}  你的答案: {_ans_display(user_ans, qType)}")
                 st.markdown(f"解析: {qAnalysis}")
         st.success(f"练习完成：答对 {correct}/{len(questions)} 题")
         st.caption("练习结果不保存，重新抽题可再练")

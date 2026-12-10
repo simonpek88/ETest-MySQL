@@ -128,9 +128,24 @@ def parse_generated_questions(raw):
             opts = []
             for ln in option_block.splitlines():
                 ln = ln.strip().lstrip("：: ").strip()
-                m = re.match(r"^([A-Ha-h])[.、．]?\s*(.*)$", ln)
-                if m:
-                    opts.append(m.group(2).strip())
+                if not ln:
+                    continue
+                # 行内含多个字母标记时按标记拆分（兼容一行多选项格式）
+                marks = list(re.finditer(r"(?<![A-Za-z0-9])([A-Ha-h])[.、．]\s*", ln))
+                if len(marks) >= 2:
+                    # 第一个标记之前若有内容，说明首个选项丢失了前缀，一并保留
+                    leading = ln[:marks[0].start()].strip()
+                    if leading:
+                        opts.append(leading)
+                    for i, m in enumerate(marks):
+                        end = marks[i + 1].start() if i + 1 < len(marks) else len(ln)
+                        text = ln[m.end():end].strip()
+                        if text:
+                            opts.append(text)
+                else:
+                    m = re.match(r"^([A-Ha-h])[.、．]\s*(.*)$", ln)
+                    if m and m.group(2).strip():
+                        opts.append(m.group(2).strip())
             qOption = ";".join(opts)
             ans_raw = body[pos_a + 4:pos_an].strip()
             # 只取字母，兼容 "答案: A"、"标准答案：AB"、"答案为(B)" 等

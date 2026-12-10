@@ -30,15 +30,15 @@ from streamlit_javascript import st_javascript
 from streamlit_timeline import st_timeline
 from xlsxwriter.workbook import Workbook
 
+import regUI
 from commFunc import (GenerAdaptiveExam, GenerExam, deepseek_AI,
-                      deepseek_AI_GenerQues, examEvaluateJson_AI, execute_sql,
-                      execute_sql_and_commit,
-                      distributeSourceCounts, ensureUserAbilityProfileTable,
-                      fibJudgeJson_AI, getParam, getUserAbilityProfile,
-                      getUserEDKeys, kimi_AI, kimi_AI_GenerQues,
-                      normalizeSourceRatios, normalize_identifier_part,
-                      normalizeAbilityProfile, quote_identifier,
-                      saveUserAbilityProfile,
+                      deepseek_AI_GenerQues, distributeSourceCounts,
+                      ensureUserAbilityProfileTable, examEvaluateJson_AI,
+                      execute_sql, execute_sql_and_commit, fibJudgeJson_AI,
+                      getParam, getUserAbilityProfile, getUserEDKeys, kimi_AI,
+                      kimi_AI_GenerQues, normalize_identifier_part,
+                      normalizeAbilityProfile, normalizeSourceRatios,
+                      quote_identifier, saveUserAbilityProfile,
                       shortAnswerJudgeJson_AI, tongyi_AI, tongyi_AI_fib,
                       tongyi_AI_GenerQues, updateActionUser, updatePyFileinfo,
                       wrongBookProfileEvaluateJson_AI)
@@ -52,7 +52,6 @@ from gd_weather import get_city_weather
 from gen_badges import gen_badge
 from mysql_pool import get_connection
 from word2picture import tywx_generate_image, xfxh_generate_image
-import regUI
 
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
@@ -2952,7 +2951,7 @@ def recommendedQuestions():
         "画像范围: " + "、".join(chapterPack)
         + f"；题源比例: 错题{sources['wrong']:.0%} / 未学习{sources['unlearned']:.0%} / 普通题库{sources['normal']:.0%}"
     )
-    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
     st.caption("推荐题单仅作查看和训练建议, 不会改变当前答题流程。")
 
 
@@ -3133,7 +3132,7 @@ def trainingDashboard():
     rows = execute_sql(cur, sql, tuple(wrongParams))
     if rows:
         st.markdown("### 高频薄弱章节")
-        st.dataframe(pd.DataFrame(rows, columns=["章节", "错题数", "错误频次合计"]), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame(rows, columns=["章节", "错题数", "错误频次合计"]), hide_index=True, width="stretch")
 
     sql = ("SELECT u.userName, u.userCName, u.StationCN, "
            "COALESCE(s.learn_count, 0), COALESCE(w.wrong_count, 0), COALESCE(w.stubborn_count, 0), "
@@ -3159,10 +3158,10 @@ def trainingDashboard():
                 "错题数": int(row[4] or 0),
                 "高频错题": int(row[5] or 0),
                 "画像等级": row[6] or "",
-                "画像分": row[7] if row[7] is not None else "",
+                "画像分": row[7] if row[7] is not None else 0,
                 "最近学习": lastText,
             })
-        st.dataframe(pd.DataFrame(table), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch")
 
 
 @st.fragment
@@ -4917,7 +4916,7 @@ if st.session_state.logged_in:
                         sac.MenuItem('使用手册', icon='question-diamond'),
                         sac.MenuItem('关于...', icon='link-45deg'),
                     ]),
-                ], height=500)
+                ], height=520)
             elif st.session_state.userType == "user":
                 selected = sac.menu([
                     sac.MenuItem('主页', icon='house'),
@@ -4946,7 +4945,7 @@ if st.session_state.logged_in:
                         sac.MenuItem('使用手册', icon='question-diamond'),
                         sac.MenuItem('关于...', icon='link-45deg'),
                     ]),
-                ], height=500)
+                ], height=520)
         if st.session_state.userType == "supervisor":
             spv = getAllStations()
             st.session_state.StationCN = st.selectbox("请选择站室", options=spv[0], index=spv[1])
