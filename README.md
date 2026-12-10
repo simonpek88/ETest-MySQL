@@ -67,7 +67,6 @@ E-Test 考试系统是一个前端基于 Streamlit、后端基于 Python 数据�
 - face_login.py # 人脸登录/注册
 - regFunc.py / regUI.py # 规章学习（后端 / 界面）
 - gd_weather.py / hf_weather.py # 天气（高德 / 和风）
-- word2picture.py # A.I. 文生图
 - gen_badges.py # 徽章生成
 - mysql_pool.py # 数据库连接池（本地配置，不入库）
 - MyComponentsScript/ # 自定义前端组件脚本

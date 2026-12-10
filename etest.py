@@ -8,7 +8,6 @@ import re
 import time
 
 import folium
-import geoip2.database
 import nivo_chart as nc
 import openpyxl
 import pandas as pd
@@ -52,7 +51,6 @@ from face_login import (face_login_cv, face_login_webrtc, get_file_sha256,
 from gd_weather import get_city_weather
 from gen_badges import gen_badge
 from mysql_pool import get_connection
-from word2picture import tywx_generate_image, xfxh_generate_image
 
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
@@ -280,20 +278,6 @@ def get_users_portrait():
             st.toast(f"{img_userCName} 人脸数据获取失败!")
 
 
-def get_city_info(ip_address):
-    reader = geoip2.database.Reader('./GeoCity/GeoLite2-City.mmdb')
-    try:
-        response = reader.city(ip_address)
-        city_name = response.city.name
-        country_name = response.country.name
-        #st.write(f"城市：{city_name}，国家：{country_name}")
-        return city_name
-    except geoip2.errors.AddressNotFoundError:
-        return None
-    finally:
-        reader.close()
-
-
 def login_success(result, examType, login_area=None):
     st.toast(f"用户: {result[0][1]} 登录成功, 欢迎回来")
     if login_area:
@@ -389,17 +373,7 @@ def login():
     if st.session_state.get('face_login_pending'):
         render_face_capture()
         return
-    # 局域网访问, 暂时禁用
-    client_ip = None
-    # 获取客户端IP
-    #client_ip = st.context.ip_address
     station_index = 2
-    if client_ip:
-        ip_city = get_city_info(client_ip)
-        city_to_station = {'Tianjin': 2, 'Beijing': 0, 'Wuqing': 3}
-        # 添加类型检查以确保 ip_city 是字符串类型
-        if isinstance(ip_city, str) and ip_city:
-            station_index = city_to_station.get(ip_city, 2)
     # 登录表单容器
     login = st.empty()
     with login.container(border=True):
