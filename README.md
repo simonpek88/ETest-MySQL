@@ -2,21 +2,23 @@
 
 - E-Test 考试系统
 
-    ![E-Test ver](https://img.shields.io/badge/ver-0.49.4905-blue.svg)
-    ![E-Test updated](https://img.shields.io/badge/updated-2026/12/08%2012:31-orange.svg)
+    ![E-Test ver](https://img.shields.io/badge/ver-0.49.4976-blue.svg)
+    ![E-Test updated](https://img.shields.io/badge/updated-2026/12/10%2017:59-orange.svg)
     ![E-Test build](https://img.shields.io/badge/build-passing-green.svg)
 
-## E-Test 考试系统 是一个前端基于 Streamlit 框架，后端基于Python数据处理的web应用，旨在帮助用户进行专业技能自我评估和提升。它包括考试、练习、查询和数据库设置及A.I.试题生成和答案解析等功能，为用户提供一个全面的学习和评估平台
+## 简介
+
+E-Test 考试系统是一个前端基于 Streamlit、后端基于 Python 数据处理的 Web 应用，旨在帮助用户进行专业技能自我评估与提升。它集考试、练习、查询、题库管理、A.I. 试题生成与答案解析于一体，为用户提供全面的学习与评估平台。
 
 ## Contents
 
--
-  - [安装](#install)
-  - [项目结构](#construction)
-  - [功能](#functions)
-  - [特色](#features)
-  - [Git-Repository](#git-repository)
-  - [License](#license)
+- [简介](#简介)
+- [安装](#install)
+- [项目结构](#construction)
+- [功能](#functions)
+- [特色](#features)
+- [Git 仓库](#git-repository)
+- [许可证](#license)
 
 ## Install
 
@@ -35,7 +37,7 @@
       - openpyxl/XlsxWriter # Excel文档操作
       - ...
 
-      ![Python](https://img.shields.io/badge/Python-3.12.6-blue.svg)
+      ![Python](https://img.shields.io/badge/Python-3.11.9-blue.svg)
       ![MySQL](https://img.shields.io/badge/MySQL-8.4.9-blue.svg)
       ![Streamlit](https://img.shields.io/badge/Streamlit-1.68.0-blue.svg)
       ![Pandas](https://img.shields.io/badge/Pandas-2.3.3-blue.svg)
@@ -58,27 +60,70 @@
 
 ## Construction
 
-- .streamlit # Streamlit配置文件, 默认端口8501([修改前请查阅相关文档](https://docs.streamlit.io/develop/api-reference/configuration/config.toml))
-- etest.py # 入口文件及主程序 All in one
-- commFunc.py # 公共函数
-- MyComponentsScript # 自定义组件脚本
-- css # css样式文件
-- js # js脚本文件
-- README.md # 项目说明文件(本文件, Markdown格式)
-- requirements.txt # 自动安装依赖文件
-- CSC-Project-CustomDict.txt # CSpell自定义字典文件
+- .streamlit # Streamlit 配置文件（默认端口 8501，[修改前请查阅文档](https://docs.streamlit.io/develop/api-reference/configuration/config.toml)）
+- etest.py # 入口文件及主程序（All in one）
+- commFunc.py # 公共函数（AES 加密、A.I. 调用、组卷、能力画像）
+- commModules.py # 公共模块（版本信息、表维护）
+- face_login.py # 人脸登录/注册
+- regFunc.py / regUI.py # 规章学习（后端 / 界面）
+- gd_weather.py / hf_weather.py # 天气（高德 / 和风）
+- word2picture.py # A.I. 文生图
+- gen_badges.py # 徽章生成
+- mysql_pool.py # 数据库连接池（本地配置，不入库）
+- MyComponentsScript/ # 自定义前端组件脚本
+- CSS/ # 样式文件
+- JS/ # 脚本文件
+- Images/ # 图片资源
+- DB/ # 数据库备份目录
+- README.md # 项目说明文件（本文件）
+- requirements.txt # 依赖清单（自动安装）
+- CSC-Project-CustomDict.txt # CSpell 自定义字典
 - 其他各种导出导入文件目录
 
 ## Functions
 
-- 考试：用户可以参加考试，系统会根据用户的选择和答案进行评分和记录，并显示和记录考试结果。
-- 练习：用户可以练习题目，系统会根据用户的选择和答案进行评分，并显示练习结果。
-- 查询：用户可以查询自己的考试记录、错题集和试题练习时间线。
-- 数据库设置：管理员可以设置数据库，包括添加、修改和删除用户、站室、和考试信息相关内容。
-- A.I.试题生成和答案解析：系统可以使用A.I.技术生成试题和解析答案，帮助用户更好地理解和掌握知识点。
-- 题目管理：系统可以管理、添加、修改和删除题目。
-- 考试管理：系统可以管理、添加、修改和删除考试信息。
-- 考试记录和练习记录管理：系统可以管理用户的考试记录和练习记录及错题和关注题集。
+### 用户与安全
+
+- 账号登录与人脸登录，密码采用 AES-256 加密，支持修改 / 重置密码。
+- 敏感操作二次身份验证，关键操作写入日志，便于审计。
+
+### 考试
+
+- 支持单选、多选、判断、填空等多种题型，具备倒计时、交卷与自动评分。
+- 填空题支持人工判分，考试结果与答案解析可查询、可导出。
+
+### 练习与智能练习
+
+- 提供普通练习、专项练习、一键练习与推荐题单。
+- 基于个人能力画像自动配置章节范围、题型题量与题源比例，生成个性化练习卷。
+- 培训看板展示学习记录、错题收敛与学习覆盖情况。
+
+### 题库与题目管理
+
+- 题目增删改查，支持 A.I. 自动生成试题与答案解析。
+- 支持 Excel / Word 批量导入导出题目与考试结果。
+
+### 学习记录与错题
+
+- 学习记录、错题集、关注题集管理，支持错题分析与学习时间线。
+
+### 规章学习
+
+- 独立的规章制度学习模块，与站室题库 / 考试体系隔离（不考试、不留痕、不评分）。
+- 支持 Word 上传，自动抽取知识点并生成练习题。
+
+### 排行与可视化
+
+- 个人及站室排行榜、学习热力图与时间线。
+
+### 证书与成就
+
+- 生成考试证书与成就奖牌。
+
+### 系统管理
+
+- 用户、站室、考试信息管理，数据导入导出与过期表清理。
+- A.I. 模型切换与系统参数设置。
 
 ## Features
 
