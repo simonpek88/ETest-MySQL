@@ -12,7 +12,9 @@ apsw
 backcolor
 backface
 backpng
+BKEY
 breakline
+bskey
 clearex
 clocktype
 Cmder
@@ -48,6 +50,7 @@ flipcountdown
 Flytek
 fontsize
 forecolor
+fout
 gener
 glowintext
 hhiiss

@@ -30,6 +30,7 @@ from streamlit_javascript import st_javascript
 from streamlit_timeline import st_timeline
 from xlsxwriter.workbook import Workbook
 
+import db_tool
 import regUI
 from commFunc import (GenerAdaptiveExam, GenerExam, deepseek_AI,
                       deepseek_AI_GenerQues, distributeSourceCounts,
@@ -1037,6 +1038,44 @@ def dboutput():
         examResulttoExcel()
     if bc is not None:
         updateActionUser(st.session_state.userName, bc, st.session_state.loginTime)
+
+
+def dbBackup():
+    st.subheader(":orange[数据库加密备份]", divider="violet")
+    st.caption("备份数据库并加密保存到程序目录，备份密码加密存储于 aikeys 表")
+    updateActionUser(st.session_state.userName, "数据库备份", st.session_state.loginTime)
+
+    if st.button("立即备份", type="primary", icon=":material/download:"):
+        try:
+            with st.spinner("正在备份并加密..."):
+                enc_path, enc_name = db_tool.do_backup()
+            st.session_state.db_backup_path = enc_path
+            st.session_state.db_backup_name = enc_name
+            st.success(f"备份完成：{enc_name}")
+        except Exception as e:
+            st.error(f"备份失败：{e}")
+
+    if "db_backup_path" in st.session_state:
+        p = st.session_state.db_backup_path
+        if p.exists():
+            with open(p, "rb") as f:
+                st.download_button(
+                    "下载最新备份",
+                    data=f,
+                    file_name=st.session_state.db_backup_name,
+                    mime="application/octet-stream",
+                    icon=":material/download:",
+                )
+
+    st.divider()
+    st.markdown("**历史备份**")
+    backups = sorted(db_tool.BACKUP_DIR.glob("ETest-MySQL_Backup_*.sql.enc"),
+                     key=lambda x: x.stat().st_mtime, reverse=True)
+    if backups:
+        for b in backups[:10]:
+            st.text(f"{b.name}  ({b.stat().st_size / 1024:.0f} KB)")
+    else:
+        st.info("暂无备份文件")
 
 
 def actDelExamTable():
@@ -4851,6 +4890,7 @@ if st.session_state.logged_in:
                     sac.MenuItem('文件导出', icon='journal-arrow-down'),
                     sac.MenuItem('题库功能', icon='database-gear'),
                     sac.MenuItem('参数设置', icon='gear'),
+                    sac.MenuItem('数据库备份', icon='database-down'),
                     ]))
 
             examMenuItems.extend([
@@ -4887,6 +4927,7 @@ if st.session_state.logged_in:
                         sac.MenuItem('文件导出', icon='journal-arrow-down'),
                         sac.MenuItem('题库功能', icon='database-gear'),
                         sac.MenuItem('参数设置', icon='gear'),
+                        sac.MenuItem('数据库备份', icon='database-down'),
                         sac.MenuItem('规章录入', icon='journal-text'),
                     ]),
                     sac.MenuItem('信息', icon='info-circle', children=[
@@ -5131,6 +5172,8 @@ if st.session_state.logged_in:
             updateActionUser(st.session_state.userName, f"添加{selectFunc}", st.session_state.loginTime)
     elif selected == "试题修改":
         quesModify()
+    elif selected == "数据库备份":
+        dbBackup()
     elif selected == "文件导出":
         dboutput()
     elif selected == "题库功能":
