@@ -52,6 +52,7 @@ from gd_weather import get_city_weather
 from gen_badges import gen_badge
 from mysql_pool import get_connection
 from word2picture import tywx_generate_image, xfxh_generate_image
+import regUI
 
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
@@ -4872,6 +4873,7 @@ if st.session_state.logged_in:
                     sac.MenuItem('功能', icon='grid-3x3-gap', children=[
                         sac.MenuItem('生成题库', icon='list-task'),
                         sac.MenuItem('题库练习', icon='pencil-square'),
+                        sac.MenuItem('规章学习', icon='book'),
                     ]),
                     sac.MenuItem('智能练习', icon='magic', children=[
                         sac.MenuItem('个人画像', icon='person-badge'),
@@ -4886,6 +4888,7 @@ if st.session_state.logged_in:
                         sac.MenuItem('文件导出', icon='journal-arrow-down'),
                         sac.MenuItem('题库功能', icon='database-gear'),
                         sac.MenuItem('参数设置', icon='gear'),
+                        sac.MenuItem('规章录入', icon='journal-text'),
                     ]),
                     sac.MenuItem('信息', icon='info-circle', children=[
                         sac.MenuItem('学习信息', icon='book'),
@@ -4921,6 +4924,7 @@ if st.session_state.logged_in:
                     sac.MenuItem('功能', icon='grid-3x3-gap', children=[
                         sac.MenuItem('生成题库', icon='list-task'),
                         sac.MenuItem('题库练习', icon='pencil-square'),
+                        sac.MenuItem('规章学习', icon='book'),
                     ]),
                     sac.MenuItem('智能练习', icon='magic', children=[
                         sac.MenuItem('个人画像', icon='person-badge'),
@@ -4989,6 +4993,13 @@ if st.session_state.logged_in:
             training()
         else:
             st.error("你不能重复选择考试场次")
+    elif selected == "规章学习":
+        regUI.regLearnPage(conn, cur)
+    elif selected == "规章录入":
+        if st.session_state.userType in ("admin", "supervisor"):
+            regUI.regAdminPage(conn, cur)
+        else:
+            st.error("无权访问")
     elif selected == "一键练习":
         smartTraining()
     elif selected == "推荐题单":
