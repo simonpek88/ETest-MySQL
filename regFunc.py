@@ -20,6 +20,9 @@ GENERATORS = {
     "Kimi": (kimi_AI_GenerQues, "Kimi"),
 }
 
+AUDIT_PENDING = "未审核"
+AUDIT_REVIEWED = "已审核"
+
 
 # ---------------- Word 解析与切片（纯函数，可独立测试） ----------------
 
@@ -260,8 +263,38 @@ def generate_reg_questions(reference, qtype, count, ai_model="DeepSeek"):
 
 # ---------------- 数据库存取 ----------------
 
+def _ensure_audit_column(conn, cur, table):
+    """旧库幂等升级：补齐 auditStatus 列及索引，存量值由默认值设为未审核。"""
+    col = execute_sql(cur,
+        "SELECT COUNT(*) FROM information_schema.COLUMNS "
+        "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND COLUMN_NAME='auditStatus'",
+        (table,))
+    if not col or not col[0][0]:
+        execute_sql_and_commit(conn, cur,
+            f"ALTER TABLE {table} ADD COLUMN auditStatus VARCHAR(10) NOT NULL "
+            f"DEFAULT '{AUDIT_PENDING}' COMMENT '审核状态'")
+    idx = execute_sql(cur,
+        "SELECT COUNT(*) FROM information_schema.STATISTICS "
+        "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND INDEX_NAME='idx_auditStatus'",
+        (table,))
+    if not idx or not idx[0][0]:
+        execute_sql_and_commit(conn, cur,
+            f"ALTER TABLE {table} ADD KEY idx_auditStatus (auditStatus)")
+
+
+def _ensure_column(conn, cur, table, column, definition):
+    """旧库幂等升级：缺少某列时补上。"""
+    row = execute_sql(cur,
+        "SELECT COUNT(*) FROM information_schema.COLUMNS "
+        "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND COLUMN_NAME=%s",
+        (table, column))
+    if not row or not row[0][0]:
+        execute_sql_and_commit(conn, cur,
+            f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
 def ensure_reg_tables(conn, cur):
-    """确保表存在（首次运行时创建）。"""
+    """确保表存在，并兼容旧库补齐审核状态列。"""
     ddl = [
         """CREATE TABLE IF NOT EXISTS reg_category (
             ID INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -280,19 +313,29 @@ def ensure_reg_tables(conn, cur):
             ID INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
             regID INT NOT NULL, pointTitle VARCHAR(300) NOT NULL,
             pointContent LONGTEXT, chunkNo INT DEFAULT 0,
-            sourceModel VARCHAR(50), createTime INT, KEY idx_regID (regID)
+            sourceModel VARCHAR(50), createTime INT,
+            auditStatus VARCHAR(10) NOT NULL DEFAULT '未审核' COMMENT '审核状态',
+            KEY idx_regID (regID), KEY idx_auditStatus (auditStatus)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
         """CREATE TABLE IF NOT EXISTS reg_questions (
             ID INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
             regID INT NOT NULL, pointID INT DEFAULT 0,
             question TEXT NOT NULL, qOption TEXT, qAnswer VARCHAR(50),
             qType VARCHAR(20), qAnalysis TEXT, sourceModel VARCHAR(50),
-            createTime INT, KEY idx_regID (regID),
-            KEY idx_pointID (pointID), KEY idx_qType (qType)
+            createTime INT,
+            auditStatus VARCHAR(10) NOT NULL DEFAULT '未审核' COMMENT '审核状态',
+            qContext TEXT COMMENT '本题生成时的切片原文',
+            chunkNo INT DEFAULT 0 COMMENT '切片序号',
+            KEY idx_regID (regID), KEY idx_pointID (pointID),
+            KEY idx_qType (qType), KEY idx_auditStatus (auditStatus)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
     ]
     for sql in ddl:
         execute_sql_and_commit(conn, cur, sql)
+    for table in ("reg_points", "reg_questions"):
+        _ensure_audit_column(conn, cur, table)
+    _ensure_column(conn, cur, "reg_questions", "qContext", "TEXT COMMENT '本题生成时的切片原文'")
+    _ensure_column(conn, cur, "reg_questions", "chunkNo", "INT DEFAULT 0 COMMENT '切片序号'")
     return True
 
 
@@ -319,7 +362,11 @@ def delete_category(conn, cur, cid):
 def get_regulations(conn, cur, category_id=None, keyword=None):
     sql = ("SELECT r.ID, r.regName, r.categoryID, c.categoryName, r.sourceFile, "
            "r.createTime, (SELECT COUNT(*) FROM reg_questions q WHERE q.regID=r.ID) AS qCount, "
-           "(SELECT COUNT(*) FROM reg_points p WHERE p.regID=r.ID) AS pCount "
+           "(SELECT COUNT(*) FROM reg_points p WHERE p.regID=r.ID) AS pCount, "
+           f"(SELECT COUNT(*) FROM reg_questions q WHERE q.regID=r.ID AND q.auditStatus='{AUDIT_REVIEWED}') AS qReviewed, "
+           f"(SELECT COUNT(*) FROM reg_questions q WHERE q.regID=r.ID AND q.auditStatus='{AUDIT_PENDING}') AS qPending, "
+           f"(SELECT COUNT(*) FROM reg_points p WHERE p.regID=r.ID AND p.auditStatus='{AUDIT_REVIEWED}') AS pReviewed, "
+           f"(SELECT COUNT(*) FROM reg_points p WHERE p.regID=r.ID AND p.auditStatus='{AUDIT_PENDING}') AS pPending "
            "FROM regulations r LEFT JOIN reg_category c ON r.categoryID=c.ID WHERE 1=1")
     params = []
     if category_id:
@@ -383,7 +430,8 @@ def insert_points(conn, cur, reg_id, points, chunk_no, model):
 
 
 def get_points(conn, cur, reg_id, keyword=None):
-    sql = "SELECT ID, pointTitle, pointContent, chunkNo FROM reg_points WHERE regID = %s"
+    sql = (f"SELECT ID, pointTitle, pointContent, chunkNo FROM reg_points "
+           f"WHERE regID = %s AND auditStatus='{AUDIT_REVIEWED}'")
     params = [reg_id]
     if keyword:
         sql += " AND (pointTitle LIKE %s OR pointContent LIKE %s)"
@@ -393,13 +441,33 @@ def get_points(conn, cur, reg_id, keyword=None):
 
 
 def get_point(conn, cur, point_id):
-    rows = execute_sql(cur, "SELECT ID, regID, pointTitle, pointContent FROM reg_points WHERE ID = %s", (point_id,))
+    rows = execute_sql(cur,
+        "SELECT ID, regID, pointTitle, pointContent, auditStatus FROM reg_points WHERE ID = %s", (point_id,))
     return rows[0] if rows else None
 
 
 def update_point(conn, cur, point_id, title, content):
     execute_sql_and_commit(conn, cur,
-        "UPDATE reg_points SET pointTitle=%s, pointContent=%s WHERE ID=%s", (title, content, point_id))
+        f"UPDATE reg_points SET pointTitle=%s, pointContent=%s, auditStatus='{AUDIT_REVIEWED}' WHERE ID=%s",
+        (title, content, point_id))
+
+
+def review_point(conn, cur, point_id):
+    """仅更新知识点审核状态，不改内容。"""
+    execute_sql_and_commit(conn, cur,
+        f"UPDATE reg_points SET auditStatus='{AUDIT_REVIEWED}' WHERE ID=%s", (point_id,))
+
+
+def get_review_points(conn, cur, reg_id=None):
+    """审核列表：只返回未审核知识点。"""
+    sql = (f"SELECT ID, regID, pointTitle, pointContent, chunkNo, sourceModel, createTime "
+           f"FROM reg_points WHERE auditStatus='{AUDIT_PENDING}'")
+    params = []
+    if reg_id:
+        sql += " AND regID = %s"
+        params.append(reg_id)
+    sql += " ORDER BY ID"
+    return execute_sql(cur, sql, tuple(params))
 
 
 def delete_point(conn, cur, point_id):
@@ -407,8 +475,8 @@ def delete_point(conn, cur, point_id):
     execute_sql_and_commit(conn, cur, "UPDATE reg_questions SET pointID=0 WHERE pointID = %s", (point_id,))
 
 
-def insert_questions(conn, cur, reg_id, questions, point_id, model):
-    """插入题目，按 题干(归一化)+题型 去重。返回新增数量。"""
+def insert_questions(conn, cur, reg_id, questions, point_id, model, context="", chunk_no=0):
+    """插入题目，按 题干(归一化)+题型 去重。写入切片背景和序号，返回新增数量。"""
     existing = set()
     for r in execute_sql(cur, "SELECT question, qType FROM reg_questions WHERE regID = %s", (reg_id,)):
         key = normalize_text(r[0])
@@ -420,17 +488,19 @@ def insert_questions(conn, cur, reg_id, questions, point_id, model):
         if not key or (key, q["qType"]) in existing:
             continue
         execute_sql_and_commit(conn, cur,
-            "INSERT INTO reg_questions(regID, pointID, question, qOption, qAnswer, qType, qAnalysis, sourceModel, createTime) "
-            "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            "INSERT INTO reg_questions(regID, pointID, question, qOption, qAnswer, qType, qAnalysis, "
+            "sourceModel, createTime, qContext, chunkNo) "
+            "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
             (reg_id, point_id, q["question"], q["qOption"], q["qAnswer"],
-             q["qType"], q["qAnalysis"], model, int(time.time())))
+             q["qType"], q["qAnalysis"], model, int(time.time()), context or "", chunk_no))
         existing.add((key, q["qType"]))
         n += 1
     return n
 
 
 def get_questions(conn, cur, reg_id, qtype=None, keyword=None):
-    sql = "SELECT ID, pointID, question, qOption, qAnswer, qType, qAnalysis FROM reg_questions WHERE regID = %s"
+    sql = ("SELECT ID, pointID, question, qOption, qAnswer, qType, qAnalysis, auditStatus "
+           "FROM reg_questions WHERE regID = %s")
     params = [reg_id]
     if qtype:
         sql += " AND qType = %s"
@@ -444,15 +514,35 @@ def get_questions(conn, cur, reg_id, qtype=None, keyword=None):
 
 def get_question(conn, cur, qid):
     rows = execute_sql(cur,
-        "SELECT ID, regID, pointID, question, qOption, qAnswer, qType, qAnalysis FROM reg_questions WHERE ID = %s",
+        "SELECT ID, regID, pointID, question, qOption, qAnswer, qType, qAnalysis, auditStatus "
+        "FROM reg_questions WHERE ID = %s",
         (qid,))
     return rows[0] if rows else None
 
 
 def update_question(conn, cur, qid, question, qOption, qAnswer, qType, qAnalysis):
     execute_sql_and_commit(conn, cur,
-        "UPDATE reg_questions SET question=%s, qOption=%s, qAnswer=%s, qType=%s, qAnalysis=%s WHERE ID=%s",
+        f"UPDATE reg_questions SET question=%s, qOption=%s, qAnswer=%s, qType=%s, qAnalysis=%s, "
+        f"auditStatus='{AUDIT_REVIEWED}' WHERE ID=%s",
         (question, qOption, qAnswer, qType, qAnalysis, qid))
+
+
+def review_question(conn, cur, qid):
+    """仅更新题目审核状态，不改内容。"""
+    execute_sql_and_commit(conn, cur,
+        f"UPDATE reg_questions SET auditStatus='{AUDIT_REVIEWED}' WHERE ID=%s", (qid,))
+
+
+def get_review_questions(conn, cur, reg_id=None):
+    """审核列表：只返回未审核题目。"""
+    sql = ("SELECT ID, regID, pointID, question, qOption, qAnswer, qType, qAnalysis, sourceModel, createTime, "
+           f"qContext, chunkNo FROM reg_questions WHERE auditStatus='{AUDIT_PENDING}'")
+    params = []
+    if reg_id:
+        sql += " AND regID = %s"
+        params.append(reg_id)
+    sql += " ORDER BY ID"
+    return execute_sql(cur, sql, tuple(params))
 
 
 def delete_question(conn, cur, qid):
@@ -460,13 +550,121 @@ def delete_question(conn, cur, qid):
 
 
 def draw_practice_questions(conn, cur, reg_id, n_single=10, n_multi=5, n_judge=5):
-    """按题型随机抽题，返回 (题目列表, 实际总数)。不写任何记录。"""
+    """按题型从已审核题目中随机抽题，返回题目列表。不写任何记录。"""
     rows = []
     for qtype, count in (("单选题", n_single), ("多选题", n_multi), ("判断题", n_judge)):
         if count <= 0:
             continue
         got = execute_sql(cur,
             "SELECT ID, question, qOption, qAnswer, qType, qAnalysis FROM reg_questions "
-            "WHERE regID=%s AND qType=%s ORDER BY RAND() LIMIT %s", (reg_id, qtype, count))
+            f"WHERE regID=%s AND qType=%s AND auditStatus='{AUDIT_REVIEWED}' ORDER BY RAND() LIMIT %s",
+            (reg_id, qtype, count))
         rows.extend(got)
     return rows
+
+
+def count_reviewed_questions(conn, cur, reg_id):
+    """按题型统计已审核题数，用于练习不足提示。"""
+    rows = execute_sql(cur,
+        f"SELECT qType, COUNT(*) FROM reg_questions "
+        f"WHERE regID=%s AND auditStatus='{AUDIT_REVIEWED}' GROUP BY qType", (reg_id,))
+    return {r[0]: r[1] for r in rows}
+
+
+def get_audit_stats(conn, cur):
+    """全局审核进度统计。"""
+    q_rows = execute_sql(cur, "SELECT auditStatus, COUNT(*) FROM reg_questions GROUP BY auditStatus")
+    p_rows = execute_sql(cur, "SELECT auditStatus, COUNT(*) FROM reg_points GROUP BY auditStatus")
+    q = {r[0]: r[1] for r in q_rows}
+    p = {r[0]: r[1] for r in p_rows}
+    return {
+        "qPending": q.get(AUDIT_PENDING, 0),
+        "qReviewed": q.get(AUDIT_REVIEWED, 0),
+        "pPending": p.get(AUDIT_PENDING, 0),
+        "pReviewed": p.get(AUDIT_REVIEWED, 0),
+    }
+
+
+ANALYSIS_MODELS = {
+    "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
+    "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus"},
+    "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
+}
+
+
+def _extract_reg_context(cur, reg_id, question, limit=6000):
+    """兜底：从规章正文中按题干抽取相关段落（qContext 为空时使用）。"""
+    rows = execute_sql(cur, "SELECT content FROM regulations WHERE ID=%s", (reg_id,))
+    content = rows[0][0] if rows and rows[0][0] else ""
+    if not content:
+        return ""
+    key = re.sub(r"[^\u4e00-\u9fa5A-Za-z0-9]", "", question or "")[:24]
+    if len(key) < 2:
+        return content[:limit]
+    scored = []
+    for para in content.splitlines():
+        para = para.strip()
+        if not para:
+            continue
+        score = sum(1 for i in range(0, len(key) - 1, 2) if key[i:i + 2] in para)
+        if score:
+            scored.append((score, para))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    pieces, total = [], 0
+    for _, para in scored:
+        if total + len(para) > limit:
+            break
+        pieces.append(para)
+        total += len(para)
+        if total >= limit // 2:
+            break
+    return "\n".join(pieces) if pieces else content[:limit]
+
+
+def generate_reg_analysis(cur, qid, question, q_option, q_answer, q_type, q_context, ai_model="DeepSeek"):
+    """依据当前题干/选项/答案和背景材料，用 AI 重新生成解析。返回 dict。"""
+    conf = ANALYSIS_MODELS.get(ai_model)
+    if not conf:
+        return {"analysis": "", "doubt_text": "", "error": f"不支持的模型: {ai_model}"}
+
+    context = (q_context or "").strip()
+    if not context:
+        rows = execute_sql(cur, "SELECT regID FROM reg_questions WHERE ID=%s", (qid,))
+        reg_id = rows[0][0] if rows else 0
+        context = _extract_reg_context(cur, reg_id, question)
+
+    system_prompt = (
+        "你是规章考试题解析专家。请依据给定的【背景材料】和题目信息，围绕【标准答案】生成解析。"
+        "标准答案由有经验的审核人员确认，必须以该答案为准，不要擅自修改答案。"
+        "如果你依据背景材料认为标准答案有误，不要修改答案，只在解析开头单独输出一行：【答案存疑】并简述原因。"
+        "不要输出原题。解析应清晰、简明，尽量引用背景材料中的具体条款或表述。"
+        "只输出解析正文，不要输出任何额外说明或来源标记。"
+    )
+    option_text = q_option or ("正确;错误" if q_type == "判断题" else "")
+    user_content = (
+        f"【题型】{q_type}\n"
+        f"【题目】{question}\n"
+        f"【选项】{option_text}\n"
+        f"【标准答案】{q_answer}\n"
+        f"【背景材料】\n{context or '（无可用背景材料，请谨慎解析并说明不确定之处）'}"
+    )
+    try:
+        aikey = getEncryptKeys(conf["key"])
+        client = OpenAI(api_key=aikey, base_url=conf["base_url"])
+        response = client.chat.completions.create(
+            model=conf["model"],
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_content},
+            ],
+            stream=False,
+        )
+        analysis = (response.choices[0].message.content or "").strip()
+        if not analysis:
+            return {"analysis": "", "doubt_text": "", "error": "AI未返回解析内容"}
+        doubt_text = next((line.strip() for line in analysis.splitlines()
+                           if line.strip().startswith("【答案存疑】")), "")
+        return {"analysis": analysis, "doubt_text": doubt_text, "error": ""}
+    except Exception as e:
+        logging.exception("生成规章题目解析失败")
+        return {"analysis": "", "doubt_text": "", "error": f"AI解析失败: {e}"}

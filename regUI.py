@@ -28,7 +28,7 @@ def regAdminPage(conn, cur):
     tab = sac.segmented(items=[
         sac.SegmentedItem(label="规章录入", icon="upload"),
         sac.SegmentedItem(label="分类管理", icon="tags"),
-        sac.SegmentedItem(label="按ID修改", icon="pencil-square"),
+        sac.SegmentedItem(label="试题审核", icon="pencil-square"),
         sac.SegmentedItem(label="规章管理", icon="list-check"),
     ], align="center", color="blue")
 
@@ -36,8 +36,8 @@ def regAdminPage(conn, cur):
         _regImport(conn, cur)
     elif tab == "分类管理":
         _regCategory(conn, cur)
-    elif tab == "按ID修改":
-        _regModifyById(conn, cur)
+    elif tab == "试题审核":
+        _regReview(conn, cur)
     elif tab == "规章管理":
         _regManage(conn, cur)
 
@@ -128,11 +128,11 @@ def _regImport(conn, cur):
                         if per > 0:
                             all_q += rf.generate_reg_questions(chunk, qtype, per, ai_model)
                     pid = point_ids[0] if point_ids else 0
-                    total_q += rf.insert_questions(conn, cur, reg_id, all_q, pid, ai_model)
+                    total_q += rf.insert_questions(conn, cur, reg_id, all_q, pid, ai_model, chunk, idx + 1)
             progress.progress((idx + 1) / n_chunks)
 
         st.success(f"导入完成：新增知识点 {total_points} 条，题目 {total_q} 道")
-        st.caption("题目已直接入库，可在【按ID修改】中检索修正")
+        st.caption("题目与知识点已直接入库，状态为【未审核】；请在【试题审核】中审核，审核后才会进入练习/展示")
 
 
 def _regCategory(conn, cur):
@@ -158,45 +158,164 @@ def _regCategory(conn, cur):
                 st.error("分类已存在")
 
 
-def _regModifyById(conn, cur):
-    st.markdown("##### 按ID检索修改")
-    mod_type = st.radio("对象", ["知识点", "题目"], horizontal=True)
-    obj_id = st.number_input(f"{mod_type}ID", min_value=1, step=1)
-    if st.button("显示", key="regmod_show"):
-        if mod_type == "知识点":
-            row = rf.get_point(conn, cur, obj_id)
-            if not row:
-                st.error("未找到该知识点")
-                return
-            title = st.text_input("标题", value=row[2], key="pmod_title")
-            content = st.text_area("内容", value=row[3], height=200, key="pmod_content")
-            c1, c2 = st.columns(2)
-            if c1.button("更新"):
-                rf.update_point(conn, cur, obj_id, title, content)
-                st.success("已更新")
-            if c2.button("删除"):
-                rf.delete_point(conn, cur, obj_id)
-                st.success("已删除")
+def _init_review_state():
+    key = "reg_review"
+    if key not in st.session_state:
+        st.session_state[key] = {"type": "题目", "regID": None, "index": 0}
+
+
+def _advance_review(state, remaining):
+    """审核后列表变短：索引越界时回退到新的最后一条。"""
+    if state["index"] >= remaining:
+        state["index"] = max(0, remaining - 1)
+
+
+def _regReview(conn, cur):
+    """管理员审核：只载入未审核内容，通过或保存后即变为已审核。"""
+    st.markdown("##### 试题审核")
+    _init_review_state()
+    stats = rf.get_audit_stats(conn, cur)
+    st.caption(
+        f"待审核：题目 {stats['qPending']} 道 / 知识点 {stats['pPending']} 条；"
+        f"已审核：题目 {stats['qReviewed']} 道 / 知识点 {stats['pReviewed']} 条"
+    )
+
+    regs = rf.get_regulations(conn, cur)
+    reg_name_map = {None: "全部规章"}
+    for r in regs:
+        reg_name_map[r[0]] = r[1]
+
+    def _reg_label(rid):
+        if rid is None:
+            total_q = sum(r[9] for r in regs)
+            total_p = sum(r[11] for r in regs)
+            return f"全部规章（待审：题{total_q} / 点{total_p}）"
+        r = next((x for x in regs if x[0] == rid), None)
+        if not r:
+            return "未知规章"
+        return f"{r[1]}（待审：题{r[9]} / 点{r[11]}）"
+
+    c1, c2 = st.columns([1, 3])
+    obj_type = c1.radio("对象", ["题目", "知识点"], horizontal=True, key="regrev_type")
+    reg_ids = [None] + [r[0] for r in regs]
+    reg_id = c2.selectbox("规章", reg_ids, format_func=_reg_label, key="regrev_reg")
+
+    state = st.session_state["reg_review"]
+    if state["type"] != obj_type or state["regID"] != reg_id:
+        state["type"] = obj_type
+        state["regID"] = reg_id
+        state["index"] = 0
+
+    rows = (rf.get_review_questions(conn, cur, reg_id) if obj_type == "题目"
+            else rf.get_review_points(conn, cur, reg_id))
+    if state["index"] >= len(rows):
+        state["index"] = max(0, len(rows) - 1)
+    if not rows:
+        st.info("当前筛选下没有待审核内容")
+        return
+
+    idx = state["index"]
+    row = rows[idx]
+    obj_id = row[0]
+    st.caption(f"第 {idx + 1} / {len(rows)} 条　ID={obj_id}　规章={reg_name_map.get(row[1], '-')}　状态=未审核")
+    st.caption("通过：仅改审核状态；AI重新解析：仅填入文本框，需再点保存并审核才入库；保存并审核：保存编辑并改为已审核")
+
+    def _fmt_time(ts):
+        if not ts:
+            return "-"
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts))
+
+    if obj_type == "题目":
+        (_, _, point_id, question, q_option, q_answer, q_type, q_analysis,
+         source_model, create_time, q_context, chunk_no) = row
+
+        doubt_text = st.session_state.pop(f"rev_doubt_{obj_id}", "")
+        if doubt_text:
+            st.warning(doubt_text)
+
+        st.text_area("题目", value=question or "", key=f"rev_q_{obj_id}")
+        st.text_input("选项(分号分隔)", value=q_option or "", key=f"rev_o_{obj_id}")
+        st.text_input("答案(单选填数字;多选填0;1;判断填0或1)", value=q_answer or "", key=f"rev_a_{obj_id}")
+        st.text_input("题型", value=q_type or "-", disabled=True, key=f"rev_t_ro_{obj_id}")
+        st.text_area("解析", value=q_analysis or "", height=120, key=f"rev_an_{obj_id}")
+        st.caption(f"来源模型: {source_model or '-'}　生成时间: {_fmt_time(create_time)}　知识点ID: {point_id}　切片号: {chunk_no}")
+
+        model_options = ["DeepSeek", "通义千问", "Kimi"]
+        default_model = source_model if source_model in model_options else "DeepSeek"
+        ai_col1, ai_col2 = st.columns([2, 1])
+        ana_model = ai_col1.selectbox("解析模型", model_options,
+                                      index=model_options.index(default_model),
+                                      key=f"rev_model_{obj_id}")
+        if ai_col2.button("AI重新解析", key=f"rev_ai_{obj_id}"):
+            with st.spinner("AI重新解析中..."):
+                result = rf.generate_reg_analysis(
+                    cur, obj_id,
+                    st.session_state[f"rev_q_{obj_id}"],
+                    st.session_state[f"rev_o_{obj_id}"],
+                    st.session_state[f"rev_a_{obj_id}"],
+                    q_type, q_context, ana_model)
+            if result.get("error"):
+                st.error(result["error"])
+            else:
+                mark = f"【AI解析：{ana_model}｜{time.strftime('%Y-%m-%d %H:%M')}】"
+                new_an = result["analysis"] + "\n\n" + mark
+                st.session_state[f"rev_an_{obj_id}"] = new_an
+                st.session_state[f"rev_ai_marked_{obj_id}"] = new_an
+                if result.get("doubt_text"):
+                    st.session_state[f"rev_doubt_{obj_id}"] = result["doubt_text"]
                 st.rerun()
-        else:
-            row = rf.get_question(conn, cur, obj_id)
-            if not row:
-                st.error("未找到该题目")
-                return
-            question = st.text_area("题目", value=row[3], key="qmod_q")
-            qOption = st.text_input("选项(分号分隔)", value=row[4] or "", key="qmod_o")
-            qAnswer = st.text_input("答案(单选填数字;多选填0;1;判断填0或1)", value=row[5] or "", key="qmod_a")
-            qType = st.selectbox("题型", ["单选题", "多选题", "判断题"],
-                                 index=["单选题","多选题","判断题"].index(row[6]) if row[6] in ("单选题","多选题","判断题") else 0, key="qmod_t")
-            qAnalysis = st.text_area("解析", value=row[7] or "", height=120, key="qmod_an")
-            c1, c2 = st.columns(2)
-            if c1.button("更新"):
-                rf.update_question(conn, cur, obj_id, question, qOption, qAnswer, qType, qAnalysis)
-                st.success("已更新")
-            if c2.button("删除"):
-                rf.delete_question(conn, cur, obj_id)
-                st.success("已删除")
-                st.rerun()
+
+        pass_col, save_col = st.columns(2)
+        if pass_col.button("通过", key=f"rev_pass_{obj_id}"):
+            rf.review_question(conn, cur, obj_id)
+            _advance_review(state, len(rows) - 1)
+            st.rerun()
+        if save_col.button("保存并审核", type="primary", key=f"rev_save_{obj_id}"):
+            cur_an = st.session_state[f"rev_an_{obj_id}"]
+            ai_marked = st.session_state.get(f"rev_ai_marked_{obj_id}")
+            if cur_an == ai_marked and ai_marked:
+                final_an = cur_an
+            elif cur_an != q_analysis:
+                body = "\n".join(
+                    line for line in (cur_an or "").splitlines()
+                    if not line.startswith("【AI解析：") and line != "【人工解析】"
+                ).strip()
+                final_an = (body + "\n\n【人工解析】") if body else "【人工解析】"
+            else:
+                final_an = cur_an
+            rf.update_question(conn, cur, obj_id,
+                               st.session_state[f"rev_q_{obj_id}"],
+                               st.session_state[f"rev_o_{obj_id}"],
+                               st.session_state[f"rev_a_{obj_id}"],
+                               q_type, final_an)
+            _advance_review(state, len(rows) - 1)
+            st.rerun()
+    else:
+        _, _, point_title, content, chunk_no, source_model, create_time = row
+        st.text_input("标题", value=point_title or "", key=f"rev_p_{obj_id}")
+        st.text_area("内容", value=content or "", height=240, key=f"rev_pc_{obj_id}")
+        st.caption(f"来源模型: {source_model or '-'}　生成时间: {_fmt_time(create_time)}　切片号: {chunk_no}")
+
+        pass_col, save_col = st.columns(2)
+        if pass_col.button("通过", key=f"rev_ppass_{obj_id}"):
+            rf.review_point(conn, cur, obj_id)
+            _advance_review(state, len(rows) - 1)
+            st.rerun()
+        if save_col.button("保存并审核", type="primary", key=f"rev_psave_{obj_id}"):
+            rf.update_point(conn, cur, obj_id,
+                            st.session_state[f"rev_p_{obj_id}"],
+                            st.session_state[f"rev_pc_{obj_id}"])
+            _advance_review(state, len(rows) - 1)
+            st.rerun()
+
+    st.divider()
+    prev_col, next_col = st.columns(2)
+    if prev_col.button("上一题", disabled=idx <= 0, key="regrev_prev"):
+        state["index"] -= 1
+        st.rerun()
+    if next_col.button("下一题", disabled=idx >= len(rows) - 1, key="regrev_next"):
+        state["index"] += 1
+        st.rerun()
 
 
 def _regManage(conn, cur):
@@ -207,7 +326,10 @@ def _regManage(conn, cur):
         st.info("暂无规章")
         return
     for r in regs:
-        with st.expander(f"{r[1]}  [{r[3]}]  知识点{r[7]}条 / 题目{r[6]}道"):
+        with st.expander(
+            f"{r[1]}  [{r[3]}]  题目{r[6]}道(已审{r[8]}/待审{r[9]}) / "
+            f"知识点{r[7]}条(已审{r[10]}/待审{r[11]})"
+        ):
             st.caption(f"ID={r[0]}  来源文件={r[2] or '-'}")
             if st.button("删除该规章及全部知识点和题目", key=f"delreg_{r[0]}"):
                 rf.delete_regulation(conn, cur, r[0])
@@ -249,15 +371,17 @@ def regLearnPage(conn, cur):
 
     # 若关键词命中知识点/题目但规章名不命中，补充检索
     if keyword and not regs:
-        cur.execute("SELECT DISTINCT regID FROM reg_points WHERE pointTitle LIKE %s OR pointContent LIKE %s",
-                    (f"%{keyword}%", f"%{keyword}%"))
+        cur.execute("SELECT DISTINCT regID FROM reg_points "
+                    "WHERE (pointTitle LIKE %s OR pointContent LIKE %s) AND auditStatus=%s",
+                    (f"%{keyword}%", f"%{keyword}%", rf.AUDIT_REVIEWED))
         ids = [r[0] for r in cur.fetchall()]
-        cur.execute("SELECT DISTINCT regID FROM reg_questions WHERE question LIKE %s", (f"%{keyword}%",))
+        cur.execute("SELECT DISTINCT regID FROM reg_questions WHERE question LIKE %s AND auditStatus=%s",
+                    (f"%{keyword}%", rf.AUDIT_REVIEWED))
         ids += [r[0] for r in cur.fetchall()]
         for rid in set(ids):
             row = rf.get_regulation(conn, cur, rid)
             if row:
-                regs.append((row[0], row[1], row[2], None, row[3], row[5], 0, 0))
+                regs.append((row[0], row[1], row[2], None, row[3], row[5], 0, 0, 0, 0, 0, 0))
 
     st.divider()
     if not regs:
@@ -302,17 +426,26 @@ def _regPractice(conn, cur, reg_id):
     st.caption("练习仅用于学习，不记分、不留痕；可随时重新抽题")
 
     state = st.session_state["reg_practice"]
-    # 切换规章或重新抽题时重置
+    # 切换规章或重新抽题时重置；之前无题则每次进入都重试（不 rerun，避免死循环）
     if st.button("重新抽题", key="reg_prac_redraw") or state["regID"] != reg_id:
         state["questions"] = rf.draw_practice_questions(conn, cur, reg_id, 10, 5, 5)
         state["answers"] = {}
         state["submitted"] = False
         state["regID"] = reg_id
         st.rerun()
+    elif not state["questions"]:
+        state["questions"] = rf.draw_practice_questions(conn, cur, reg_id, 10, 5, 5)
+        state["regID"] = reg_id
 
     questions = state["questions"]
+    counts = rf.count_reviewed_questions(conn, cur, reg_id)
+    short = [f"{name}需{need}道(现有{counts.get(name, 0)}道)"
+             for name, need in (("单选题", 10), ("多选题", 5), ("判断题", 5))
+             if counts.get(name, 0) < need]
+    if short:
+        st.warning("已审核题不足：" + "、".join(short) + "，请先到【试题审核】处理。")
     if not questions:
-        st.info("题库不足，请联系管理员补充题目")
+        st.info("暂无可练习的已审核题目")
         return
 
     if not state["submitted"]:
