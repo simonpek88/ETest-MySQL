@@ -173,6 +173,12 @@ def _advance_review(state, remaining):
 def _regReview(conn, cur):
     """管理员审核：只载入未审核内容，通过或保存后即变为已审核。"""
     st.markdown("##### 试题审核")
+    st.markdown(
+        "<style>"
+        "div[data-testid='stMarkdownContainer'] p,"
+        "div[data-testid='stMarkdownContainer'] li,"
+        "label, input, textarea, button{font-size:16px!important;line-height:1.6!important}"
+        "</style>", unsafe_allow_html=True)
     _init_review_state()
     stats = rf.get_audit_stats(conn, cur)
     st.caption(
@@ -218,7 +224,7 @@ def _regReview(conn, cur):
     row = rows[idx]
     obj_id = row[0]
     st.caption(f"第 {idx + 1} / {len(rows)} 条　ID={obj_id}　规章={reg_name_map.get(row[1], '-')}　状态=未审核")
-    st.caption("通过：仅改审核状态；AI重新解析：仅填入文本框，需再点保存并审核才入库；保存并审核：保存编辑并改为已审核")
+    st.caption("通过：仅改审核状态；AI重新解析：仅填入文本框，需再点保存并审核才入库；保存并审核：保存编辑并改为已审核；删除：移除当前条目")
 
     def _fmt_time(ts):
         if not ts:
@@ -235,7 +241,7 @@ def _regReview(conn, cur):
 
         st.text_area("题目", value=question or "", key=f"rev_q_{obj_id}")
         st.text_input("选项(分号分隔)", value=q_option or "", key=f"rev_o_{obj_id}")
-        st.text_input("答案(单选填数字;多选填0;1;判断填0或1)", value=q_answer or "", key=f"rev_a_{obj_id}")
+        st.text_input("答案(索引从0开始；单选填数字，0=A、1=B...；多选填0;1;2...；判断填0=错误、1=正确；填空用分号分隔)", value=q_answer or "", key=f"rev_a_{obj_id}")
         st.text_input("题型", value=q_type or "-", disabled=True, key=f"rev_t_ro_{obj_id}")
         st.text_area("解析", value=q_analysis or "", height=120, key=f"rev_an_{obj_id}")
         st.caption(f"来源模型: {source_model or '-'}　生成时间: {_fmt_time(create_time)}　知识点ID: {point_id}　切片号: {chunk_no}")
@@ -265,9 +271,13 @@ def _regReview(conn, cur):
                     st.session_state[f"rev_doubt_{obj_id}"] = result["doubt_text"]
                 st.rerun()
 
-        pass_col, save_col = st.columns(2)
+        pass_col, save_col, del_col = st.columns(3)
         if pass_col.button("通过", key=f"rev_pass_{obj_id}"):
             rf.review_question(conn, cur, obj_id)
+            _advance_review(state, len(rows) - 1)
+            st.rerun()
+        if del_col.button("删除", key=f"rev_del_{obj_id}"):
+            rf.delete_question(conn, cur, obj_id)
             _advance_review(state, len(rows) - 1)
             st.rerun()
         if save_col.button("保存并审核", type="primary", key=f"rev_save_{obj_id}"):
@@ -296,9 +306,13 @@ def _regReview(conn, cur):
         st.text_area("内容", value=content or "", height=240, key=f"rev_pc_{obj_id}")
         st.caption(f"来源模型: {source_model or '-'}　生成时间: {_fmt_time(create_time)}　切片号: {chunk_no}")
 
-        pass_col, save_col = st.columns(2)
+        pass_col, save_col, del_col = st.columns(3)
         if pass_col.button("通过", key=f"rev_ppass_{obj_id}"):
             rf.review_point(conn, cur, obj_id)
+            _advance_review(state, len(rows) - 1)
+            st.rerun()
+        if del_col.button("删除", key=f"rev_pdel_{obj_id}"):
+            rf.delete_point(conn, cur, obj_id)
             _advance_review(state, len(rows) - 1)
             st.rerun()
         if save_col.button("保存并审核", type="primary", key=f"rev_psave_{obj_id}"):

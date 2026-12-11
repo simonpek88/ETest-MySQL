@@ -218,12 +218,45 @@ def deepseek_AI(ques, option, quesType, useModel='deepseek-flash', thinking=Fals
         return ""
 
 
+def build_gener_prompt(quesType, quesCount):
+    """统一 AI 出题 prompt；输出格式保持兼容现有解析器。"""
+    if quesType == "填空题":
+        option_block = "选项: 无\n"
+    elif quesType == "判断题":
+        option_block = "选项:\nA. 正确\nB. 错误\n"
+    else:
+        option_block = "选项:\nA. ...\nB. ...\nC. ...\nD. ...\n"
+    extra = {
+        "单选题": "单选题输出 4 个选项。",
+        "多选题": "多选题输出 4~6 个选项。",
+        "判断题": "判断题选项固定为 A. 正确 / B. 错误。",
+        "填空题": "填空题不要输出选项。",
+    }.get(quesType, "")
+    return (
+        f"你是依据给定参考资料命题的老师。请严格按照以下要求出 {quesCount} 道 {quesType} 题：\n"
+        "1. 只能使用参考资料中的信息，不得引入外部知识，不得自行编造条文、数字或条款号；资料不足时宁可少出，不要编造。\n"
+        "2. 题目必须有唯一正确答案；干扰项必须明显不符合参考资料，禁止模棱两可。\n"
+        "3. 题干不得暗示答案，也不得在题干中写出选项内容。\n"
+        "4. 输出格式严格如下，每题之间用一行 --- 分隔，同一题内不要出现 ---：\n"
+        f"题型: {quesType}\n"
+        "试题: ...\n"
+        f"{option_block}"
+        "标准答案: ...\n"
+        "试题解析: ...\n"
+        "5. 答案格式：单选题只输出一个字母，如 A；多选题只输出连续字母，如 AB，不要输出分号或逗号；判断题只输出 A 或 B（A=正确，B=错误）；填空题只输出答案内容，多个空用分号分隔。\n"
+        f"6. {extra}\n"
+        "7. 解析必须与标准答案一致，先给结论，再逐项说明，尽量引用参考资料中的关键词或条款；简明扼要。\n"
+        "8. 同一批题目中不要出现题干相同或考点高度重复的题。\n"
+        "9. 不要输出额外说明、编号或 Markdown 代码块。\n\n"
+        "参考资料:\n"
+    )
+
+
 def deepseek_AI_GenerQues(reference, quesType, quesCount, useModel='deepseek-flash', thinking=False):
     # 可选模型: deepseek-flash(V4.1 Flash, 默认)、deepseek-v4-pro; thinking=True 启用思考模式(原 R1)
     try:
         aikey = getEncryptKeys("deepseek")
-        prompt = f"您是一名专业老师，需要出{quesCount}道{quesType}类型的试题，请按照以下要求进行：\n1. 依据参考资料给出的内容出题\n2. 基于生成的试题和标准答案逐步推导，输出相应的试题解答，尽可能简明扼要\n3. 填空题没有选项\n4. 判断题选项为A. 正确和B. 错误\n5. 结尾有分割线，同一道题内没有分割线\n6. 单选题和多选题标准答案只含选项，不含内容\n7. 必须是{quesType}题型\n8. 题干中不显示选项"
-        prompt = prompt + "\n请按照以下格式出题\n题型: \n试题: \n选项: \n标准答案: \n试题解析: \n\n按以下内容出题\n参考资料:\n"
+        prompt = build_gener_prompt(quesType, quesCount)
         client = OpenAI(api_key=aikey, base_url="https://api.deepseek.com")
         response = client.chat.completions.create(
             model=useModel,
@@ -307,8 +340,7 @@ def tongyi_AI_GenerQues(reference, quesType, quesCount, useModel='qwen-plus', th
     # 可选模型: qwen-plus(默认)、qwen-max、qwen-turbo 等; thinking=True 启用思考模式(如 qwen3 系列)
     try:
         aikey = getEncryptKeys("tyqw")
-        prompt = f"您是一名专业老师，需要出{quesCount}道{quesType}类型的试题，请按照以下要求进行：\n1. 依据参考资料给出的内容出题\n2. 基于生成的试题和标准答案逐步推导，输出相应的试题解答，尽可能简明扼要\n3. 填空题没有选项\n4. 判断题选项为A. 正确和B. 错误\n5. 结尾有分割线，同一道题内没有分割线\n6. 单选题和多选题标准答案只含选项，不含内容\n7. 必须是{quesType}题型\n8. 题干中不显示选项"
-        prompt = prompt + "\n请按照以下格式出题\n题型: \n试题: \n选项: \n标准答案: \n试题解析: \n\n按以下内容出题\n参考资料:\n"
+        prompt = build_gener_prompt(quesType, quesCount)
         client = OpenAI(api_key=aikey, base_url="https://dashscope.aliyuncs.com/compatible-mode/v1")
         response = client.chat.completions.create(
             model=useModel,
@@ -388,8 +420,7 @@ def kimi_AI_GenerQues(reference, quesType, quesCount, useModel='kimi-k3.1-pro'):
     # 可选模型: kimi-k3.1-pro(默认)、kimi-k3 等
     try:
         aikey = getEncryptKeys("kimi")
-        prompt = f"您是一名专业老师，需要出{quesCount}道{quesType}类型的试题，请按照以下要求进行：\n1. 依据参考资料给出的内容出题\n2. 基于生成的试题和标准答案逐步推导，输出相应的试题解答，尽可能简明扼要\n3. 填空题没有选项\n4. 判断题选项为A. 正确和B. 错误\n5. 结尾有分割线，同一道题内没有分割线\n6. 单选题和多选题标准答案只含选项，不含内容\n7. 必须是{quesType}题型\n8. 题干中不显示选项"
-        prompt = prompt + "\n请按照以下格式出题\n题型: \n试题: \n选项: \n标准答案: \n试题解析: \n\n按以下内容出题\n参考资料:\n"
+        prompt = build_gener_prompt(quesType, quesCount)
         client = OpenAI(api_key=aikey, base_url="https://api.moonshot.cn/v1")
         response = client.chat.completions.create(
             model=useModel,
@@ -1367,11 +1398,11 @@ def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examR
             if flagNewOnly and examType == "training":
                 sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
                        "where (ID not in (SELECT cid from studyinfo where questable = 'questions' and userName = %s) "
-                       "and StationCN = %s and qType = %s) and ")
+                       "and StationCN = %s and qType = %s and auditStatus = '已审核') and ")
                 params = [userName, StationCN, k[0]]
             else:
                 sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
-                       "where (StationCN = %s and qType = %s) and ")
+                       "where (StationCN = %s and qType = %s and auditStatus = '已审核') and ")
                 params = [StationCN, k[0]]
             if normalChapters:
                 sql += "(" + " or ".join(["chapterName = %s"] * len(normalChapters)) + ")"
@@ -1412,10 +1443,11 @@ def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examR
                 if flagNewOnly and examType == "training":
                     sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from commquestions "
                            "where ID not in (SELECT cid from studyinfo where questable = 'commquestions' and userName = %s) "
-                           "and qType = %s order by ID")
+                           "and qType = %s and auditStatus = '已审核' order by ID")
                     params = (userName, k[0])
                 else:
-                    sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from commquestions where qType = %s order by ID"
+                    sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from commquestions "
+                           "where qType = %s and auditStatus = '已审核' order by ID")
                     params = (k[0],)
                 rows = execute_sql(cur2, sql, params)
                 for row in rows:
@@ -1536,7 +1568,7 @@ def GenerAdaptiveExam(qAffPack, StationCN, userName, examName, quesType, sources
 
         sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
                "where (ID not in (SELECT cid from studyinfo where questable = 'questions' and userName = %s) "
-               "and StationCN = %s and qType = %s) and ")
+               "and StationCN = %s and qType = %s and auditStatus = '已审核') and ")
         params = [userName, StationCN, qType]
         if normalChapters:
             sql += "(" + " or ".join(["chapterName = %s"] * len(normalChapters)) + ")"
@@ -1547,7 +1579,7 @@ def GenerAdaptiveExam(qAffPack, StationCN, userName, examName, quesType, sources
         pools["unlearned"].extend(_rankAdaptiveRows(rows, ratioPack))
 
         sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
-               "where (StationCN = %s and qType = %s) and ")
+               "where (StationCN = %s and qType = %s and auditStatus = '已审核') and ")
         params = [StationCN, qType]
         if normalChapters:
             sql += "(" + " or ".join(["chapterName = %s"] * len(normalChapters)) + ")"
@@ -1560,11 +1592,11 @@ def GenerAdaptiveExam(qAffPack, StationCN, userName, examName, quesType, sources
         if includePublic:
             sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType from commquestions "
                    "where ID not in (SELECT cid from studyinfo where questable = 'commquestions' and userName = %s) "
-                   "and qType = %s order by ID")
+                   "and qType = %s and auditStatus = '已审核' order by ID")
             rows = execute_sql(cur2, sql, ("公共题库", userName, qType))
             pools["unlearned"].extend(_rankAdaptiveRows(rows, ratioPack))
             sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType from commquestions "
-                   "where qType = %s order by ID")
+                   "where qType = %s and auditStatus = '已审核' order by ID")
             rows = execute_sql(cur2, sql, ("公共题库", qType))
             pools["normal"].extend(_rankAdaptiveRows(rows, ratioPack))
 

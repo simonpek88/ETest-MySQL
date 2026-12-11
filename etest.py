@@ -1500,12 +1500,12 @@ def AIGenerQues():
     AIModelNamePack = st.multiselect(
         "可选LLM大模型",
         ["DeepSeek", "Kimi", "通义千问"],
-        ["DeepSeek", "Kimi", "通义千问"],
+        ["DeepSeek"],
     )
     quesTypePack = st.multiselect(
         "请选择要生成的题型",
         dynaQuesType,
-        dynaQuesType,
+        ["单选题", "多选题", "判断题"],
     )
     quesCount = st.number_input("请输入要生成的题目数量", min_value=1, max_value=10, value=5, step=1)
     if table is not None and quesRefer != "" and AIModelNamePack != [] and quesTypePack != []:
@@ -1528,14 +1528,22 @@ def AIGenerQues():
                     for AIModelName in AIModelNamePack:
                         with infoArea.container(border=True):
                             st.info(f"正在使用 :red[{AIModelName}大模型] 进行:blue[{quesType}] 试题生成, 请稍等...")
-                        if AIModelName == "Kimi":
-                            ques = kimi_AI_GenerQues(quesRefer, quesType, quesCount)
-                        elif AIModelName == "DeepSeek":
-                            ques = deepseek_AI_GenerQues(quesRefer, quesType, quesCount)
-                        elif AIModelName == "通义千问":
-                            ques = tongyi_AI_GenerQues(quesRefer, quesType, quesCount)
-                        else:
-                            ques = ""
+                        raw_texts = []
+                        remaining = quesCount
+                        while remaining > 0:
+                            batch = min(8, remaining)
+                            if AIModelName == "Kimi":
+                                raw = kimi_AI_GenerQues(quesRefer, quesType, batch)
+                            elif AIModelName == "DeepSeek":
+                                raw = deepseek_AI_GenerQues(quesRefer, quesType, batch)
+                            elif AIModelName == "通义千问":
+                                raw = tongyi_AI_GenerQues(quesRefer, quesType, batch)
+                            else:
+                                raw = ""
+                            if raw:
+                                raw_texts.append(raw)
+                            remaining -= batch
+                        ques = "\n".join(raw_texts)
                         quesPack = ques.split("题型")
                         for each in quesPack:
                             if each != "":
@@ -1585,25 +1593,18 @@ def AIGenerQues():
                                                     displayAnswer = qAnswer
                                                     qAnalysis = each[b4 + 5:].replace("\n", "").replace("*", "").strip()
                                                     if quesType == "单选题":
-                                                        qAnswer = ord(qAnswer[0].upper()) - 65
-                                                        if qAnswer > 7 or qAnswer < 0:
+                                                        m = re.search(r"[A-Ha-h]", qAnswer)
+                                                        qAnswer = ord(m.group(0).upper()) - 65 if m else -1
+                                                        displayAnswer = chr(65 + qAnswer) if 0 <= qAnswer <= 7 else "?"
+                                                        if qAnswer < 0 or qAnswer > 7:
                                                             flagSuccess = False
                                                     elif quesType == "多选题":
-                                                        qAnswer = qAnswer.replace("，", "").replace(",", "").replace("、", "").replace("。", "").replace(" ", "").replace("（", "(")
-                                                        if qAnswer.find("(") != -1:
-                                                            qAnswer = qAnswer[:qAnswer.find("(")].strip()
-                                                        temp = ""
-                                                        if st.session_state.debug:
-                                                            print(f"未处理前的多选题标准答案:{qAnswer}")
-                                                        for each4 in qAnswer:
-                                                            if ord(each4.upper()) - 65 > 7 or ord(each4.upper()) - 65 < 0:
-                                                                flagSuccess = False
-                                                                break
-                                                            else:
-                                                                temp = temp + str(ord(each4) - 65) + ";"
-                                                        qAnswer = temp
-                                                        if qAnswer.endswith(";"):
-                                                            qAnswer = qAnswer[:-1]
+                                                        letters = sorted(set(c.upper() for c in re.findall(r"[A-Ha-h]", qAnswer)))
+                                                        if not letters:
+                                                            flagSuccess = False
+                                                        else:
+                                                            qAnswer = ";".join(str(ord(c) - 65) for c in letters)
+                                                            displayAnswer = "".join(letters)
                                         elif quesType == "判断题":
                                             if each[c1 + 5:c2].find("正确") != -1 or each[c1 + 5:c2].find("A") != -1:
                                                 qAnswer = "1"
@@ -1631,9 +1632,17 @@ def AIGenerQues():
                                         qAnalysis = qAnalysis[1:].strip()
                                     if qAnalysis.endswith("---"):
                                         qAnalysis = qAnalysis[:-3].strip()
-                                    if quesType == "单选题" and len(str(qAnswer)) > 1:
-                                        flagSuccess = False
-                                    if qOption.count(";") == 0 and (quesType == "单选题" or quesType == "多选题"):
+                                    if quesType in ("单选题", "多选题"):
+                                        option_count = len([x for x in qOption.split(";") if x.strip()])
+                                        if option_count < 2:
+                                            flagSuccess = False
+                                        if quesType == "单选题":
+                                            answers = [qAnswer] if isinstance(qAnswer, int) and qAnswer >= 0 else []
+                                        else:
+                                            answers = [int(x) for x in str(qAnswer).split(";") if x != ""]
+                                        if not answers or any(a >= option_count for a in answers):
+                                            flagSuccess = False
+                                    if quesType == "填空题" and str(qAnswer).strip() == "":
                                         flagSuccess = False
                                     if st.session_state.debug:
                                         print(f"debug: 题目:[{quesHeader}] 选项:[{qOption}], 标准答案:[{qAnswer}] 答题解析:[{qAnalysis}]")
@@ -2361,6 +2370,26 @@ def actionUserStatus():
     st.dataframe(df, width="stretch")
 
 
+def _ensure_question_audit_column(conn, cur):
+    """题库表幂等升级：questions / commquestions 增加审核状态列。"""
+    for table in ("questions", "commquestions"):
+        row = execute_sql(cur,
+            "SELECT COUNT(*) FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND COLUMN_NAME='auditStatus'",
+            (table,))
+        if not row or not row[0][0]:
+            execute_sql_and_commit(conn, cur,
+                f"ALTER TABLE {table} ADD COLUMN auditStatus VARCHAR(10) NOT NULL "
+                "DEFAULT '未审核' COMMENT '审核状态'")
+        idx = execute_sql(cur,
+            "SELECT COUNT(*) FROM information_schema.STATISTICS "
+            "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND INDEX_NAME='idx_auditStatus'",
+            (table,))
+        if not idx or not idx[0][0]:
+            execute_sql_and_commit(conn, cur,
+                f"ALTER TABLE {table} ADD KEY idx_auditStatus (auditStatus)")
+
+
 @st.fragment
 def actionQuesModify(row):
     option = []
@@ -2398,40 +2427,148 @@ def actionQuesModify(row):
     st.text_area(":green[**答案解析**]", value=qAnalysis, key="qModifyQues_Answer_Analysis")
 
 
+def _init_ques_review_state():
+    key = "ques_review"
+    if key not in st.session_state:
+        st.session_state[key] = {"table": "questions", "station": "", "chapter": "", "index": 0}
+
+
+def _advance_ques_review(remaining):
+    state = st.session_state["ques_review"]
+    if state["index"] >= remaining:
+        state["index"] = max(0, remaining - 1)
+
+
 def quesModify():
-    st.subheader(":green[试题修改]", divider="blue")
-    col1, col2 = st.columns(2)
-    chosenTable = col1.selectbox(":red[选择题库]", ["站室题库", "公共题库"], index=None)
-    quesID = col2.number_input(":blue[题目ID]", min_value=0, step=1)
-    if chosenTable is not None and quesID > 0:
-        if chosenTable == "站室题库":
-            tablename = "questions"
-        elif chosenTable == "公共题库":
-            tablename = "commquestions"
-        else:
-            tablename = ""
-        col3, col4, col5, col6 = st.columns(4)
-        buttonDisplayQues = col3.button("显示试题", icon=":material/dvr:")
-        if buttonDisplayQues:
-            if chosenTable == "站室题库":
-                sql = f"SELECT Question, qOption, qAnswer, qType, qAnalysis, StationCN, chapterName, SourceType from {tablename} where ID = {quesID}"
-            else:
-                sql = f"SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from {tablename} where ID = {quesID}"
-            rows = execute_sql(cur, sql)
-            if rows:
-                if chosenTable == "站室题库":
-                    st.write(f":green[站室: {rows[0][5]} 章节: {rows[0][6]} 试题来源: {rows[0][7]}]")
-                else:
-                    st.write(f":green[公共题库 试题来源: {rows[0][5]}]")
-                col4.button("更新试题", on_click=actionQM, args=(quesID, tablename, rows[0]), icon=":material/published_with_changes:")
-                col5.button("删除试题", on_click=actionDelQM, args=(quesID, tablename, rows[0]), icon=":material/delete:")
-                if chosenTable == "站室题库":
-                    col6.button("移至公共题库", on_click=moveQM, args=(quesID, tablename, rows[0]), icon=":material/move_item:")
-                actionQuesModify(rows[0])
-            else:
-                st.error("未找到该题目, 请检查题库名称及题目ID是否正确")
+    """站室/公共题库审核：只载入未审核题目，通过或修改后即变为已审核。"""
+    st.subheader(":green[试题审核]", divider="blue")
+    st.markdown(
+        "<style>"
+        "div[data-testid='stMarkdownContainer'] p,"
+        "div[data-testid='stMarkdownContainer'] li,"
+        "label, input, textarea, button{font-size:16px!important;line-height:1.6!important}"
+        "</style>", unsafe_allow_html=True)
+    _init_ques_review_state()
+    state = st.session_state["ques_review"]
+
+    stat_rows = execute_sql(cur,
+        "SELECT 'questions', COUNT(*) FROM questions WHERE auditStatus='未审核' "
+        "UNION ALL SELECT 'commquestions', COUNT(*) FROM commquestions WHERE auditStatus='未审核'")
+    stat = {r[0]: r[1] for r in stat_rows}
+    st.caption(f"待审核：站室题库 {stat.get('questions', 0)} 道 / 公共题库 {stat.get('commquestions', 0)} 道")
+
+    table_choice = st.selectbox("选择题库", ["站室题库", "公共题库"],
+                                index=0 if state["table"] == "questions" else 1,
+                                key="qrev_table")
+    tablename = "questions" if table_choice == "站室题库" else "commquestions"
+    if state["table"] != tablename:
+        state["table"] = tablename
+        state["station"] = ""
+        state["chapter"] = ""
+        state["index"] = 0
+        for widget_key in ("qrev_station", "qrev_chapter"):
+            if widget_key in st.session_state:
+                del st.session_state[widget_key]
+
+    station = ""
+    chapter = ""
+    if tablename == "questions":
+        stations = [r[0] for r in execute_sql(cur,
+            "SELECT DISTINCT StationCN FROM questions "
+            "WHERE auditStatus='未审核' AND StationCN IS NOT NULL ORDER BY StationCN")]
+        station = st.selectbox("站室", [""] + stations, key="qrev_station")
+        if state["station"] != station:
+            state["station"] = station
+            state["chapter"] = ""
+            state["index"] = 0
+            if "qrev_chapter" in st.session_state:
+                del st.session_state["qrev_chapter"]
+        chapter_sql = ("SELECT DISTINCT chapterName FROM questions "
+                       "WHERE auditStatus='未审核' AND chapterName IS NOT NULL")
+        chapter_params = []
+        if station:
+            chapter_sql += " AND StationCN=%s"
+            chapter_params.append(station)
+        chapter_sql += " ORDER BY chapterName"
+        chapters = [r[0] for r in execute_sql(cur, chapter_sql, tuple(chapter_params))]
+        chapter = st.selectbox("章节", [""] + chapters, key="qrev_chapter")
+    if state["chapter"] != chapter:
+        state["chapter"] = chapter
+        state["index"] = 0
+
+    list_params = []
+    if tablename == "questions":
+        sql = ("SELECT ID, Question, qOption, qAnswer, qType, qAnalysis, StationCN, chapterName, SourceType "
+               "FROM questions WHERE auditStatus='未审核'")
+        if station:
+            sql += " AND StationCN=%s"
+            list_params.append(station)
+        if chapter:
+            sql += " AND chapterName=%s"
+            list_params.append(chapter)
     else:
-        st.error("请选择题库")
+        sql = ("SELECT ID, Question, qOption, qAnswer, qType, qAnalysis, SourceType "
+               "FROM commquestions WHERE auditStatus='未审核'")
+    sql += " ORDER BY ID"
+    rows = execute_sql(cur, sql, tuple(list_params))
+    if state["index"] >= len(rows):
+        state["index"] = max(0, len(rows) - 1)
+    if not rows:
+        st.info("当前筛选下没有待审核题目")
+        return
+
+    idx = state["index"]
+    row = rows[idx]
+    qid = row[0]
+    key = f"qrev_{tablename}_{qid}"
+    st.caption(f"第 {idx + 1} / {len(rows)} 条　ID={qid}　状态=未审核")
+    st.caption(f"站室: {row[6]}　章节: {row[7]}　来源: {row[8]}" if tablename == "questions"
+               else f"公共题库　来源: {row[6]}")
+    st.caption("通过：仅改审核状态；保存并审核：保存修改、清空解析并改为已审核")
+
+    st.text_area("题目", value=row[1] or "", key=f"{key}_q")
+    st.text_input("选项(分号分隔)", value=row[2] or "", key=f"{key}_o")
+    st.text_input("答案(索引从0开始；单选填数字，0=A、1=B...；多选填0;1;2...；判断填0=错误、1=正确；填空用分号分隔)", value=str(row[3] or ""), key=f"{key}_a")
+    st.text_input("题型", value=row[4] or "-", disabled=True, key=f"{key}_t")
+    st.text_area("答案解析(修改后将被清空)", value=row[5] or "", disabled=True, key=f"{key}_an")
+
+    c1, c2, c3, c4 = st.columns(4)
+    if c1.button("通过", key=f"{key}_pass"):
+        execute_sql_and_commit(conn, cur,
+            f"UPDATE {tablename} SET auditStatus='已审核' WHERE ID=%s", (qid,))
+        _advance_ques_review(len(rows) - 1)
+        st.rerun()
+    if c2.button("保存并审核", type="primary", key=f"{key}_save"):
+        execute_sql_and_commit(conn, cur,
+            f"UPDATE {tablename} SET Question=%s, qOption=%s, qAnswer=%s, qAnalysis='', auditStatus='已审核' WHERE ID=%s",
+            (st.session_state[f"{key}_q"], st.session_state[f"{key}_o"],
+             st.session_state[f"{key}_a"], qid))
+        clearModifyQues(qid, tablename, row[1:5])
+        _advance_ques_review(len(rows) - 1)
+        st.rerun()
+    if c3.button("删除试题", key=f"{key}_del"):
+        execute_sql_and_commit(conn, cur, f"DELETE FROM {tablename} WHERE ID=%s", (qid,))
+        clearModifyQues(qid, tablename, row[1:5])
+        _advance_ques_review(len(rows) - 1)
+        st.rerun()
+    if tablename == "questions" and c4.button("移至公共题库", key=f"{key}_move"):
+        execute_sql_and_commit(conn, cur, "DELETE FROM questions WHERE ID=%s", (qid,))
+        execute_sql_and_commit(conn, cur,
+            "INSERT INTO commquestions(Question, qOption, qAnswer, qType, qAnalysis, SourceType, auditStatus) "
+            "VALUES(%s,%s,%s,%s,'',%s,'未审核')",
+            (row[1], row[2], row[3], row[4], row[8]))
+        clearModifyQues(qid, tablename, row[1:5])
+        _advance_ques_review(len(rows) - 1)
+        st.rerun()
+
+    st.divider()
+    prev_col, next_col = st.columns(2)
+    if prev_col.button("上一题", disabled=idx <= 0, key="qrev_prev"):
+        state["index"] -= 1
+        st.rerun()
+    if next_col.button("下一题", disabled=idx >= len(rows) - 1, key="qrev_next"):
+        state["index"] += 1
+        st.rerun()
 
 
 def moveQM(quesID, tablename, mRow):
@@ -4826,6 +4963,7 @@ def ENCYPassword():
 global APPNAME_CN, APPNAME_EN, EMOJI, STATIONPACK, CITYCODE
 conn = get_connection()
 cur = conn.cursor()
+_ensure_question_audit_column(conn, cur)
 
 st.logo("./Images/etest-logo2.png", icon_image="./Images/exam2.png", size="medium")
 
@@ -4860,7 +4998,7 @@ if st.session_state.logged_in:
                 examMenuItems.append(sac.MenuItem('管理', icon='gear', children=[
                     sac.MenuItem('培训看板', icon='bar-chart-line-fill'),
                     sac.MenuItem('数据录入', icon='database-add'),
-                    sac.MenuItem('试题修改', icon='clipboard-check'),
+                    sac.MenuItem('试题审核', icon='clipboard-check'),
                     sac.MenuItem('文件导出', icon='journal-arrow-down'),
                     sac.MenuItem('题库功能', icon='database-gear'),
                     sac.MenuItem('参数设置', icon='gear'),
@@ -4897,7 +5035,7 @@ if st.session_state.logged_in:
                     sac.MenuItem('管理', icon='gear', children=[
                         sac.MenuItem('培训看板', icon='bar-chart-line-fill'),
                         sac.MenuItem('数据录入', icon='database-add'),
-                        sac.MenuItem('试题修改', icon='clipboard-check'),
+                        sac.MenuItem('试题审核', icon='clipboard-check'),
                         sac.MenuItem('文件导出', icon='journal-arrow-down'),
                         sac.MenuItem('题库功能', icon='database-gear'),
                         sac.MenuItem('参数设置', icon='gear'),
@@ -5144,7 +5282,7 @@ if st.session_state.logged_in:
                 addUser()
         if selectFunc is not None:
             updateActionUser(st.session_state.userName, f"添加{selectFunc}", st.session_state.loginTime)
-    elif selected == "试题修改":
+    elif selected == "试题审核":
         quesModify()
     elif selected == "数据库备份":
         dbBackup()
