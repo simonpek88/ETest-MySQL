@@ -240,7 +240,7 @@ def _regReview(conn, cur):
             st.warning(doubt_text)
 
         st.text_area("题目", value=question or "", key=f"rev_q_{obj_id}")
-        st.text_input("选项(分号分隔)", value=q_option or "", key=f"rev_o_{obj_id}")
+        st.text_area("选项(分号分隔)", value=q_option or "", height=100, key=f"rev_o_{obj_id}")
         st.text_input("答案(索引从0开始；单选填数字，0=A、1=B...；多选填0;1;2...；判断填0=错误、1=正确；填空用分号分隔)", value=q_answer or "", key=f"rev_a_{obj_id}")
         st.text_input("题型", value=q_type or "-", disabled=True, key=f"rev_t_ro_{obj_id}")
         st.text_area("解析", value=q_analysis or "", height=120, key=f"rev_an_{obj_id}")

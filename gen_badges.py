@@ -45,6 +45,7 @@ def check_is_changed(conn, cur, package_name, package_ver, svg_file):
 def gen_badge(conn, cur, badge_text_pack, db_type='MySQL', app_name='app_name', app_ver='0.0.0', app_lm='2025-01-02 09:18:18'):
     badge_folder = './Images/badges'
     badge_ver_color = 'orange'
+    os.makedirs(badge_folder, exist_ok=True)
 
     # 生成app版本号badge
     if check_is_changed(conn, cur, app_name, app_ver, f'{badge_folder}/{app_name}-badge.svg'):
@@ -82,12 +83,20 @@ def gen_badge(conn, cur, badge_text_pack, db_type='MySQL', app_name='app_name', 
                     package = 'SAC'
                 f.write(badge(left_text=package, right_text=package_version))
 
+    gen_build_badge()
     #gen_support_Ukraine()
 
 
 def gen_support_Ukraine():
     with open(f'./Images/badges/Support-Ukraine-badge.svg', 'w') as f:
         f.write(badge(left_text='Support', right_text='Ukraine', left_color='#005bbb', right_color="#debc12"))
+
+def gen_build_badge():
+    badge_folder = './Images/badges'
+    os.makedirs(badge_folder, exist_ok=True)
+    with open(f'{badge_folder}/build-badge.svg', 'w', encoding='utf-8') as f:
+        f.write(badge(left_text='build', right_text='local', right_color='blue'))
+
 
 def gen_github_commit_badge():
     try:

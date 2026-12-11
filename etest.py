@@ -30,6 +30,7 @@ from streamlit_timeline import st_timeline
 from xlsxwriter.workbook import Workbook
 
 import db_tool
+import regFunc
 import regUI
 from commFunc import (GenerAdaptiveExam, GenerExam, deepseek_AI,
                       deepseek_AI_GenerQues, distributeSourceCounts,
@@ -1242,7 +1243,6 @@ def dbfunc():
                 sac.SegmentedItem(label="删除静态题库", icon="trash3"),
                 #sac.SegmentedItem(label="删除用户上传文件", icon="trash3"),
                 sac.SegmentedItem(label="错题集重置", icon="journal-x"),
-                sac.SegmentedItem(label="重置题库ID", icon="bootstrap-reboot"),
             ], align="center", color="red"
         )
     else:
@@ -1253,7 +1253,6 @@ def dbfunc():
                 sac.SegmentedItem(label="删除试卷", icon="trash3"),
                 sac.SegmentedItem(label="删除静态题库", icon="trash3"),
                 #sac.SegmentedItem(label="删除用户上传文件", icon="trash3"),
-                sac.SegmentedItem(label="重置题库ID", icon="bootstrap-reboot"),
             ], align="center", color="red"
         )
     if bc == "A.I.出题":
@@ -1268,10 +1267,6 @@ def dbfunc():
         delStaticExamTable()
     elif bc == "删除用户上传文件":
         delUserUploadFiles()
-    elif bc == "重置题库ID":
-        buttonReset = st.button("重置题库ID", type="primary")
-        if buttonReset:
-            st.button("确认重置", type="secondary", on_click=resetTableID)
     if bc is not None:
         updateActionUser(st.session_state.userName, bc, st.session_state.loginTime)
 
@@ -1387,81 +1382,6 @@ def inputWord():
     updateKeyAction("导入试题")
 
 
-def resetTableID():
-    allowed_tables = {
-        "questions", "commquestions", "morepractise", "favques",
-        "examidd", "examresult", "questionaff", "studyinfo",
-        "users", "keyactionlog", "setup_默认", "login_rec"
-    }
-
-    def is_valid_table(tablename):
-        # 简单白名单 + 动态 setup 表检查
-        if tablename.startswith("setup_"):
-            return True
-        return tablename in allowed_tables
-
-    tables = [
-        "questions", "commquestions", "morepractise", "favques",
-        "examidd", "examresult", "questionaff", "studyinfo", "login_rec",
-        "users", "keyactionlog", "setup_默认", f"setup_{st.session_state.StationCN}"
-    ]
-
-    conn.begin()  # 显式开启事务
-    try:
-        for tablename in tables:
-            if not is_valid_table(tablename):
-                st.error(f"非法表名: {tablename}")
-                continue
-
-            quoted_table = f"`{tablename}`"
-
-            # 获取当前表的所有ID并按顺序排序
-            sql = f"SELECT ID FROM {quoted_table} ORDER BY ID"
-            cur.execute(sql)
-            rows = cur.fetchall()
-
-            if not rows:
-                continue
-
-            # 批量更新准备
-            updates = []
-            studyinfo_updates = []
-
-            for i, row in enumerate(rows):
-                new_id = i + 1
-                old_id = row[0]
-                updates.append((new_id, old_id))
-
-                if tablename in ["questions", "commquestions"]:
-                    studyinfo_updates.append((new_id, old_id))
-
-            # 执行主表ID更新
-            for new_id, old_id in updates:
-                update_sql = f"UPDATE {quoted_table} SET ID = %s WHERE ID = %s"
-                cur.execute(update_sql, (new_id, old_id))
-
-            # 执行 studyinfo 表更新
-            for new_id, old_id in studyinfo_updates:
-                update_studyinfo_sql = (
-                    f"UPDATE studyinfo SET cid = %s "
-                    f"WHERE cid = %s AND questable = %s"
-                )
-                cur.execute(update_studyinfo_sql, (new_id, old_id, tablename))
-
-            # 更新自增序列
-            last_id = len(rows)
-            alter_sql = f"ALTER TABLE {quoted_table} AUTO_INCREMENT = %s"
-            cur.execute(alter_sql, (last_id + 1,))
-
-        conn.commit()
-        st.success("题库ID重置成功")
-        updateKeyAction("重置题库ID")
-
-    except Exception as e:
-        conn.rollback()
-        st.error(f"重置表ID过程中发生错误: {e}")
-
-
 def AIGenerQues():
     quesPack, chars, chapterPack, dynaQuesType, generQuesCount = [], ["A", "B", "C", "D", "E", "F", "G", "H"], [], ["单选题", "多选题", "判断题", "填空题"], 0
     StationCNPack, chosenStationCN = [], st.session_state.StationCN
@@ -1496,19 +1416,50 @@ def AIGenerQues():
             textChapter = textChapter.strip()
     elif table == "公共题库":
         chapter, textChapter = "", ""
-    quesRefer = st.text_area("请输入参考资料")
-    AIModelNamePack = st.multiselect(
-        "可选LLM大模型",
-        ["DeepSeek", "Kimi", "通义千问"],
-        ["DeepSeek"],
-    )
+    refSource = st.radio("参考资料来源", ("输入参考资料", "上传Word文档"), horizontal=True, key="ai_ref_source")
+    chunks = []
+    if refSource == "输入参考资料":
+        quesRefer = st.text_area("请输入参考资料", key="ai_ref_text")
+        if quesRefer.strip():
+            chunks = [quesRefer.strip()]
+    else:
+        uploaded = st.file_uploader("上传Word文档", type=["docx"], key="ai_ref_word")
+        if uploaded is not None:
+            signature = (uploaded.name, uploaded.size)
+            if st.session_state.get("ai_word_signature") != signature:
+                save_dir = "./QuesRefer"
+                os.makedirs(save_dir, exist_ok=True)
+                wordPath = os.path.join(save_dir, f"{int(time.time())}_{uploaded.name}")
+                with open(wordPath, "wb") as f:
+                    f.write(uploaded.getvalue())
+                try:
+                    wordText = regFunc.extract_docx_text(wordPath)
+                except Exception as e:
+                    st.error(f"Word解析失败: {e}")
+                    wordText = ""
+                st.session_state["ai_word_path"] = wordPath
+                st.session_state["ai_word_text"] = wordText
+                st.session_state["ai_word_chunks"] = regFunc.split_text(wordText)
+                st.session_state["ai_word_signature"] = signature
+            wordText = st.session_state["ai_word_text"]
+            chunks = st.session_state["ai_word_chunks"]
+            st.caption(f"提取正文 {len(wordText)} 字")
+            st.caption(f"分为 {len(chunks)} 片处理")
+    AIModelNamePack = [st.selectbox(
+        "AI模型",
+        ["DeepSeek", "通义千问", "Kimi"],
+        key="ai_gener_model",
+    )]
     quesTypePack = st.multiselect(
         "请选择要生成的题型",
         dynaQuesType,
         ["单选题", "多选题", "判断题"],
     )
-    quesCount = st.number_input("请输入要生成的题目数量", min_value=1, max_value=10, value=5, step=1)
-    if table is not None and quesRefer != "" and AIModelNamePack != [] and quesTypePack != []:
+    if refSource == "上传Word文档":
+        quesCount = st.number_input("请输入要生成的题目数量", min_value=1, max_value=100, value=80, step=1, key="ai_ques_count_word")
+    else:
+        quesCount = st.number_input("请输入要生成的题目数量", min_value=1, max_value=20, value=10, step=1, key="ai_ques_count_text")
+    if table is not None and chunks and AIModelNamePack != [] and quesTypePack != []:
         buttonGener = st.button("生成试题")
         if buttonGener:
             if chapter is None and textChapter != "":
@@ -1529,20 +1480,32 @@ def AIGenerQues():
                         with infoArea.container(border=True):
                             st.info(f"正在使用 :red[{AIModelName}大模型] 进行:blue[{quesType}] 试题生成, 请稍等...")
                         raw_texts = []
-                        remaining = quesCount
-                        while remaining > 0:
-                            batch = min(8, remaining)
-                            if AIModelName == "Kimi":
-                                raw = kimi_AI_GenerQues(quesRefer, quesType, batch)
-                            elif AIModelName == "DeepSeek":
-                                raw = deepseek_AI_GenerQues(quesRefer, quesType, batch)
-                            elif AIModelName == "通义千问":
-                                raw = tongyi_AI_GenerQues(quesRefer, quesType, batch)
-                            else:
-                                raw = ""
-                            if raw:
-                                raw_texts.append(raw)
-                            remaining -= batch
+                        requested = 0
+                        chunk_base, chunk_remainder = divmod(quesCount, len(chunks))
+                        for chunk_idx, chunk in enumerate(chunks):
+                            if requested >= quesCount:
+                                break
+                            quota = chunk_base + (1 if chunk_idx < chunk_remainder else 0)
+                            if quota <= 0:
+                                continue
+                            if refSource == "上传Word文档":
+                                with infoArea.container(border=True):
+                                    st.info(f"正在处理第 {chunk_idx + 1}/{len(chunks)} 片...")
+                            remaining = quota
+                            while remaining > 0 and requested < quesCount:
+                                batch = min(8, remaining, quesCount - requested)
+                                if AIModelName == "Kimi":
+                                    raw = kimi_AI_GenerQues(chunk, quesType, batch)
+                                elif AIModelName == "DeepSeek":
+                                    raw = deepseek_AI_GenerQues(chunk, quesType, batch)
+                                elif AIModelName == "通义千问":
+                                    raw = tongyi_AI_GenerQues(chunk, quesType, batch)
+                                else:
+                                    raw = ""
+                                if raw:
+                                    raw_texts.append(raw)
+                                requested += batch
+                                remaining -= batch
                         ques = "\n".join(raw_texts)
                         quesPack = ques.split("题型")
                         for each in quesPack:
@@ -2527,7 +2490,7 @@ def quesModify():
     st.caption("通过：仅改审核状态；保存并审核：保存修改、清空解析并改为已审核")
 
     st.text_area("题目", value=row[1] or "", key=f"{key}_q")
-    st.text_input("选项(分号分隔)", value=row[2] or "", key=f"{key}_o")
+    st.text_area("选项(分号分隔)", value=row[2] or "", height=100, key=f"{key}_o")
     st.text_input("答案(索引从0开始；单选填数字，0=A、1=B...；多选填0;1;2...；判断填0=错误、1=正确；填空用分号分隔)", value=str(row[3] or ""), key=f"{key}_a")
     st.text_input("题型", value=row[4] or "-", disabled=True, key=f"{key}_t")
     st.text_area("答案解析(修改后将被清空)", value=row[5] or "", disabled=True, key=f"{key}_an")
@@ -3217,7 +3180,7 @@ def trainingDashboard():
         st.caption(f"当前站室: {selectedStation}")
     else:
         defaultValue = st.session_state.StationCN if st.session_state.StationCN in stationOptions else stationOptions[0]
-        selectedStation = st.select_slider("站室", stationOptions, value=defaultValue)
+        selectedStation = st.selectbox("站室", stationOptions, index=stationOptions.index(defaultValue))
 
     rangeText = st.selectbox("时间范围", ("近7天", "近30天", "近90天", "全部"), index=1)
     daysMap = {"近7天": 7, "近30天": 30, "近90天": 90}
@@ -4056,8 +4019,9 @@ def addUser():
         userName = col1.number_input("用户编码", min_value=1, max_value=999999, value=1, help="建议使用员工编码, 姓名和站室可以有重复, 但是编码必须具有唯一性")
         # 在第二列中创建一个文本输入框，用于输入用户姓名
         userCName = col2.text_input("用户姓名", max_chars=10, autocomplete="name", help="请输入用户中文姓名")
-        # 创建一个滑动选择器，用于选择站室
-        station = st.select_slider("站室", stationCName, value=st.session_state.StationCN)
+        # 创建一个下拉选择器，用于选择站室
+        defaultIndex = stationCName.index(st.session_state.StationCN) if st.session_state.StationCN in stationCName else 0
+        station = st.selectbox("站室", stationCName, index=defaultIndex)
         # 创建一个密码输入框，用于输入密码
         userPassword1 = st.text_input("设置密码", max_chars=8, type="password", autocomplete="off", help="设置用户密码")
         # 再次创建一个密码输入框，用于确认密码
@@ -4928,7 +4892,9 @@ def wrongBookAnalysis():
 def displayUserManual():
     pdfFile = "./Demo/ETest使用手册.pdf"
     with open(pdfFile, "rb") as f:
-        base64_pdf = base64.b64encode(f.read()).decode('utf-8')
+        pdf_bytes = f.read()
+    base64_pdf = base64.b64encode(pdf_bytes).decode('utf-8')
+    st.download_button("下载使用手册", data=pdf_bytes, file_name=os.path.basename(pdfFile), mime="application/pdf")
     pdf_display = f'<embed src="data:application/pdf;base64,{base64_pdf}" width="800" height="1000" type="application/pdf">'
     st.markdown(pdf_display, unsafe_allow_html=True)
 
@@ -5119,6 +5085,8 @@ if st.session_state.logged_in:
                 st.session_state.examRandom = bool(getParam("考试题库每次随机生成", st.session_state.StationCN))
         st.write(f"### 姓名: :orange[{st.session_state.userCName}] 站室: :orange[{st.session_state.StationCN}]")
         st.caption("📢:red[**不要刷新页面, 否则会登出**]")
+        verinfo, verLM, likeCM = getVerInfo()
+        st.caption(f"Ver.{int(verinfo / 10000)}.{int((verinfo % 10000) / 100)}.{int(verinfo / 10)}")
         #st.caption("**请使用 :red[[登出]] 功能退出页面, 否则会影响下次登录**")
     if selected != "密码重置" and selected != "用户状态" and selected != "操作日志":
         st.session_state.userPwRecheck = False
