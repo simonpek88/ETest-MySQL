@@ -9,10 +9,13 @@ import streamlit_antd_components as sac
 
 import regFunc as rf
 
+from app.paths import QUES_REFER
+from app.state import K
+
 
 def _save_upload(uploaded_file):
     """把上传的Word保存到 ./QuesRefer/RegWord/ 下，返回路径。"""
-    save_dir = "./QuesRefer/RegWord"
+    save_dir = f"{QUES_REFER}/RegWord"
     os.makedirs(save_dir, exist_ok=True)
     path = os.path.join(save_dir, f"{int(time.time())}_{uploaded_file.name}")
     with open(path, "wb") as f:
@@ -58,9 +61,9 @@ def _regImport(conn, cur):
     # 文件名变化时自动填入规章名称（用户手动修改后若文件名不变则不覆盖）
     if uploaded is not None:
         fname = uploaded.name
-        if st.session_state.get("_reg_last_file") != fname:
-            st.session_state["reg_name"] = os.path.splitext(fname)[0]
-            st.session_state["_reg_last_file"] = fname
+        if st.session_state.get(K._reg_last_file) != fname:
+            st.session_state[K.reg_name] = os.path.splitext(fname)[0]
+            st.session_state[K._reg_last_file] = fname
     reg_name = col2.text_input("规章名称", key="reg_name", placeholder="默认取上传文件名, 可修改")
     existing = rf.get_regulations(conn, cur)
     reg_names = [r[1] for r in existing]
@@ -206,7 +209,7 @@ def _regReview(conn, cur):
     reg_ids = [None] + [r[0] for r in regs]
     reg_id = c2.selectbox("规章", reg_ids, format_func=_reg_label, key="regrev_reg")
 
-    state = st.session_state["reg_review"]
+    state = st.session_state[K.reg_review]
     if state["type"] != obj_type or state["regID"] != reg_id:
         state["type"] = obj_type
         state["regID"] = reg_id
@@ -439,7 +442,7 @@ def _regPractice(conn, cur, reg_id):
     st.markdown("##### 练习：单选10 / 多选5 / 判断5，共20题")
     st.caption("练习仅用于学习，不记分、不留痕；可随时重新抽题")
 
-    state = st.session_state["reg_practice"]
+    state = st.session_state[K.reg_practice]
     # 切换规章或重新抽题时重置；之前无题则每次进入都重试（不 rerun，避免死循环）
     if st.button("重新抽题", key="reg_prac_redraw") or state["regID"] != reg_id:
         state["questions"] = rf.draw_practice_questions(conn, cur, reg_id, 10, 5, 5)

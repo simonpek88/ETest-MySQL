@@ -17,21 +17,20 @@ from openai import OpenAI
 
 from mysql_pool import get_connection
 
+from app.paths import ROOT, SALT_FILE
+
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
 # cSpell:ignoreRegExp /\b[A-Z]\b/g
 
-ROOT = Path(__file__).resolve().parent
-KEY_SALT_FILE = ROOT / ".key.salt"
-
 
 def _read_master_key():
     # 从项目根目录的 .key.salt 读取主密钥（仅去掉行尾换行）
-    if not KEY_SALT_FILE.exists():
-        raise RuntimeError(f"未找到主密钥文件：{KEY_SALT_FILE}")
-    key = KEY_SALT_FILE.read_text(encoding="utf-8").rstrip("\r\n")
+    if not SALT_FILE.exists():
+        raise RuntimeError(f"未找到主密钥文件：{SALT_FILE}")
+    key = SALT_FILE.read_text(encoding="utf-8").rstrip("\r\n")
     if not key:
-        raise RuntimeError(f"主密钥文件为空：{KEY_SALT_FILE}")
+        raise RuntimeError(f"主密钥文件为空：{SALT_FILE}")
     return key
 
 
@@ -2043,9 +2042,9 @@ def updateActionUser(activeUser, actionUser, loginTime):
 
 
 def updatePyFileinfo():
-    for root, dirs, files in os.walk("./"):
+    for root, dirs, files in os.walk(ROOT):
         # 当遍历到根目录时
-        if root == "./":
+        if Path(root) == ROOT:
             for file in files:
                 # 判断文件后缀是否为.py且文件名不以"test-"开头
                 if os.path.splitext(file)[1].lower() == '.py' and not os.path.splitext(file)[0].lower().startswith("test-"):

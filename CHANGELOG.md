@@ -5,6 +5,24 @@
 - A.I.试题生成大模型改为本地部署
 - 建立专用知识库
 
+### 版本 1.0.5018 (2026-12-12)
+
+- ✨ 新增
+  - 新增 `app/config.py`：应用名称、版本号、评分表情、登录令牌键等常量集中定义，去掉 `etest.py` 里对 `APPNAME_CN`/`EMOJI` 的 `global` 声明
+  - 新增 `app/paths.py`：16 个资源路径常量以项目根目录为基准，并新增 `ensure_dir()` 在写文件前自动创建运行期目录
+  - 新增 `app/state.py`：`K` 类集中登记 79 个 `st.session_state` 键名
+
+- 🚀 优化
+  - `etest.py`、`gen_badges.py`、`face_login.py`、`regUI.py`、`commFunc.py`、`db_tool.py` 共 63 处相对路径改为 `app.paths` 常量，从任意目录启动 streamlit 都不再找不到资源
+  - `etest.py`、`regUI.py` 共 623 处 `session_state` 访问改为 `K.<键名>` 形式（键值不变），键名拼错或改名漏改可静态发现
+  - `db_tool.py`、`commFunc.py` 删除重复的 `ROOT`、`.key.salt`、`.mysql.cnf` 路径定义，统一由 `app.paths` 提供
+  - `updatePyFileinfo()` 的遍历基准由 `"./"` 改为项目根目录常量
+  - 删除未被引用的前端资源：`CSS/`、`JS/`、`html/` 三个目录与 `MyComponentsScript/Clock-Big-Circle.txt`（唯一外链 `./css/circle-style.css` 与实际目录大小写不符，调用早已注释）
+  - 删除无引用的 `Clock-Big.txt`、`Clock-NoFlip.txt` 与 `displayBigTime`、`displayBigTimeCircle` 函数
+
+- 🐞 修复
+  - 修复全新部署时首次人脸录入、Excel 导出、Word 导出、证书生成因目标目录不存在而抛 `FileNotFoundError`（`ID_Photos`、`ExamResult` 等目录原先不会自动创建）
+
 ### 版本 1.0.5014 (2026-12-12)
 
 - ✨ 新增

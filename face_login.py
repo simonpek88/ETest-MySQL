@@ -13,6 +13,8 @@ from mysql_pool import get_connection  # type: ignore
 import dlib
 from commFunc import execute_sql, execute_sql_and_commit
 
+from app.paths import DLIB_DIR, ID_PHOTOS, ensure_dir
+
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
 # cSpell:ignoreRegExp /\b[A-Z]\b/g
@@ -34,7 +36,7 @@ def face_login_cv(StationCN, only_user_name=None):
         # 显示图像
         #cv2.imshow("Face Recognize", frame)
         # 保存图片
-        #filename = f"./ID_Photos/snapshot_{i}.jpg"
+        #filename = f"{ID_PHOTOS}/snapshot_{i}.jpg"
         #cv2.imwrite(filename, frame)
         result = face_compare(known_encoding, frame)
         if result[0] or i > 40:
@@ -59,7 +61,7 @@ def face_login_cv(StationCN, only_user_name=None):
 
 
 def clean_snapshot():
-    for root, dirs, files in os.walk('./ID_Photos'):
+    for root, dirs, files in os.walk(f'{ID_PHOTOS}'):
         for file in files:
             if os.path.splitext(file)[1].lower() == '.jpg' and os.path.splitext(file)[0].startswith('snapshot_'):
                 pathIn = os.path.join(root, file)
@@ -90,7 +92,7 @@ def face_compare(known_faces, face_image, pathIn=None, toleranceValue=0.45):
 
 def update_face_data(filename=None):
     file_pack = []
-    for root, dirs, files in os.walk('./ID_Photos'):
+    for root, dirs, files in os.walk(f'{ID_PHOTOS}'):
         for file in files:
             if os.path.splitext(file)[1].lower() == '.jpg' and not os.path.splitext(file)[0].startswith('snapshot_'):
                 pathIn = os.path.join(root, file)
@@ -194,7 +196,7 @@ def draw_face_point(img_file):
     # dlib预测器
     detector = dlib.get_frontal_face_detector()
     # 读入68点数据
-    predictor = dlib.shape_predictor('./dlib/shape_predictor_68_face_landmarks.dat')
+    predictor = dlib.shape_predictor(f'{DLIB_DIR}/shape_predictor_68_face_landmarks.dat')
 
     # cv2读取图像
     img = imread_chinese(img_file)
@@ -252,7 +254,8 @@ def read_local_frame(cap):
 def save_local_frame(frame, userName):
     if frame is None or userName is None:
         return None
-    pic_file = f"./ID_Photos/{userName}_{int(time.time() * 1000)}.jpg"
+    ensure_dir(ID_PHOTOS)
+    pic_file = f"{ID_PHOTOS}/{userName}_{int(time.time() * 1000)}.jpg"
     cv2.imwrite(pic_file, frame)
     return pic_file if os.path.exists(pic_file) else None
 

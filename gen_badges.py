@@ -6,6 +6,8 @@ import sys
 import requests
 from pybadges import badge
 
+from app.paths import IMAGES
+
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
 # cSpell:ignoreRegExp /\b[A-Z]\b/g
@@ -43,7 +45,7 @@ def check_is_changed(conn, cur, package_name, package_ver, svg_file):
 
 
 def gen_badge(conn, cur, badge_text_pack, db_type='MySQL', app_name='app_name', app_ver='0.0.0', app_lm='2025-01-02 09:18:18'):
-    badge_folder = './Images/badges'
+    badge_folder = f'{IMAGES}/badges'
     badge_ver_color = 'orange'
     os.makedirs(badge_folder, exist_ok=True)
 
@@ -88,11 +90,11 @@ def gen_badge(conn, cur, badge_text_pack, db_type='MySQL', app_name='app_name', 
 
 
 def gen_support_Ukraine():
-    with open(f'./Images/badges/Support-Ukraine-badge.svg', 'w') as f:
+    with open(f'{IMAGES}/badges/Support-Ukraine-badge.svg', 'w') as f:
         f.write(badge(left_text='Support', right_text='Ukraine', left_color='#005bbb', right_color="#debc12"))
 
 def gen_build_badge():
-    badge_folder = './Images/badges'
+    badge_folder = f'{IMAGES}/badges'
     os.makedirs(badge_folder, exist_ok=True)
     with open(f'{badge_folder}/build-badge.svg', 'w', encoding='utf-8') as f:
         f.write(badge(left_text='build', right_text='local', right_color='blue'))
@@ -107,7 +109,7 @@ def gen_github_commit_badge():
             svg_content = response.text
 
             # 将SVG内容写入文件
-            with open("./Images/badges/github-commit-activity.svg", "w", encoding="utf-8") as file:
+            with open(f"{IMAGES}/badges/github-commit-activity.svg", "w", encoding="utf-8") as file:
                 file.write(svg_content)
 
     except requests.exceptions.RequestException as e:

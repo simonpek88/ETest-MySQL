@@ -25,18 +25,14 @@ import tempfile
 import zlib
 from datetime import datetime
 from hashlib import md5
-from pathlib import Path
-
 from Crypto import Random
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad, unpad
 
-# 项目根目录（脚本所在目录），后续路径均以此为基准，不写死绝对路径
-ROOT = Path(__file__).resolve().parent
-MYSQL_CNF = ROOT / ".mysql.cnf"          # MySQL 登录配置（供 pymysql 读取）
-BACKUP_DIR = ROOT / "DB" / "MySQL_Backup"  # 备份输出目录
+from app.paths import BACKUP_DIR, MYSQL_CNF, ROOT, SALT_FILE
+
+# 路径常量统一由 app.paths 提供（以项目根目录为基准，不写死绝对路径）
 DB_NAME = "etest-mysql"
-KEY_SALT_FILE = ROOT / ".key.salt"       # 主密钥文件（不纳入版本控制）
 BKEY = "bskey"                           # 备份密码 keyname
 CHUNK = 1024 * 1024                      # 流式加解密分块大小（1MB）
 GZIP_LEVEL = 6                           # gzip 压缩级别（6 已接近 9 的压缩率且更快）
@@ -212,11 +208,11 @@ def _read_key(conn, keyname):
 
 def _read_master_key():
     """从项目根目录的 .key.salt 读取主密钥（仅去掉行尾换行）。"""
-    if not KEY_SALT_FILE.exists():
-        raise RuntimeError(f"未找到主密钥文件：{KEY_SALT_FILE}")
-    key = KEY_SALT_FILE.read_text(encoding="utf-8").rstrip("\r\n")
+    if not SALT_FILE.exists():
+        raise RuntimeError(f"未找到主密钥文件：{SALT_FILE}")
+    key = SALT_FILE.read_text(encoding="utf-8").rstrip("\r\n")
     if not key:
-        raise RuntimeError(f"主密钥文件为空：{KEY_SALT_FILE}")
+        raise RuntimeError(f"主密钥文件为空：{SALT_FILE}")
     return key
 
 

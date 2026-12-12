@@ -57,10 +57,14 @@ from face_login import (face_login_cv, face_login_webrtc, get_file_sha256,
                         update_face_data)
 from gd_weather import get_city_weather
 from gen_badges import gen_badge
+from app.config import (APPNAME_CN, APPNAME_EN, APP_VERSION, EMOJI,
+                        LOGIN_TOKEN_KEY, LOGIN_TOKEN_TTL)
+from app.state import K
+from app.paths import (CERT_IMAGES, CHANGELOG_FILE, COMPONENTS, DEMO,
+                       EXAM_RESULT, FONTS, ID_PHOTOS, IMAGES, INPUT_QUES,
+                       LICENSE_FILE, QUES_DOC, QUES_REFER, README_FILE,
+                       ensure_dir)
 from mysql_pool import get_connection
-
-LOGIN_TOKEN_KEY = 'etest_login_token'
-LOGIN_TOKEN_TTL = 8 * 60 * 60
 
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
@@ -117,24 +121,24 @@ def restore_login_from_token():
         return False
     userName, loginTime, examType = parsed
     row = rows[0]
-    st.session_state.logged_in = True
-    st.session_state.userPwRecheck = False
-    st.session_state.userName = row[0]
-    st.session_state.userCName = row[1]
-    st.session_state.userType = row[2]
-    st.session_state.StationCN = row[3]
-    st.session_state.examLimit = getParam("同场考试次数限制", row[3])
-    st.session_state.curQues = 0
-    st.session_state.examChosen = False
-    st.session_state.delExam = True
-    st.session_state.tooltipColor = "#ed872d"
-    st.session_state.loginTime = loginTime
-    st.session_state.examType = examType
+    st.session_state[K.logged_in] = True
+    st.session_state[K.userPwRecheck] = False
+    st.session_state[K.userName] = row[0]
+    st.session_state[K.userCName] = row[1]
+    st.session_state[K.userType] = row[2]
+    st.session_state[K.StationCN] = row[3]
+    st.session_state[K.examLimit] = getParam("同场考试次数限制", row[3])
+    st.session_state[K.curQues] = 0
+    st.session_state[K.examChosen] = False
+    st.session_state[K.delExam] = True
+    st.session_state[K.tooltipColor] = "#ed872d"
+    st.session_state[K.loginTime] = loginTime
+    st.session_state[K.examType] = examType
     if examType == "training":
-        st.session_state.examName = "练习题库"
-        st.session_state.examRandom = True
+        st.session_state[K.examName] = "练习题库"
+        st.session_state[K.examRandom] = True
     else:
-        st.session_state.examRandom = bool(getParam("考试题库每次随机生成", row[3]))
+        st.session_state[K.examRandom] = bool(getParam("考试题库每次随机生成", row[3]))
     return True
 
 
@@ -143,13 +147,13 @@ def updateKeyAction(keyAction):
     now = int(time.time())
     # 构建查询SQL语句
     sql = "SELECT ID from keyactionlog where userName = %s and userCName = %s and userAction = %s and actionDate = %s"
-    params = (st.session_state.userName, st.session_state.userCName, keyAction, now)
+    params = (st.session_state[K.userName], st.session_state[K.userCName], keyAction, now)
     # 执行SQL查询
     if not execute_sql(cur, sql, params):
         # 如果查询结果为空，则执行插入操作
         # 构建插入SQL语句
         sql = "INSERT INTO keyactionlog(userName, userCName, StationCN, userAction, actionDate) VALUES(%s, %s, %s, %s, %s)"
-        params = (st.session_state.userName, st.session_state.userCName, st.session_state.StationCN, keyAction, now)
+        params = (st.session_state[K.userName], st.session_state[K.userCName], st.session_state[K.StationCN], keyAction, now)
         # 执行SQL插入并提交事务
         execute_sql_and_commit(conn, cur, sql, params)
 
@@ -182,18 +186,18 @@ def getUserCName(sUserName, sType="Digit"):
     if sql != "":
         rows = execute_sql(cur, sql)
         if rows:
-            st.session_state.userCName = rows[0][0]
-            st.session_state.StationCN = rows[0][1]
+            st.session_state[K.userCName] = rows[0][0]
+            st.session_state[K.StationCN] = rows[0][1]
         else:
-            st.session_state.userCName = "未找到"
-            st.session_state.StationCN = "未找到"
+            st.session_state[K.userCName] = "未找到"
+            st.session_state[K.StationCN] = "未找到"
 
     # 如果sql为空
     else:
         if errorInfo != "":
             st.error(errorInfo)
-        st.session_state.userCName = ""
-        st.session_state.StationCN = ""
+        st.session_state[K.userCName] = ""
+        st.session_state[K.StationCN] = ""
 
 
 def is_valid_table_name(table_name):
@@ -204,10 +208,10 @@ def is_valid_table_name(table_name):
 
 def delOutdatedTable():
     tables_to_drop = []
-    if st.session_state.examRandom and "examTable" in st.session_state:
-        tables_to_drop.append(st.session_state.examTable)
-    if "examFinalTable" in st.session_state:
-        tables_to_drop.append(st.session_state.examFinalTable)
+    if st.session_state[K.examRandom] and K.examTable in st.session_state:
+        tables_to_drop.append(st.session_state[K.examTable])
+    if K.examFinalTable in st.session_state:
+        tables_to_drop.append(st.session_state[K.examFinalTable])
     for table_name in tables_to_drop:
         if is_valid_table_name(table_name):
             execute_sql_and_commit(conn, cur, sql=f"DROP TABLE IF EXISTS {table_name}")
@@ -233,11 +237,11 @@ def changePassword():
     # 检查原密码是否为空
     if oldPassword:
         # 验证用户原密码
-        verifyUPW = verifyUserPW(st.session_state.userName, oldPassword)
+        verifyUPW = verifyUserPW(st.session_state[K.userName], oldPassword)
         if verifyUPW[0]:
             oldPassword = verifyUPW[1]
         # 构造SQL查询语句，验证用户名和密码是否匹配
-        sql = f"SELECT ID from users where userName = {st.session_state.userName} and userPassword = '{oldPassword}'"
+        sql = f"SELECT ID from users where userName = {st.session_state[K.userName]} and userPassword = '{oldPassword}'"
         if execute_sql(cur, sql):
             # 检查新密码和确认密码是否填写且一致
             if newPassword and confirmPassword and newPassword != "":
@@ -247,7 +251,7 @@ def changePassword():
                         # 加密新密码
                         newPassword = getUserEDKeys(newPassword, "enc")
                         # 构造SQL更新语句，更新用户密码
-                        sql = f"UPDATE users set userPassword = '{newPassword}' where userName = {st.session_state.userName}"
+                        sql = f"UPDATE users set userPassword = '{newPassword}' where userName = {st.session_state[K.userName]}"
                         # 执行SQL语句并提交
                         execute_sql_and_commit(conn, cur, sql)
                         # 记录用户密码修改操作
@@ -269,69 +273,69 @@ def changePassword():
         st.warning("原密码不能为空")
 
     # 记录用户密码修改操作及时间
-    updateActionUser(st.session_state.userName, "密码修改", st.session_state.loginTime)
+    updateActionUser(st.session_state[K.userName], "密码修改", st.session_state[K.loginTime])
 
 
 @st.fragment(run_every=0.2)
 def local_camera_preview():
-    cap = st.session_state.get('local_cap')
+    cap = st.session_state.get(K.local_cap)
     frame = read_local_frame(cap)
     if frame is not None:
-        st.session_state.portrait_current_frame = frame
+        st.session_state[K.portrait_current_frame] = frame
         st.image(frame, channels="BGR", width=400)
 
 
 def get_users_portrait():
     st.subheader("录入人脸数据", divider="green")
     st.markdown(":red[仅限录入本人图像]")
-    if st.session_state.userType in ('admin', 'supervisor'):
+    if st.session_state[K.userType] in ('admin', 'supervisor'):
         temp_userName, temp_userCName = [], []
         sql = """SELECT userName, userCName from users
                  WHERE StationCN = %s
                  ORDER BY userCName COLLATE utf8mb4_zh_0900_as_cs, ID"""
-        rows = execute_sql(cur, sql, (st.session_state.StationCN,))
+        rows = execute_sql(cur, sql, (st.session_state[K.StationCN],))
         for row in rows:
             temp_userName.append(row[0])
             temp_userCName.append(row[1])
         img_userCName = st.selectbox("请选择录入用户", temp_userCName)
         img_userName = temp_userName[temp_userCName.index(img_userCName)] if img_userCName else None
     else:
-        img_userName = st.session_state.userName
-        img_userCName = st.session_state.userCName
+        img_userName = st.session_state[K.userName]
+        img_userCName = st.session_state[K.userCName]
         st.markdown(f'##### 当前用户: :blue[{img_userCName}]')
 
-    if st.session_state.get('portrait_user') != img_userName:
-        st.session_state.portrait_user = img_userName
-        st.session_state.portrait_pic_file = None
+    if st.session_state.get(K.portrait_user) != img_userName:
+        st.session_state[K.portrait_user] = img_userName
+        st.session_state[K.portrait_pic_file] = None
 
     host = getattr(st.context, 'headers', {}).get('host', '')
     client_local = str(host).startswith('localhost')
     img_file_buffer = None
     if client_local:
         st.caption("当前使用本地摄像头实时预览，不需要浏览器授权")
-        cap = st.session_state.get('local_cap')
+        cap = st.session_state.get(K.local_cap)
         if cap is None or not hasattr(cap, 'isOpened') or not cap.isOpened():
             cap = open_local_camera()
-            st.session_state.local_cap = cap
+            st.session_state[K.local_cap] = cap
         if cap is None:
             st.error("未检测到本地摄像头或摄像头被占用")
         else:
             local_camera_preview()
             col1, col2 = st.columns(2)
             with col1:
-                if st.button("拍摄照片", disabled=img_userName is None or st.session_state.get('portrait_current_frame') is None):
-                    pic_file = save_local_frame(st.session_state.get('portrait_current_frame'), img_userName)
+                if st.button("拍摄照片", disabled=img_userName is None or st.session_state.get(K.portrait_current_frame) is None):
+                    pic_file = save_local_frame(st.session_state.get(K.portrait_current_frame), img_userName)
                     if pic_file:
-                        st.session_state.portrait_pic_file = pic_file
+                        st.session_state[K.portrait_pic_file] = pic_file
                     else:
                         st.error("拍摄失败，请重试")
             with col2:
                 if st.button("停止预览"):
-                    release_local_camera(st.session_state.get('local_cap'))
-                    st.session_state.local_cap = None
-                    st.session_state.portrait_current_frame = None
+                    release_local_camera(st.session_state.get(K.local_cap))
+                    st.session_state[K.local_cap] = None
+                    st.session_state[K.portrait_current_frame] = None
                     st.rerun()
-        pic_file = st.session_state.get('portrait_pic_file')
+        pic_file = st.session_state.get(K.portrait_pic_file)
         if pic_file and os.path.exists(pic_file):
             st.image(pic_file, width=400, caption="已拍照片")
         btn_save_picture = st.button("生成人脸数据", disabled=not pic_file or img_userName is None)
@@ -342,9 +346,10 @@ def get_users_portrait():
 
     if btn_save_picture:
         if client_local:
-            pic_file = st.session_state.get('portrait_pic_file')
+            pic_file = st.session_state.get(K.portrait_pic_file)
         else:
-            pic_file = f"./ID_Photos/{img_userName}_{int(time.time() * 1000)}.jpg"
+            ensure_dir(ID_PHOTOS)
+            pic_file = f"{ID_PHOTOS}/{img_userName}_{int(time.time() * 1000)}.jpg"
             with open(pic_file, "wb") as f:
                 f.write(img_file_buffer.getvalue())
         if pic_file and os.path.exists(pic_file):
@@ -353,8 +358,8 @@ def get_users_portrait():
             sql = f"SELECT ID from users_face_data where userName = {img_userName} and file_hash = '{file_hash}'"
             if execute_sql(cur, sql):
                 st.toast(f"{img_userCName} 人脸数据录入成功")
-                updateActionUser(st.session_state.userName, f"录入{img_userCName}人脸数据", st.session_state.loginTime)
-                st.session_state.portrait_pic_file = None
+                updateActionUser(st.session_state[K.userName], f"录入{img_userCName}人脸数据", st.session_state[K.loginTime])
+                st.session_state[K.portrait_pic_file] = None
             else:
                 st.toast(f"{img_userCName} 未获取到人脸数据，请重拍")
         else:
@@ -365,30 +370,30 @@ def login_success(result, examType, login_area=None):
     st.toast(f"用户: {result[0][1]} 登录成功, 欢迎回来")
     if login_area:
         login_area.empty()
-    st.session_state.logged_in = True
-    st.session_state.userPwRecheck = False
-    st.session_state.userName = result[0][0]
-    st.session_state.userCName = result[0][1]
-    st.session_state.userType = result[0][2]
-    st.session_state.StationCN = result[0][3]
-    st.session_state.examLimit = getParam("同场考试次数限制", st.session_state.StationCN)
-    st.session_state.debug = bool(getParam("测试模式", st.session_state.StationCN))
-    st.session_state.clockType = bool(getParam("时钟样式", st.session_state.StationCN))
-    st.session_state.curQues = 0
-    st.session_state.examChosen = False
-    st.session_state.delExam = True
-    st.session_state.tooltipColor = "#ed872d"
-    st.session_state.loginTime = int(time.time())
+    st.session_state[K.logged_in] = True
+    st.session_state[K.userPwRecheck] = False
+    st.session_state[K.userName] = result[0][0]
+    st.session_state[K.userCName] = result[0][1]
+    st.session_state[K.userType] = result[0][2]
+    st.session_state[K.StationCN] = result[0][3]
+    st.session_state[K.examLimit] = getParam("同场考试次数限制", st.session_state[K.StationCN])
+    st.session_state[K.debug] = bool(getParam("测试模式", st.session_state[K.StationCN]))
+    st.session_state[K.clockType] = bool(getParam("时钟样式", st.session_state[K.StationCN]))
+    st.session_state[K.curQues] = 0
+    st.session_state[K.examChosen] = False
+    st.session_state[K.delExam] = True
+    st.session_state[K.tooltipColor] = "#ed872d"
+    st.session_state[K.loginTime] = int(time.time())
     # 两种登录方式都必须初始化 examType，否则主界面会报 AttributeError
     if examType == "练习":
-        st.session_state.examType = "training"
-        st.session_state.examName = "练习题库"
-        st.session_state.examRandom = True
+        st.session_state[K.examType] = "training"
+        st.session_state[K.examName] = "练习题库"
+        st.session_state[K.examRandom] = True
     elif examType == "考试":
-        st.session_state.examType = "exam"
-        st.session_state.examRandom = bool(getParam("考试题库每次随机生成", st.session_state.StationCN))
+        st.session_state[K.examType] = "exam"
+        st.session_state[K.examRandom] = bool(getParam("考试题库每次随机生成", st.session_state[K.StationCN]))
     # 更新登录时间
-    sql = f"UPDATE users set activeUser = 1, loginTime = {st.session_state.loginTime}, activeTime_session = 0, actionUser = '空闲' where userName = {st.session_state.userName}"
+    sql = f"UPDATE users set activeUser = 1, loginTime = {st.session_state[K.loginTime]}, activeTime_session = 0, actionUser = '空闲' where userName = {st.session_state[K.userName]}"
     execute_sql_and_commit(conn, cur, sql)
     # 更新访问次数
     sql = "UPDATE verinfo set pyLM = pyLM + 1 where pyFile = 'visitcounter'"
@@ -403,8 +408,8 @@ def login_success(result, examType, login_area=None):
     # 更新登录记录
     login_record()
     ClearTables()
-    st.session_state.pending_login_token = _make_login_token(
-        st.session_state.userName, st.session_state.loginTime, st.session_state.examType)
+    st.session_state[K.pending_login_token] = _make_login_token(
+        st.session_state[K.userName], st.session_state[K.loginTime], st.session_state[K.examType])
     st.set_page_config(
         page_title="ETest",
         page_icon=":open_book:",
@@ -414,16 +419,17 @@ def login_success(result, examType, login_area=None):
 
 
 def render_face_capture():
-    stationCN = st.session_state.get('face_station')
-    examType = st.session_state.get('face_exam_type')
-    only_user_name = st.session_state.get('face_user_name')
+    stationCN = st.session_state.get(K.face_station)
+    examType = st.session_state.get(K.face_exam_type)
+    only_user_name = st.session_state.get(K.face_user_name)
     st.subheader("人脸识别", divider="green")
     st.markdown('请点击 :red[Take Photo] 获取人脸图像，识别后照片会自动销毁，请放心使用')
     st.caption("若下方提示 This app would like to use your camera，请先在浏览器地址栏允许摄像头权限；局域网 HTTP 访问请改用 localhost 或 HTTPS 后刷新。")
-    img_file_buffer = st.camera_input("获取人脸图像", width=800, key=f"face_cam_{st.session_state.get('face_cam_key', 0)}")
+    img_file_buffer = st.camera_input("获取人脸图像", width=800, key=f"face_cam_{st.session_state.get(K.face_cam_key, 0)}")
     if img_file_buffer is not None:
         bytes_data = img_file_buffer.getvalue()
-        cap_file = f"./ID_Photos/snapshot_{int(time.time() * 1000)}.jpg"
+        ensure_dir(ID_PHOTOS)
+        cap_file = f"{ID_PHOTOS}/snapshot_{int(time.time() * 1000)}.jpg"
         with open(cap_file, "wb") as f:
             f.write(bytes_data)
         result = None
@@ -433,11 +439,11 @@ def render_face_capture():
             os.remove(cap_file)
         if result:
             st.success("人脸识别通过，正在登录...")
-            st.session_state.face_login_pending = False
+            st.session_state[K.face_login_pending] = False
             login_success(result, examType, None)
         else:
-            st.session_state.face_login_message = ('error', "人脸识别失败，请重新选择用户后重试，或改用密码登录")
-            st.session_state.face_login_pending = False
+            st.session_state[K.face_login_message] = ('error', "人脸识别失败，请重新选择用户后重试，或改用密码登录")
+            st.session_state[K.face_login_pending] = False
             st.rerun()
 
 
@@ -446,8 +452,8 @@ def login():
     #st.set_page_config(layout="centered")
     # 显示应用名称
     st.markdown(f"<font face='微软雅黑' color=purple size=20><center>**{APPNAME_CN}**</center></font>", unsafe_allow_html=True)
-    if st.session_state.get('face_login_message'):
-        msg_type, msg_text = st.session_state.pop('face_login_message')
+    if st.session_state.get(K.face_login_message):
+        msg_type, msg_text = st.session_state.pop(K.face_login_message)
         if msg_type == 'error':
             st.error(msg_text)
         else:
@@ -455,7 +461,7 @@ def login():
     # 与 GRU-PA 一致：localhost 用本地摄像头，其他地址用浏览器摄像头
     host = getattr(st.context, 'headers', {}).get('host', '')
     client_local = str(host).startswith('localhost')
-    if st.session_state.get('face_login_pending'):
+    if st.session_state.get(K.face_login_pending):
         render_face_capture()
         return
     station_index = 2
@@ -532,11 +538,11 @@ def login():
                         userPassword = verifyUPW[1]
                         # 根据选择的模式类型执行不同的逻辑
                         if examType == "练习":
-                            st.session_state.examType = "training"
-                            st.session_state.examName = "练习题库"
+                            st.session_state[K.examType] = "training"
+                            st.session_state[K.examName] = "练习题库"
                             sql = f"SELECT userName, userCName, userType, StationCN from users where userName = {userName} and userPassword = '{userPassword}'"
                         elif examType == "考试":
-                            st.session_state.examType = "exam"
+                            st.session_state[K.examType] = "exam"
                             sql = f"SELECT userName, userCName, userType, StationCN from users where userName = {userName} and userPassword = '{userPassword}' and activeUser = 0"
                         else:
                             sql = ""
@@ -555,11 +561,11 @@ def login():
                         st.error("人脸识别失败，请重新选择用户后重试，或改用密码登录")
                 else:
                     st.info("正在启动人脸识别(web-cam), 请稍等...")
-                    st.session_state.face_cam_key = st.session_state.get('face_cam_key', 0) + 1
-                    st.session_state.face_login_pending = True
-                    st.session_state.face_station = station_type
-                    st.session_state.face_user_name = userName
-                    st.session_state.face_exam_type = examType
+                    st.session_state[K.face_cam_key] = st.session_state.get(K.face_cam_key, 0) + 1
+                    st.session_state[K.face_login_pending] = True
+                    st.session_state[K.face_station] = station_type
+                    st.session_state[K.face_user_name] = userName
+                    st.session_state[K.face_exam_type] = examType
                     login.empty()
                     st.rerun()
         if result:
@@ -571,14 +577,14 @@ def logout():
     ls_remove(LOGIN_TOKEN_KEY)
     try:
         # 更新用户状态为未激活，并更新会话时间
-        sql = f"UPDATE users set activeUser = 0, activeTime = activeTime + activeTime_session, activeTime_session = 0 where userName = {st.session_state.userName}"
+        sql = f"UPDATE users set activeUser = 0, activeTime = activeTime + activeTime_session, activeTime_session = 0 where userName = {st.session_state[K.userName]}"
         execute_sql_and_commit(conn, cur, sql)
         # 删除过时的表
         delOutdatedTable()
 
     finally:
         # 释放本地摄像头预览
-        release_local_camera(st.session_state.get('local_cap'))
+        release_local_camera(st.session_state.get(K.local_cap))
         # 关闭游标
         cur.close()
         # 关闭数据库连接
@@ -588,7 +594,7 @@ def logout():
     for key in list(st.session_state.keys()):
         if key != 'skip_login_restore':
             del st.session_state[key]
-    st.session_state.skip_login_restore = True
+    st.session_state[K.skip_login_restore] = True
 
     # 重新运行当前脚本
     st.rerun()
@@ -596,7 +602,7 @@ def logout():
 
 def login_record():
     sql = "INSERT INTO login_rec (userName, userCName, StationCN, login_date) VALUES (%s, %s, %s, %s)"
-    execute_sql_and_commit(conn, cur, sql, (st.session_state.userName, st.session_state.userCName, st.session_state.StationCN, datetime.datetime.now()))
+    execute_sql_and_commit(conn, cur, sql, (st.session_state[K.userName], st.session_state[K.userCName], st.session_state[K.StationCN], datetime.datetime.now()))
 
 
 def aboutInfo():
@@ -609,7 +615,7 @@ def aboutInfo():
     module_img = st.columns(cols_limit)
     for index, value in enumerate(module_pack):
         module_img[index % cols_limit].caption(value)
-        module_img[index % cols_limit].image(f'./Images/logos/{value.replace(" ", "_").lower()}.png')
+        module_img[index % cols_limit].image(f'{IMAGES}/logos/{value.replace(" ", "_").lower()}.png')
     display_pypi()
     if st.context.theme.type == 'dark':
         st.write("###### :violet[为了获得更好的使用体验, 请使用浅色主题]")
@@ -619,7 +625,7 @@ def aboutInfo():
         st.write(f"I feel {EMOJI[int(stars) - 1][1]} {EMOJI[int(stars) - 1][0]}")
     sql = f"UPDATE verinfo set pyMC = pyMC + 1 where pyFile = 'thumbs-up-stars' and pyLM = {stars}"
     execute_sql_and_commit(conn, cur, sql)
-    updateActionUser(st.session_state.userName, "浏览[关于]信息", st.session_state.loginTime)
+    updateActionUser(st.session_state[K.userName], "浏览[关于]信息", st.session_state[K.loginTime])
 
 
 def display_pypi():
@@ -634,18 +640,18 @@ def display_pypi():
     badge_pack = ['Python', db_type] + badge_pack
 
     for index, value in enumerate(badge_pack):
-        pypi[index % cols_limit].image(f'./Images/badges/{value}-badge.svg')
+        pypi[index % cols_limit].image(f'{IMAGES}/badges/{value}-badge.svg')
 
-    pypi[0].image(f'./Images/badges/{APPNAME_EN}-badge.svg')
-    pypi[1].image(f'./Images/badges/{APPNAME_EN}-lm-badge.svg')
-    pypi[2].image('./Images/badges/build-badge.svg')
-    pypi[3].image('./Images/badges/github-commit-activity.svg')
+    pypi[0].image(f'{IMAGES}/badges/{APPNAME_EN}-badge.svg')
+    pypi[1].image(f'{IMAGES}/badges/{APPNAME_EN}-lm-badge.svg')
+    pypi[2].image(f'{IMAGES}/badges/build-badge.svg')
+    pypi[3].image(f'{IMAGES}/badges/github-commit-activity.svg')
 
 
 def aboutLicense():
     st.subheader("License", divider="green")
-    st.markdown(open("./LICENSE", "r", encoding="utf-8").read())
-    updateActionUser(st.session_state.userName, "浏览License信息", st.session_state.loginTime)
+    st.markdown(open(f"{LICENSE_FILE}", "r", encoding="utf-8").read())
+    updateActionUser(st.session_state[K.userName], "浏览License信息", st.session_state[K.loginTime])
 
 
 def actDelTable():
@@ -740,7 +746,7 @@ def examResulttoExcel():
     searchOption = []
 
     # 构造SQL查询语句
-    sql = f"SELECT ID, examName from examidd where StationCN = '{st.session_state.StationCN}' order by ID"
+    sql = f"SELECT ID, examName from examidd where StationCN = '{st.session_state[K.StationCN]}' order by ID"
 
     # 执行SQL查询并获取结果
     rows = execute_sql(cur, sql)
@@ -782,7 +788,8 @@ def examResulttoExcel():
                 rows = execute_sql(cur, sql)
 
                 # 构造输出文件名
-                outputFile = f"./ExamResult/{searchExamName}_{time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time())))}.xlsx"
+                ensure_dir(EXAM_RESULT)
+                outputFile = f"{EXAM_RESULT}/{searchExamName}_{time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time())))}.xlsx"
 
                 # 如果文件已存在，则删除
                 if os.path.exists(outputFile):
@@ -869,7 +876,7 @@ def _new_page_field(run, field_code):
 def questoWord():
     allType, stationCName, chapterNamePack, outChapterName = [], [], [], []
     st.subheader("题库导出", divider="blue")
-    sql = f"SELECT paramName, param from setup_{st.session_state.StationCN} where paramType = 'questype'"
+    sql = f"SELECT paramName, param from setup_{st.session_state[K.StationCN]} where paramType = 'questype'"
     rows = execute_sql(cur, sql)
     for row in rows:
         allType.append(row[0])
@@ -878,11 +885,11 @@ def questoWord():
     stationCN, headerExamName = "全站", ""
     if quesTable == "站室题库" or quesTable == "错题集" or quesTable == "关注题集":
         stationCName = getStationCNALL(flagALL=True)
-        stationCN = st.select_slider("站室", stationCName, value=st.session_state.StationCN)
+        stationCN = st.select_slider("站室", stationCName, value=st.session_state[K.StationCN])
     elif quesTable == "试卷":
         headerExamName = st.text_input("请设置试卷名称", max_chars=20, help="文件抬头显示的试卷名称, 不填则使用默认名称")
-        if "examFinalTable" in st.session_state:
-            stationCN = st.session_state.StationCN
+        if K.examFinalTable in st.session_state:
+            stationCN = st.session_state[K.StationCN]
             st.write("📢:red[试卷题库如果导出文件中不包含设置的题型, 请按如下提示操作, 其他类型题库没有此限制.]")
             step = sac.steps(
                 items=[
@@ -893,7 +900,7 @@ def questoWord():
                 ], index=None, return_index=True
             )
             if step is not None:
-                st.image(f"./Images/help/OutputFile{step}.png", caption=f"操作步骤{step + 1}", alt=f"操作步骤{step + 1}示意图")
+                st.image(f"{IMAGES}/help/OutputFile{step}.png", caption=f"操作步骤{step + 1}", alt=f"操作步骤{step + 1}示意图")
         else:
             st.info("请先生成题库")
             quesTable = ""
@@ -904,11 +911,11 @@ def questoWord():
             chapterNamePack.append(row[0])
         outChapterName = st.multiselect("章节", chapterNamePack, default=chapterNamePack)
     st.toggle("复核模式", value=False, key="sac_recheck")
-    if st.session_state.sac_recheck:
+    if st.session_state[K.sac_recheck]:
         st.toggle("附加答题解析", value=False, key="sac_Analysis")
     else:
-        if "sac_Analysis" not in st.session_state:
-            st.session_state.sac_Analysis = False
+        if K.sac_Analysis not in st.session_state:
+            st.session_state[K.sac_Analysis] = False
     if quesTable and quesType:
         buttonSubmit = st.button("导出为Word文件", type="primary")
         if buttonSubmit:
@@ -917,18 +924,18 @@ def questoWord():
             elif quesTable == "公共题库":
                 tablename = "commquestions"
             elif quesTable == "试卷":
-                tablename = st.session_state.examFinalTable
+                tablename = st.session_state[K.examFinalTable]
             elif quesTable == "错题集":
                 tablename = "morepractise"
             elif quesTable == "关注题集":
                 tablename = "favques"
             else:
                 tablename = ""
-            headerFS = getParam("抬头字体大小", st.session_state.StationCN)
-            titleFS = getParam("题型字体大小", st.session_state.StationCN)
-            quesFS = getParam("题目字体大小", st.session_state.StationCN)
-            optionFS = getParam("选项字体大小", st.session_state.StationCN)
-            answerFS = getParam("复核信息字体大小", st.session_state.StationCN)
+            headerFS = getParam("抬头字体大小", st.session_state[K.StationCN])
+            titleFS = getParam("题型字体大小", st.session_state[K.StationCN])
+            quesFS = getParam("题目字体大小", st.session_state[K.StationCN])
+            optionFS = getParam("选项字体大小", st.session_state[K.StationCN])
+            answerFS = getParam("复核信息字体大小", st.session_state[K.StationCN])
             quesDOC = Document()
             quesDOC.styles["Normal"].font.name = "Microsoft YaHei"
             quesDOC.styles["Normal"]._element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
@@ -936,13 +943,13 @@ def questoWord():
             blank = f"({' ' * 20})"
             pHeader = quesDOC.add_paragraph()
             pHeader.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            textHeader = pHeader.add_run(f"{st.session_state.StationCN} {headerExamName} {quesTable}", 0)
+            textHeader = pHeader.add_run(f"{st.session_state[K.StationCN]} {headerExamName} {quesTable}", 0)
             #textHeader.font.name = "Microsoft YaHei"
             #textHeader.element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
             textHeader.font.size = Pt(headerFS)
             textHeader.font.bold = True
             textHeader.font.color.rgb = RGBColor(40, 106, 205)
-            if quesTable == "试卷" and not st.session_state.sac_recheck and not st.session_state.sac_Analysis:
+            if quesTable == "试卷" and not st.session_state[K.sac_recheck] and not st.session_state[K.sac_Analysis]:
                 pScore = quesDOC.add_paragraph()
                 pScore.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 textScore = pScore.add_run("姓名:  _________                       分数:  _________", 0)
@@ -981,7 +988,7 @@ def questoWord():
                             textQues = pQues.add_run(f"第{i}题   {row[0]}   ({' ' * 8})", 0)
                         #textQues.font.name = "Microsoft YaHei"
                         #textQues.element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
-                        #if st.session_state.sac_recheck and row[5] == "AI-LLM":
+                        #if st.session_state[K.sac_recheck] and row[5] == "AI-LLM":
                         #textQues.font.color.rgb = RGBColor(155, 17, 30)
                         textQues.font.size = Pt(quesFS)
                         aa = row[2].replace("；", ";").split(";")
@@ -1001,7 +1008,7 @@ def questoWord():
                         #textOption.font.name = "Microsoft YaHei"
                         #textOption.element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
                         #textOption.italic = True
-                        if st.session_state.sac_recheck:
+                        if st.session_state[K.sac_recheck]:
                             if each == "单选题" or each == "多选题":
                                 for each3 in aa:
                                     answer = answer + f"{option[int(each3)]}" + ", "
@@ -1043,7 +1050,7 @@ def questoWord():
                                 textSource.font.color.rgb = RGBColor(155, 17, 30)
                                 textSource.font.underline = True
                             #textSource.font.italic = True
-                            if st.session_state.sac_Analysis and row[6] != "":
+                            if st.session_state[K.sac_Analysis] and row[6] != "":
                                 pAnalysis = quesDOC.add_paragraph()
                                 if not row[5].startswith("AI-LLM"):
                                     textAnalysis = pAnalysis.add_run(f"人工解析: [{row[6].replace(':red', '').replace('[', '').replace(']', '').replace('**', '')}]")
@@ -1063,15 +1070,16 @@ def questoWord():
             header.text = f"{stationCN}\t\t{quesTable}"
             header.style = quesDOC.styles["Header"]
             if headerExamName != "":
-                if st.session_state.sac_recheck:
-                    outputFile = f"./QuesDoc/{stationCN}-{headerExamName}-{quesTable}-带审核信息_{time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time())))}.docx"
+                if st.session_state[K.sac_recheck]:
+                    outputFile = f"{QUES_DOC}/{stationCN}-{headerExamName}-{quesTable}-带审核信息_{time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time())))}.docx"
                 else:
-                    outputFile = f"./QuesDoc/{stationCN}-{headerExamName}-{quesTable}_{time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time())))}.docx"
+                    outputFile = f"{QUES_DOC}/{stationCN}-{headerExamName}-{quesTable}_{time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time())))}.docx"
             else:
-                if st.session_state.sac_recheck:
-                    outputFile = f"./QuesDoc/{stationCN}-{quesTable}-带审核信息_{time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time())))}.docx"
+                if st.session_state[K.sac_recheck]:
+                    outputFile = f"{QUES_DOC}/{stationCN}-{quesTable}-带审核信息_{time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time())))}.docx"
                 else:
-                    outputFile = f"./QuesDoc/{stationCN}-{quesTable}_{time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time())))}.docx"
+                    outputFile = f"{QUES_DOC}/{stationCN}-{quesTable}_{time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time())))}.docx"
+            ensure_dir(QUES_DOC)
             if os.path.exists(outputFile):
                 os.remove(outputFile)
             quesDOC.save(outputFile)
@@ -1103,32 +1111,32 @@ def dboutput():
     elif bc == "考试成绩导出(Excel格式)":
         examResulttoExcel()
     if bc is not None:
-        updateActionUser(st.session_state.userName, bc, st.session_state.loginTime)
+        updateActionUser(st.session_state[K.userName], bc, st.session_state[K.loginTime])
 
 
 def dbBackup():
     st.subheader(":orange[数据库加密备份]", divider="violet")
     st.caption("备份数据库并加密保存到程序目录，备份密码加密存储于 aikeys 表，主密钥保存在本地 .key.salt")
-    updateActionUser(st.session_state.userName, "数据库备份", st.session_state.loginTime)
+    updateActionUser(st.session_state[K.userName], "数据库备份", st.session_state[K.loginTime])
 
     if st.button("立即备份", type="primary", icon=":material/download:"):
         try:
             with st.spinner("正在备份并加密..."):
                 enc_path, enc_name = db_tool.do_backup()
-            st.session_state.db_backup_path = enc_path
-            st.session_state.db_backup_name = enc_name
+            st.session_state[K.db_backup_path] = enc_path
+            st.session_state[K.db_backup_name] = enc_name
             st.success(f"备份完成：{enc_name}")
         except Exception as e:
             st.error(f"备份失败：{e}")
 
-    if "db_backup_path" in st.session_state:
-        p = st.session_state.db_backup_path
+    if K.db_backup_path in st.session_state:
+        p = st.session_state[K.db_backup_path]
         if p.exists():
             with open(p, "rb") as f:
                 st.download_button(
                     "下载最新备份",
                     data=f,
-                    file_name=st.session_state.db_backup_name,
+                    file_name=st.session_state[K.db_backup_name],
                     mime="application/octet-stream",
                     icon=":material/download:",
                 )
@@ -1165,8 +1173,8 @@ def delExamTable():
                 st.checkbox(f"{row[0]}", key=f"delExamTable_{row[0]}")
                 flagExistTable = True
     if flagExistTable:
-        if st.session_state.userType == "supervisor":
-            if st.session_state.delExam:
+        if st.session_state[K.userType] == "supervisor":
+            if st.session_state[K.delExam]:
                 st.button("确认删除", on_click=actDelExamTable)
             else:
                 st.error("试卷正在使用, 无法删除, 请先完成考试或练习后删除")
@@ -1200,7 +1208,7 @@ def dbinputSubmit(tarTable, orgTable):
         # 遍历源表列表
         for each in orgTable:
             # 加载Excel文件
-            listinsheet = openpyxl.load_workbook(f"./InputQues/{each}.xlsx")
+            listinsheet = openpyxl.load_workbook(f"{INPUT_QUES}/{each}.xlsx")
             datainlist = listinsheet.active
 
             # 遍历Excel文件中的每一行数据
@@ -1279,11 +1287,11 @@ def dbinput():
     if targetTable:
         # 如果用户选择了“服务器中文件”作为输入类型
         if inputType == "服务器中文件":
-            # 遍历"./InputQues"目录下的所有文件和文件夹
-            for root, dirs, files in os.walk("./InputQues"):
+            # 遍历f"{INPUT_QUES}"目录下的所有文件和文件夹
+            for root, dirs, files in os.walk(f"{INPUT_QUES}"):
                 for file in files:
                     # 判断文件是否为.xlsx格式，且文件名中包含目标表名和站点名，且不是临时文件
-                    if os.path.splitext(file)[1].lower() == '.xlsx' and f"{st.session_state.StationCN}_{targetTable}" in os.path.splitext(file)[0] and not os.path.splitext(file)[0].startswith("~$"):
+                    if os.path.splitext(file)[1].lower() == '.xlsx' and f"{st.session_state[K.StationCN]}_{targetTable}" in os.path.splitext(file)[0] and not os.path.splitext(file)[0].startswith("~$"):
                         # 将符合条件的文件名添加到输入选项列表中
                         inputOption.append(os.path.splitext(file)[0])
 
@@ -1308,7 +1316,8 @@ def dbinput():
                 # 读取文件内容
                 bytes_data = uploaded_file.getvalue()
                 # 生成上传文件的保存路径
-                outFile = f"./InputQues/{st.session_state.StationCN}_{targetTable}_用户上传_{time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time())))}.xlsx"
+                ensure_dir(INPUT_QUES)
+                outFile = f"{INPUT_QUES}/{st.session_state[K.StationCN]}_{targetTable}_用户上传_{time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time())))}.xlsx"
                 # 如果文件已存在，则删除旧文件
                 if os.path.exists(outFile):
                     os.remove(outFile)
@@ -1324,7 +1333,7 @@ def dbinput():
 
 
 def dbfunc():
-    if st.session_state.debug and int(st.session_state.userName) < 10:
+    if st.session_state[K.debug] and int(st.session_state[K.userName]) < 10:
         bc = sac.segmented(
             items=[
                 sac.SegmentedItem(label="A.I.出题", icon="robot"),
@@ -1359,12 +1368,12 @@ def dbfunc():
     elif bc == "删除用户上传文件":
         delUserUploadFiles()
     if bc is not None:
-        updateActionUser(st.session_state.userName, bc, st.session_state.loginTime)
+        updateActionUser(st.session_state[K.userName], bc, st.session_state[K.loginTime])
 
 
 def delUserUploadFiles():
     flagDelUserFiles = False
-    for root, dirs, files in os.walk("./InputQues"):
+    for root, dirs, files in os.walk(f"{INPUT_QUES}"):
         for file in files:
             if os.path.splitext(file)[1].lower() == '.xlsx' and "_用户上传_" in os.path.splitext(file)[0]:
                 st.checkbox(os.path.splitext(file)[0], value=False, key=f"delUserFiles_{os.path.splitext(file)[0]}")
@@ -1381,28 +1390,28 @@ def actionDelUserUploadFiles():
     for key in st.session_state.keys():
         if key.startswith("delUserFiles_"):
             if st.session_state[key]:
-                os.remove(f"./InputQues/{key.replace('delUserFiles_', '')}.xlsx")
+                os.remove(f"{INPUT_QUES}/{key.replace('delUserFiles_', '')}.xlsx")
             del st.session_state[key]
     st.success("所选文件已经删除")
     updateKeyAction("删除用户上传文件")
 
 
 def resetActiveUser():
-    sql = f"UPDATE users set activeUser = 0 where userName <> {st.session_state.userName}"
+    sql = f"UPDATE users set activeUser = 0 where userName <> {st.session_state[K.userName]}"
     execute_sql_and_commit(conn, cur, sql)
     st.success("已重置所有用户状态")
     updateKeyAction("重置所有用户状态")
 
 
 def inputWord():
-    #doc = Document("./QuesRefer/2023年全国特种设备作业人员考试题库附答案.docx")
-    doc = Document("./QuesRefer/2023年特种设备作业安全管理人员证考试题库(通用版).docx")
+    #doc = Document(f"{QUES_REFER}/2023年全国特种设备作业人员考试题库附答案.docx")
+    doc = Document(f"{QUES_REFER}/2023年特种设备作业安全管理人员证考试题库(通用版).docx")
     chapter = "特种设备安全管理员"
     #title_rule = re.compile("\\d+、")
     #title_rule = re.compile("\\d+.")
     option_rule = re.compile("\\w+、")
     ques, qAnswer, temp2, generQuesCount, qType = "", "", "", 0, ""
-    if st.session_state.debug:
+    if st.session_state[K.debug]:
         os.system("cls")
     st.spinner("正在导入Word文件...")
     for i, paragraph in enumerate(doc.paragraphs[:]):
@@ -1423,15 +1432,15 @@ def inputWord():
                         qType = "单选题"
                     elif len(qAnswer) > 1:
                         qType = "多选题"
-                    if st.session_state.debug:
+                    if st.session_state[K.debug]:
                         print(f"Record: Q: {ques} T: {qType} O: {qOption} A: {qAnswer}")
-                    sql = f"SELECT ID from questions where Question = '{ques}' and qType = '{qType}' and StationCN = '{st.session_state.StationCN}' and chapterName = '{chapter}'"
+                    sql = f"SELECT ID from questions where Question = '{ques}' and qType = '{qType}' and StationCN = '{st.session_state[K.StationCN]}' and chapterName = '{chapter}'"
                     if not execute_sql(cur, sql):
-                        sql = f"INSERT INTO questions(Question, qOption, qAnswer, qType, StationCN, chapterName, SourceType) VALUES ('{ques}', '{qOption}', '{qAnswer}', '{qType}', '{st.session_state.StationCN}', '{chapter}', '人工')"
+                        sql = f"INSERT INTO questions(Question, qOption, qAnswer, qType, StationCN, chapterName, SourceType) VALUES ('{ques}', '{qOption}', '{qAnswer}', '{qType}', '{st.session_state[K.StationCN]}', '{chapter}', '人工')"
                         execute_sql_and_commit(conn, cur, sql)
                         generQuesCount += 1
                     ques, qAnswer, qOption = "", "", ""
-                if st.session_state.debug:
+                if st.session_state[K.debug]:
                     print(f"Ques:{line}")
                 if line[:7].find("、") != -1:
                     ques = line[line.find("、") + 1:]
@@ -1455,11 +1464,11 @@ def inputWord():
                 if qAnswer.endswith(";"):
                     qAnswer = qAnswer[:-1]
             elif option_rule.search(line):
-                if st.session_state.debug:
+                if st.session_state[K.debug]:
                     print(f"{line}")
                 temp2 = temp2 + line[2:] + ";"
             elif line.find("正确答案：") != -1:
-                if st.session_state.debug:
+                if st.session_state[K.debug]:
                     print(line)
                 temp = line[line.find("正确答案：") + 5:]
                 for each in temp:
@@ -1475,10 +1484,10 @@ def inputWord():
 
 def AIGenerQues():
     quesPack, chars, chapterPack, dynaQuesType, generQuesCount = [], ["A", "B", "C", "D", "E", "F", "G", "H"], [], ["单选题", "多选题", "判断题", "填空题"], 0
-    StationCNPack, chosenStationCN = [], st.session_state.StationCN
-    temp = f"{st.session_state.StationCN}-站室题库现有: "
+    StationCNPack, chosenStationCN = [], st.session_state[K.StationCN]
+    temp = f"{st.session_state[K.StationCN]}-站室题库现有: "
     for each in dynaQuesType:
-        sql = f"SELECT Count(ID) from questions where qType = '{each}' and StationCN = '{st.session_state.StationCN}'"
+        sql = f"SELECT Count(ID) from questions where qType = '{each}' and StationCN = '{st.session_state[K.StationCN]}'"
         qCount = execute_sql(cur, sql)[0][0]
         temp = temp + ":red[" + each + "]: " + str(qCount) + "道 "
     temp = temp + "\n\n公共题库现有: "
@@ -1494,7 +1503,7 @@ def AIGenerQues():
         rows = execute_sql(cur, sql)
         for row in rows:
             StationCNPack.append(row[0])
-        chosenStationCN = st.select_slider("请选择要导入的站室", options=StationCNPack, value=st.session_state.StationCN)
+        chosenStationCN = st.select_slider("请选择要导入的站室", options=StationCNPack, value=st.session_state[K.StationCN])
         col1, col2 = st.columns(2)
         sql = f"SELECT chapterName from questionaff where StationCN = '{chosenStationCN}' and chapterName <> '公共题库' and chapterName <> '错题集' and chapterName <> '关注题集'"
         rows = execute_sql(cur, sql)
@@ -1517,8 +1526,8 @@ def AIGenerQues():
         uploaded = st.file_uploader("上传Word文档", type=["docx"], key="ai_ref_word")
         if uploaded is not None:
             signature = (uploaded.name, uploaded.size)
-            if st.session_state.get("ai_word_signature") != signature:
-                save_dir = "./QuesRefer"
+            if st.session_state.get(K.ai_word_signature) != signature:
+                save_dir = f"{QUES_REFER}"
                 os.makedirs(save_dir, exist_ok=True)
                 wordPath = os.path.join(save_dir, f"{int(time.time())}_{uploaded.name}")
                 with open(wordPath, "wb") as f:
@@ -1528,12 +1537,12 @@ def AIGenerQues():
                 except Exception as e:
                     st.error(f"Word解析失败: {e}")
                     wordText = ""
-                st.session_state["ai_word_path"] = wordPath
-                st.session_state["ai_word_text"] = wordText
-                st.session_state["ai_word_chunks"] = regFunc.split_text(wordText)
-                st.session_state["ai_word_signature"] = signature
-            wordText = st.session_state["ai_word_text"]
-            chunks = st.session_state["ai_word_chunks"]
+                st.session_state[K.ai_word_path] = wordPath
+                st.session_state[K.ai_word_text] = wordText
+                st.session_state[K.ai_word_chunks] = regFunc.split_text(wordText)
+                st.session_state[K.ai_word_signature] = signature
+            wordText = st.session_state[K.ai_word_text]
+            chunks = st.session_state[K.ai_word_chunks]
             st.caption(f"提取正文 {len(wordText)} 字")
             st.caption(f"分为 {len(chunks)} 片处理")
     AIModelNamePack = [st.selectbox(
@@ -1561,7 +1570,7 @@ def AIGenerQues():
                     st.toast(f"新的章节: :red[{textChapter}]添加完毕")
                 chapter = textChapter
             if chapter is not None and table == "站室题库" or table == "公共题库":
-                if st.session_state.debug:
+                if st.session_state[K.debug]:
                     os.system("cls")
                 generQuesCount, displayQues, generQuesCountPack = 0, "", []
                 infoArea = st.empty()
@@ -1639,7 +1648,7 @@ def AIGenerQues():
                                                 qOption = qOption.replace("；", ";")
                                                 if qOption.endswith(";"):
                                                     qOption = qOption[:-1]
-                                                if st.session_state.debug:
+                                                if st.session_state[K.debug]:
                                                     print(f"Option:{Option} qOption:{qOption}")
                                                 b4 = each.find("试题解析")
                                                 if b4 != -1:
@@ -1698,7 +1707,7 @@ def AIGenerQues():
                                             flagSuccess = False
                                     if quesType == "填空题" and str(qAnswer).strip() == "":
                                         flagSuccess = False
-                                    if st.session_state.debug:
+                                    if st.session_state[K.debug]:
                                         print(f"debug: 题目:[{quesHeader}] 选项:[{qOption}], 标准答案:[{qAnswer}] 答题解析:[{qAnalysis}]")
                                     if quesType == "填空题":
                                         quesHeader = quesHeader.replace("选项未给出，需要学生在横线上填写正确答案。", "").replace("选项:", "")
@@ -1743,7 +1752,7 @@ def AIGenerQues():
 
 
 def ClearMP():
-    buttonSubmit = st.button(f"清空 {st.session_state.userCName} 错题集", type="primary")
+    buttonSubmit = st.button(f"清空 {st.session_state[K.userCName]} 错题集", type="primary")
     if buttonSubmit:
         bcArea = st.empty()
         with bcArea.container():
@@ -1751,7 +1760,7 @@ def ClearMP():
 
 
 def ClearMPAction(bcArea):
-    execute_sql_and_commit(conn, cur, sql=f"DELETE from morepractise where userName = {st.session_state.userName}")
+    execute_sql_and_commit(conn, cur, sql=f"DELETE from morepractise where userName = {st.session_state[K.userName]}")
     bcArea.empty()
     st.success("当前用户错题集已重置")
     updateKeyAction("重置当前用户错题集")
@@ -1781,7 +1790,7 @@ def studyinfo():
     elif study == "错题集重置":
         ClearMP()
     if study is not None:
-        updateActionUser(st.session_state.userName, f"查看信息-{study}", st.session_state.loginTime)
+        updateActionUser(st.session_state[K.userName], f"查看信息-{study}", st.session_state[K.loginTime])
 
 
 def cal_heatmap():
@@ -1790,11 +1799,11 @@ def cal_heatmap():
     query_date_start = f'{currentYear}-01-01'
     query_date_next = f'{currentYear + 1}-01-01'
     cal_data, raws_data = [], []
-    if st.session_state.userType == 'user':
+    if st.session_state[K.userType] == 'user':
         sql = ("SELECT DATE(login_date), count(*) from login_rec "
                "where userName = %s and login_date >= %s and login_date < %s "
                "group by DATE(login_date)")
-        params = (st.session_state.userName, query_date_start, query_date_next)
+        params = (st.session_state[K.userName], query_date_start, query_date_next)
     else:
         sql = ("SELECT DATE(login_date), count(*) from login_rec "
                "where login_date >= %s and login_date < %s "
@@ -1858,7 +1867,7 @@ def userRanking():
     elif study == "荣誉榜":
         displayMedals()
     if study is not None:
-        updateActionUser(st.session_state.userName, f"证书及榜单-{study}", st.session_state.loginTime)
+        updateActionUser(st.session_state[K.userName], f"证书及榜单-{study}", st.session_state[K.loginTime])
 
 
 def displayUserRanking():
@@ -1971,7 +1980,7 @@ def displayUserRanking():
                 iframe = folium.IFrame(f"{row[0]} 刷题{row[1]}道")
                 popup = folium.Popup(iframe, min_width=120, max_width=300)
                 icon = folium.features.CustomIcon(
-                    "./Images/logos/cnaf-logo.png",
+                    f"{IMAGES}/logos/cnaf-logo.png",
                     icon_size=(40, 40),
                     icon_anchor=(20, 40),
                     popup_anchor=(0, -40),
@@ -1996,7 +2005,7 @@ def displayUserRanking():
 def generTimeline():
     timelineData, i = [], 1  # 初始化时间线数据和计数器
     # 构造SQL查询语句，获取指定站点和章节名的题目
-    sql = f"SELECT chapterName from questionaff where StationCN = '{st.session_state.StationCN}' and chapterName <> '错题集' order by ID"
+    sql = f"SELECT chapterName from questionaff where StationCN = '{st.session_state[K.StationCN]}' and chapterName <> '错题集' order by ID"
     rows = execute_sql(cur, sql)  # 执行SQL查询，获取章节名列表
     for row in rows:
         # 判断章节名是否为"公共题库"，若不是则查询该章节的题目数量
@@ -2008,7 +2017,7 @@ def generTimeline():
             sql = "SELECT Count(ID) from commquestions"
             quesCount = execute_sql(cur, sql)[0][0]
         # 构造SQL查询语句，获取指定用户名和章节名的学习时间信息
-        sql = f"SELECT startTime from studyinfo where userName = '{st.session_state.userName}' and chapterName = '{row[0]}' order by startTime"
+        sql = f"SELECT startTime from studyinfo where userName = '{st.session_state[K.userName]}' and chapterName = '{row[0]}' order by startTime"
         rows2 = execute_sql(cur, sql)  # 执行SQL查询，获取学习时间信息列表
         if rows2:
             # 格式化学习开始和结束时间
@@ -2037,12 +2046,12 @@ def displayCertificate():
     flagGener, flagInfo = False, True
 
     # 查询考试名称
-    sql = f"SELECT examName from examidd where StationCN = '{st.session_state.StationCN}' and examName <> '练习题库' order by ID"
+    sql = f"SELECT examName from examidd where StationCN = '{st.session_state[K.StationCN]}' and examName <> '练习题库' order by ID"
     rows = execute_sql(cur, sql)
 
     for row in rows:
         # 查询考试结果
-        sql = f"SELECT userCName, examScore, examDate, CertificateNum, ID from examresult where userName = '{st.session_state.userName}' and examName = '{row[0]}' and examPass = 1 order by examScore DESC limit 0, 1"
+        sql = f"SELECT userCName, examScore, examDate, CertificateNum, ID from examresult where userName = '{st.session_state[K.userName]}' and examName = '{row[0]}' and examPass = 1 order by examScore DESC limit 0, 1"
         rows2 = execute_sql(cur, sql)
 
         if rows2:
@@ -2067,23 +2076,24 @@ def displayCertificate():
                     maxCertNum = examDetail[3]
 
                 # 生成证书文件路径
-                certFile = f"./Images/Certificate/Cert-Num.{str(maxCertNum).rjust(5, '0')}-{st.session_state.userName}-{examDetail[0]}-{row[0]}_{examDateDetail}.png"
+                ensure_dir(CERT_IMAGES)
+                certFile = f"{CERT_IMAGES}/Cert-Num.{str(maxCertNum).rjust(5, '0')}-{st.session_state[K.userName]}-{examDetail[0]}-{row[0]}_{examDateDetail}.png"
 
                 # 如果证书文件不存在
                 if not os.path.exists(certFile):
                     # 根据成绩选择奖牌
                     if examDetail[1] >= 100:
-                        medal = "./Images/gold-award.png"
+                        medal = f"{IMAGES}/gold-award.png"
                     elif examDetail[1] >= 90:
-                        medal = "./Images/silver-award.png"
+                        medal = f"{IMAGES}/silver-award.png"
                     else:
-                        medal = "./Images/bronze-award.png"
+                        medal = f"{IMAGES}/bronze-award.png"
 
                     # 格式化考试日期
                     examDate = time.strftime("%Y-%m-%d", time.localtime(examDetail[2]))
 
                     # 生成证书
-                    generCertificate(certFile, medal, st.session_state.userCName, row[0], examDate, maxCertNum)
+                    generCertificate(certFile, medal, st.session_state[K.userCName], row[0], examDate, maxCertNum)
 
                 # 如果证书文件存在
                 if os.path.exists(certFile):
@@ -2119,13 +2129,13 @@ def generCertificate(certFile, medal, userCName, examName, examDate, maxCertNum)
         userCName = userCName[0] + " " + userCName[-1]
 
     # 加载字体文件
-    font = ImageFont.truetype("./Fonts/msyhbd.ttf", 70)
-    font2 = ImageFont.truetype("./Fonts/msyhbd.ttf", 30)
-    font3 = ImageFont.truetype("./Fonts/msyhbd.ttf", 36)
-    font4 = ImageFont.truetype("./Fonts/renaissance.ttf", 46)
+    font = ImageFont.truetype(f"{FONTS}/msyhbd.ttf", 70)
+    font2 = ImageFont.truetype(f"{FONTS}/msyhbd.ttf", 30)
+    font3 = ImageFont.truetype(f"{FONTS}/msyhbd.ttf", 36)
+    font4 = ImageFont.truetype(f"{FONTS}/renaissance.ttf", 46)
 
     # 加载背景图片
-    backpng = './Images/Certificate-bg.png'
+    backpng = f'{IMAGES}/Certificate-bg.png'
     im = Image.open(backpng)
 
     # 加载奖牌图片
@@ -2177,7 +2187,7 @@ def displayMedals():
                     # 格式化日期
                     examDate = time.strftime("%Y-%m-%d", time.localtime(rows2[0][2]))
                     # 在第一列显示金牌图片
-                    mcol3.image("./Images/gold-medal.png")
+                    mcol3.image(f"{IMAGES}/gold-medal.png")
                     # 在第二列显示第一名用户信息
                     mcol4.write(f"##### :red[{rows2[0][0]}]")
                     mcol4.write(f"成绩: {rows2[0][1]}分")
@@ -2186,7 +2196,7 @@ def displayMedals():
                     # 格式化日期
                     examDate = time.strftime("%Y-%m-%d", time.localtime(rows2[1][2]))
                     # 在第三列显示银牌图片
-                    mcol1.image("./Images/silver-medal.png")
+                    mcol1.image(f"{IMAGES}/silver-medal.png")
                     # 在第四列显示第二名用户信息
                     mcol2.write(f"##### :grey[{rows2[1][0]}]")
                     mcol2.write(f"成绩: {rows2[1][1]}分")
@@ -2195,7 +2205,7 @@ def displayMedals():
                     # 格式化日期
                     examDate = time.strftime("%Y-%m-%d", time.localtime(rows2[2][2]))
                     # 在第五列显示铜牌图片
-                    mcol5.image("./Images/bronze-medal.png")
+                    mcol5.image(f"{IMAGES}/bronze-medal.png")
                     # 在第六列显示第三名用户信息
                     mcol6.write(f"##### :orange[{rows2[2][0]}]")
                     mcol6.write(f"成绩: {rows2[2][1]}分")
@@ -2203,7 +2213,7 @@ def displayMedals():
 
 
 def displayErrorQues():
-    sql = f"SELECT Question, qOption, qAnswer, qType, qAnalysis, userAnswer, ID, WrongTime from morepractise where userAnswer <> '' and qAnswer <> userAnswer and userName = {st.session_state.userName} order by WrongTime DESC"
+    sql = f"SELECT Question, qOption, qAnswer, qType, qAnalysis, userAnswer, ID, WrongTime from morepractise where userAnswer <> '' and qAnswer <> userAnswer and userName = {st.session_state[K.userName]} order by WrongTime DESC"
     rows = execute_sql(cur, sql)
     if rows:
         for row in rows:
@@ -2268,7 +2278,7 @@ def studyReset():
 
 
 def studyResetAction():
-    sql = f"DELETE from studyinfo where userName = {st.session_state.userName}"
+    sql = f"DELETE from studyinfo where userName = {st.session_state[K.userName]}"
     execute_sql_and_commit(conn, cur, sql)
     st.success("学习记录已重置")
     updateKeyAction("重置学习记录")
@@ -2279,13 +2289,13 @@ def studyinfoDetail():
     scol1, scol2, scol3 = st.columns(3)
 
     # 查询特定条件下的题目数量
-    sql = f"SELECT Count(ID) from questionaff where StationCN = '{st.session_state.StationCN}' and chapterName <> '错题集' and chapterName <> '关注题集'"
+    sql = f"SELECT Count(ID) from questionaff where StationCN = '{st.session_state[K.StationCN]}' and chapterName <> '错题集' and chapterName <> '关注题集'"
     rows = execute_sql(cur, sql)
     # 显示章节总计
     scol1.metric(label="章节总计", value=rows[0][0], help="包含公共题库, 不含错题集")
 
     # 查询特定条件下的题目数量
-    sql = f"SELECT Count(ID) from questions where StationCN = '{st.session_state.StationCN}'"
+    sql = f"SELECT Count(ID) from questions where StationCN = '{st.session_state[K.StationCN]}'"
     ct1 = execute_sql(cur, sql)[0][0]
     # 查询公共题库中的题目数量
     sql = "SELECT Count(ID) from commquestions"
@@ -2296,7 +2306,7 @@ def studyinfoDetail():
     scol2.metric(label="试题总计", value=ct, help="包含公共题库, 不含错题集")
 
     # 查询已学习的试题数量
-    sql = f"SELECT Count(ID) from studyinfo where userName = {st.session_state.userName}"
+    sql = f"SELECT Count(ID) from studyinfo where userName = {st.session_state[K.userName]}"
     rows = execute_sql(cur, sql)
     # 显示已学习试题和完成率
     scol3.metric(label="已学习试题", value=f"{rows[0][0]} - {int(rows[0][0] / ct * 100)}%", help=f"总完成率: {int(rows[0][0] / ct * 100)}%")
@@ -2317,7 +2327,7 @@ def studyinfoDetail():
         ], index=None, return_index=True
     )
     if step is not None:
-        st.image(f"./Images/help/themesetup{step}.png", caption=f"{helpInfo[step]}", alt=f"主题设置步骤{step + 1}示意图")
+        st.image(f"{IMAGES}/help/themesetup{step}.png", caption=f"{helpInfo[step]}", alt=f"主题设置步骤{step + 1}示意图")
 
     # 显示各章节进度详情
     with st.expander("各章节进度详情", icon=":material/format_list_bulleted:", expanded=True):
@@ -2326,21 +2336,21 @@ def studyinfoDetail():
         ct = execute_sql(cur, sql)[0][0]
         if ct > 0:
             # 查询特定章节的已学习题目数量
-            sql = f"SELECT Count(ID) from studyinfo where userName = {st.session_state.userName} and chapterName = '公共题库'"
+            sql = f"SELECT Count(ID) from studyinfo where userName = {st.session_state[K.userName]} and chapterName = '公共题库'"
             cs = execute_sql(cur, sql)[0][0]
             # 显示公共题库的完成进度
             st.progress(value=cs / ct, text=f":blue[公共题库] 已完成 :orange[{int((cs / ct) * 100)}%]")
 
         # 查询特定条件下的章节名称
-        sql = f"SELECT chapterName from questionaff where StationCN = '{st.session_state.StationCN}' and chapterName <> '公共题库' and chapterName <> '错题集' order by ID"
+        sql = f"SELECT chapterName from questionaff where StationCN = '{st.session_state[K.StationCN]}' and chapterName <> '公共题库' and chapterName <> '错题集' order by ID"
         rows = execute_sql(cur, sql)
         for row in rows:
             # 查询特定章节的题目数量
-            sql = f"SELECT Count(ID) from questions where StationCN = '{st.session_state.StationCN}' and chapterName = '{row[0]}'"
+            sql = f"SELECT Count(ID) from questions where StationCN = '{st.session_state[K.StationCN]}' and chapterName = '{row[0]}'"
             ct = execute_sql(cur, sql)[0][0]
             if ct > 0:
                 # 查询特定章节的已学习题目数量
-                sql = f"SELECT Count(ID) from studyinfo where userName = {st.session_state.userName} and chapterName = '{row[0]}'"
+                sql = f"SELECT Count(ID) from studyinfo where userName = {st.session_state[K.userName]} and chapterName = '{row[0]}'"
                 cs = execute_sql(cur, sql)[0][0]
                 # 显示各章节的完成进度
                 st.progress(value=cs / ct, text=f":blue[{row[0]}] 已完成 :orange[{int((cs / ct) * 100)}%]")
@@ -2351,7 +2361,7 @@ def userStatus():
     st.subheader(":violet[在线用户状态]", divider="green")
 
     # 判断是否需要重新检查用户密码
-    if st.session_state.userPwRecheck:
+    if st.session_state[K.userPwRecheck]:
         # 创建分段选择组件
         bc = sac.segmented(
             items=[
@@ -2374,7 +2384,7 @@ def userStatus():
 
         # 如果用户选择了某个选项，则更新用户状态
         if bc is not None:
-            updateActionUser(st.session_state.userName, bc, st.session_state.loginTime)
+            updateActionUser(st.session_state[K.userName], bc, st.session_state[K.loginTime])
     else:
         # 如果需要重新检查密码，则显示密码输入框
         vUserPW = st.text_input("请输入密码", max_chars=8, placeholder="请输入管理员密码, 以验证身份", type="password", autocomplete="off")
@@ -2382,7 +2392,7 @@ def userStatus():
         # 判断用户是否输入了密码
         if vUserPW:
             # 验证用户输入的密码是否正确
-            if verifyUserPW(st.session_state.userName, vUserPW)[0]:
+            if verifyUserPW(st.session_state[K.userName], vUserPW)[0]:
                 # 如果密码正确，重新运行当前函数
                 st.rerun()
             else:
@@ -2458,12 +2468,12 @@ def actionQuesModify(row):
         qQuestion, qOption, qAnswer, qType, qAnalysis, StationCN, chapterName, SourceType = row
     else:
         qQuestion, qOption, qAnswer, qType, qAnalysis, SourceType = row
-    st.session_state.qModifyQues_qType = qType
+    st.session_state[K.qModifyQues_qType] = qType
     st.write(f"**此题为{qType}**")
     st.text_area(":blue[**题目**]", value=qQuestion, key="qModifyQues_Question")
     if qType == "单选题":
         qOption2 = qOption.split(";")
-        st.session_state.qModifyQues_optionCount = len(qOption2)
+        st.session_state[K.qModifyQues_optionCount] = len(qOption2)
         for index, value in enumerate(qOption2):
             st.text_input(f":orange[**选项{chr(65 + index)}**]", value=value, key=f"qModifyQues_{index}")
             option.append(chr(65 + index))
@@ -2471,7 +2481,7 @@ def actionQuesModify(row):
     elif qType == "多选题":
         qOption2 = qOption.split(";")
         qAnswer2 = qAnswer.split(";")
-        st.session_state.qModifyQues_optionCount = len(qOption2)
+        st.session_state[K.qModifyQues_optionCount] = len(qOption2)
         for index, value in enumerate(qOption2):
             st.text_input(f":orange[**选项{chr(65 + index)}**]", value=value, key=f"qModifyQues_{index}")
             if str(index) in qAnswer2:
@@ -2482,7 +2492,7 @@ def actionQuesModify(row):
         st.radio(":red[**答案**]", ["A. 正确", "B. 错误"], key="qModifyQues_Answer", index=int(qAnswer) ^ 1, horizontal=True)
     elif qType == "填空题":
         qAnswer2 = qAnswer.split(";")
-        st.session_state.qModifyQues_optionCount = len(qAnswer2)
+        st.session_state[K.qModifyQues_optionCount] = len(qAnswer2)
         for index, value in enumerate(qAnswer2):
             st.text_input(":orange[**答案**]", value=value, key=f"qModifyQues_Answer_{index}")
     st.text_area(":green[**答案解析**]", value=qAnalysis, key="qModifyQues_Answer_Analysis")
@@ -2495,7 +2505,7 @@ def _init_ques_review_state():
 
 
 def _advance_ques_review(remaining):
-    state = st.session_state["ques_review"]
+    state = st.session_state[K.ques_review]
     if state["index"] >= remaining:
         state["index"] = max(0, remaining - 1)
 
@@ -2510,7 +2520,7 @@ def quesModify():
         "label, input, textarea, button{font-size:16px!important;line-height:1.6!important}"
         "</style>", unsafe_allow_html=True)
     _init_ques_review_state()
-    state = st.session_state["ques_review"]
+    state = st.session_state[K.ques_review]
 
     stat_rows = execute_sql(cur,
         "SELECT 'questions', COUNT(*) FROM questions WHERE auditStatus='未审核' "
@@ -2542,8 +2552,8 @@ def quesModify():
             state["station"] = station
             state["chapter"] = ""
             state["index"] = 0
-            if "qrev_chapter" in st.session_state:
-                del st.session_state["qrev_chapter"]
+            if K.qrev_chapter in st.session_state:
+                del st.session_state[K.qrev_chapter]
         chapter_sql = ("SELECT DISTINCT chapterName FROM questions "
                        "WHERE auditStatus='未审核' AND chapterName IS NOT NULL")
         chapter_params = []
@@ -2642,31 +2652,31 @@ def moveQM(quesID, tablename, mRow):
 
 def actionQM(quesID, tablename, mRow):
     mOption, mAnswer, Option = "", "", ["A", "B", "C", "D", "E", "F", "G", "H"]
-    mQues = st.session_state.qModifyQues_Question
-    mAnalysis = st.session_state.qModifyQues_Answer_Analysis
-    if st.session_state.qModifyQues_qType == "单选题" or st.session_state.qModifyQues_qType == "多选题":
-        for i in range(st.session_state.qModifyQues_optionCount):
+    mQues = st.session_state[K.qModifyQues_Question]
+    mAnalysis = st.session_state[K.qModifyQues_Answer_Analysis]
+    if st.session_state[K.qModifyQues_qType] == "单选题" or st.session_state[K.qModifyQues_qType] == "多选题":
+        for i in range(st.session_state[K.qModifyQues_optionCount]):
             mOption = mOption + st.session_state[f"qModifyQues_{i}"] + ";"
         if mOption.endswith(";"):
             mOption = mOption[:-1]
-        if st.session_state.qModifyQues_qType == "单选题":
+        if st.session_state[K.qModifyQues_qType] == "单选题":
             for index, value in enumerate(Option):
-                if value == st.session_state.qModifyQues_Answer:
+                if value == st.session_state[K.qModifyQues_Answer]:
                     mAnswer = index
                     break
         else:
-            for i in range(st.session_state.qModifyQues_optionCount):
+            for i in range(st.session_state[K.qModifyQues_optionCount]):
                 if st.session_state[f"qModifyQues_Answer_{i}"]:
                     mAnswer = mAnswer + str(i) + ";"
             if mAnswer.endswith(";"):
                 mAnswer = mAnswer[:-1]
-    elif st.session_state.qModifyQues_qType == "判断题":
-        if "正确" in st.session_state.qModifyQues_Answer:
+    elif st.session_state[K.qModifyQues_qType] == "判断题":
+        if "正确" in st.session_state[K.qModifyQues_Answer]:
             mAnswer = 1
         else:
             mAnswer = 0
-    elif st.session_state.qModifyQues_qType == "填空题":
-        for i in range(st.session_state.qModifyQues_optionCount):
+    elif st.session_state[K.qModifyQues_qType] == "填空题":
+        for i in range(st.session_state[K.qModifyQues_optionCount]):
             mAnswer = mAnswer + st.session_state[f"qModifyQues_Answer_{i}"] + ";"
         if mAnswer.endswith(";"):
             mAnswer = mAnswer[:-1]
@@ -2692,7 +2702,7 @@ def actionDelQM(quesID, tablename, mRow):
 def aboutReadme():
     new_content = ''
     package_pack = ['Streamlit', 'Pandas', 'Plotly', 'Openai', 'Moonshot', 'Folium', 'Python-docx', 'Openpyxl', 'XlsxWriter']
-    with open('./README.md', 'r', encoding='utf-8') as file:
+    with open(f'{README_FILE}', 'r', encoding='utf-8') as file:
         lines = file.readlines()
 
     verinfo, verLM, likeCM = getAppVerInfo()
@@ -2711,48 +2721,48 @@ def aboutReadme():
                     break
         new_content = new_content + line + "\n"
     new_content = new_content.replace('\n\n', '\n')
-    with open("./README.md", "w", encoding='utf-8') as f:
+    with open(f"{README_FILE}", "w", encoding='utf-8') as f:
         f.write(new_content)
 
-    st.markdown(open("./README.md", "r", encoding="utf-8").read(), unsafe_allow_html=True)
+    st.markdown(open(f"{README_FILE}", "r", encoding="utf-8").read(), unsafe_allow_html=True)
 
 
 def training():
     flagProc, failInfo = True, ""
-    if st.session_state.examType == "exam":
+    if st.session_state[K.examType] == "exam":
         quesType = []
-        sql = f"SELECT paramName from setup_{st.session_state.StationCN} where paramType = 'questype' and param = 1 order by ID"
+        sql = f"SELECT paramName from setup_{st.session_state[K.StationCN]} where paramType = 'questype' and param = 1 order by ID"
         rows = execute_sql(cur, sql)
         for row in rows:
-            quesType.append([row[0], getParam(f"{row[0]}数量", st.session_state.StationCN)])
+            quesType.append([row[0], getParam(f"{row[0]}数量", st.session_state[K.StationCN])])
         for each in quesType:
             quesTypeCount = 0
             tmp = each[0].replace("数量", "")
-            sql = f"SELECT count(ID) from questions where qType = '{tmp}' and StationCN = '{st.session_state.StationCN}'"
+            sql = f"SELECT count(ID) from questions where qType = '{tmp}' and StationCN = '{st.session_state[K.StationCN]}'"
             quesTypeCount += int(execute_sql(cur, sql)[0][0])
             sql = f"SELECT count(ID) from commquestions where qType = '{tmp}'"
             quesTypeCount += int(execute_sql(cur, sql)[0][0])
             if quesTypeCount < each[1]:
                 flagProc = False
                 failInfo = failInfo + f"{tmp}/"
-    elif st.session_state.examType == "training":
+    elif st.session_state[K.examType] == "training":
         quesType = [["单选题", 30], ["多选题", 10], ["判断题", 10], ["填空题", 0]]
-        sql = f"SELECT mcq, mmcq, tfq, fibq from indivquescount where userName = {st.session_state.userName}"
+        sql = f"SELECT mcq, mmcq, tfq, fibq from indivquescount where userName = {st.session_state[K.userName]}"
         rows = execute_sql(cur, sql)
         if rows:
             row = rows[0]
             for i in range(4):
                 quesType[i][1] = row[i]
         else:
-            sql = f"INSERT INTO indivquescount (userName, mcq, mmcq, tfq, fibq) VALUES({st.session_state.userName}, {quesType[0][1]}, {quesType[1][1]}, {quesType[2][1]}, {quesType[3][1]})"
+            sql = f"INSERT INTO indivquescount (userName, mcq, mmcq, tfq, fibq) VALUES({st.session_state[K.userName]}, {quesType[0][1]}, {quesType[1][1]}, {quesType[2][1]}, {quesType[3][1]})"
             execute_sql_and_commit(conn, cur, sql)
     if flagProc:
         generPack, examIDPack, chapterPack, genResult = [], [], [], []
         generQues = st.empty()
         with generQues.container():
-            if st.session_state.examType == "exam":
+            if st.session_state[K.examType] == "exam":
                 date = int(time.time())
-                sql = f"SELECT examName from examidd where StationCN = '{st.session_state.StationCN}' and validDate >= {date} order by validDate"
+                sql = f"SELECT examName from examidd where StationCN = '{st.session_state[K.StationCN]}' and validDate >= {date} order by validDate"
                 rows = execute_sql(cur, sql)
                 for row in rows:
                     examIDPack.append(row[0])
@@ -2760,15 +2770,15 @@ def training():
                 if examName:
                     generButtonQues = st.button("开始考试")
                     if generButtonQues:
-                        st.session_state.examName = examName
+                        st.session_state[K.examName] = examName
                         st.spinner("正在生成题库...")
                         reviseQues()
-                        sql = "SELECT chapterName from questionaff where chapterName <> '错题集' and chapterName <> '关注题集' and StationCN = '" + st.session_state.StationCN + "'"
+                        sql = "SELECT chapterName from questionaff where chapterName <> '错题集' and chapterName <> '关注题集' and StationCN = '" + st.session_state[K.StationCN] + "'"
                         rows = execute_sql(cur, sql)
                         for row in rows:
                             chapterPack.append(row[0])
-                        genResult = GenerExam(chapterPack, st.session_state.StationCN, st.session_state.userName, st.session_state.examName, st.session_state.examType, quesType, st.session_state.examRandom, False)
-            elif st.session_state.examType == "training":
+                        genResult = GenerExam(chapterPack, st.session_state[K.StationCN], st.session_state[K.userName], st.session_state[K.examName], st.session_state[K.examType], quesType, st.session_state[K.examRandom], False)
+            elif st.session_state[K.examType] == "training":
                 tCol1, tCol2, tCol3 = st.columns(3)
                 generButtonQues = tCol1.button("生成题库")
                 sql = "SELECT pyLM from verinfo where pyFile = 'chapterChosenType'"
@@ -2793,7 +2803,7 @@ def training():
                 ddCol2.write("**权重**")
                 for each in ["公共题库", "错题集", "关注题集"]:
                     ddCol1, ddCol2 = st.columns(2)
-                    sql = f"SELECT chapterName, chapterRatio, ID from questionaff where StationCN = '{st.session_state.StationCN}' and chapterName = '{each}'"
+                    sql = f"SELECT chapterName, chapterRatio, ID from questionaff where StationCN = '{st.session_state[K.StationCN]}' and chapterName = '{each}'"
                     row = execute_sql(cur, sql)[0]
                     if uCCT == 0:
                         if each == "公共题库":
@@ -2805,7 +2815,7 @@ def training():
                     elif uCCT == 2:
                         generPack.append(ddCol1.checkbox(f"**:blue[{row[0]}]**", value=False))
                     ddCol2.slider("章节权重", min_value=1, max_value=10, value=row[1], step=1, key=f"tempCR_{row[2]}", on_change=updateCRTraining, label_visibility="collapsed")
-                sql = "SELECT chapterName, chapterRatio, ID from questionaff where StationCN = '" + st.session_state.StationCN + "' and chapterName <> '公共题库' and chapterName <> '错题集' and chapterName <> '关注题集' order by chapterName"
+                sql = "SELECT chapterName, chapterRatio, ID from questionaff where StationCN = '" + st.session_state[K.StationCN] + "' and chapterName <> '公共题库' and chapterName <> '错题集' and chapterName <> '关注题集' order by chapterName"
                 rows = execute_sql(cur, sql)
                 for row in rows:
                     ddCol1, ddCol2 = st.columns(2)
@@ -2815,8 +2825,8 @@ def training():
                         generPack.append(ddCol1.checkbox(f"**:blue[{row[0]}]**", value=False))
                     ddCol2.slider("章节权重", min_value=1, max_value=10, value=row[1], step=1, key=f"tempCR_{row[2]}", on_change=updateCRTraining, label_visibility="collapsed")
                 if generButtonQues:
-                    st.session_state.examName = "练习题库"
-                    sql = f"UPDATE indivquescount set mcq = {quesType[0][1]}, mmcq = {quesType[1][1]}, tfq = {quesType[2][1]}, fibq = {quesType[3][1]} where userName = {st.session_state.userName}"
+                    st.session_state[K.examName] = "练习题库"
+                    sql = f"UPDATE indivquescount set mcq = {quesType[0][1]}, mmcq = {quesType[1][1]}, tfq = {quesType[2][1]}, fibq = {quesType[3][1]} where userName = {st.session_state[K.userName]}"
                     execute_sql_and_commit(conn, cur, sql)
                     for index, value in enumerate(generPack):
                         if value:
@@ -2831,39 +2841,39 @@ def training():
                     if chapterPack:
                         st.spinner("正在生成题库...")
                         reviseQues()
-                        genResult = GenerExam(chapterPack, st.session_state.StationCN, st.session_state.userName, st.session_state.examName, st.session_state.examType, quesType, st.session_state.examRandom, st.session_state.GenerNewOnly)
+                        genResult = GenerExam(chapterPack, st.session_state[K.StationCN], st.session_state[K.userName], st.session_state[K.examName], st.session_state[K.examType], quesType, st.session_state[K.examRandom], st.session_state[K.GenerNewOnly])
                     else:
                         st.warning("请至少选择一个章节")
         if genResult:
             if genResult[0]:
                 generQues.empty()
-                if st.session_state.examType == "exam":
+                if st.session_state[K.examType] == "exam":
                     st.success(f"题库生成完毕, 总共生成{genResult[1]}道试题, 请在👈左侧边栏选择开始考试")
                 else:
                     st.success(f"题库生成完毕, 总共生成{genResult[1]}道试题, 请在👈左侧边栏选择题库练习")
-                st.session_state.examTable = genResult[2]
-                st.session_state.examFinalTable = genResult[3]
-                st.session_state.curQues = 0
-                st.session_state.examStartTime = int(time.time())
-                st.session_state.confirmSubmit = False
-                st.session_state.flagCompleted = False
+                st.session_state[K.examTable] = genResult[2]
+                st.session_state[K.examFinalTable] = genResult[3]
+                st.session_state[K.curQues] = 0
+                st.session_state[K.examStartTime] = int(time.time())
+                st.session_state[K.confirmSubmit] = False
+                st.session_state[K.flagCompleted] = False
                 clearAnswerWidgetState()
-                st.session_state.goto = False
-                st.session_state.radioCompleted = False
-                st.session_state.calcScore = False
-                st.session_state.delExam = False
-                st.session_state.trainingID = str(time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time()))))
-                if st.session_state.examType != "training":
-                    st.session_state.examChosen = True
-                    updateActionUser(st.session_state.userName, "生成考试试题", st.session_state.loginTime)
+                st.session_state[K.goto] = False
+                st.session_state[K.radioCompleted] = False
+                st.session_state[K.calcScore] = False
+                st.session_state[K.delExam] = False
+                st.session_state[K.trainingID] = str(time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time()))))
+                if st.session_state[K.examType] != "training":
+                    st.session_state[K.examChosen] = True
+                    updateActionUser(st.session_state[K.userName], "生成考试试题", st.session_state[K.loginTime])
                 else:
-                    st.session_state.examChosen = False
-                    updateActionUser(st.session_state.userName, "生成练习试题", st.session_state.loginTime)
+                    st.session_state[K.examChosen] = False
+                    updateActionUser(st.session_state[K.userName], "生成练习试题", st.session_state[K.loginTime])
             else:
-                st.session_state.examChosen = False
+                st.session_state[K.examChosen] = False
                 st.error("题库生成试题不满足要求, 请检查考试参数设置, 或个别题型试题候选数量不够, 或请联系管理员")
     else:
-        st.error(f":red[⚠️] **{st.session_state.StationCN}试卷生成失败, :red[{failInfo[:-1]}] 试题数量不足, 请检查题库设置或增加以上题型候选试题**")
+        st.error(f":red[⚠️] **{st.session_state[K.StationCN]}试卷生成失败, :red[{failInfo[:-1]}] 试题数量不足, 请检查题库设置或增加以上题型候选试题**")
 
 
 def distributeCounts(names, weights, total):
@@ -3006,31 +3016,31 @@ def buildProfileTrainingParams(profile, stationCN, userName):
 
 
 def applyGeneratedExamSession(genResult, actionName):
-    st.session_state.examTable = genResult[2]
-    st.session_state.examFinalTable = genResult[3]
-    st.session_state.curQues = 0
-    st.session_state.examStartTime = int(time.time())
-    st.session_state.confirmSubmit = False
-    st.session_state.flagCompleted = False
+    st.session_state[K.examTable] = genResult[2]
+    st.session_state[K.examFinalTable] = genResult[3]
+    st.session_state[K.curQues] = 0
+    st.session_state[K.examStartTime] = int(time.time())
+    st.session_state[K.confirmSubmit] = False
+    st.session_state[K.flagCompleted] = False
     clearAnswerWidgetState()
-    st.session_state.goto = False
-    st.session_state.radioCompleted = False
-    st.session_state.calcScore = False
-    st.session_state.delExam = False
-    st.session_state.trainingID = str(time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time()))))
-    st.session_state.examChosen = False
-    updateActionUser(st.session_state.userName, actionName, st.session_state.loginTime)
+    st.session_state[K.goto] = False
+    st.session_state[K.radioCompleted] = False
+    st.session_state[K.calcScore] = False
+    st.session_state[K.delExam] = False
+    st.session_state[K.trainingID] = str(time.strftime('%Y%m%d%H%M%S', time.localtime(int(time.time()))))
+    st.session_state[K.examChosen] = False
+    updateActionUser(st.session_state[K.userName], actionName, st.session_state[K.loginTime])
 
 
 def smartTraining():
     st.subheader(":violet[一键练习]", divider="rainbow")
     st.caption("根据个人能力画像设置练习范围、题型和题源比例；没有画像时使用普通练习题库生成方式。")
 
-    if st.session_state.examType != "training":
+    if st.session_state[K.examType] != "training":
         st.warning("智能练习只在练习模式可用, 请先切换到练习模式")
         return
 
-    profile = getUserAbilityProfile(st.session_state.userName)
+    profile = getUserAbilityProfile(st.session_state[K.userName])
     if not profile:
         st.info("当前用户暂无个人画像, 已切换到普通练习题库生成方式")
         st.caption("完成几次普通练习并积累错题后, 可到“个人画像”生成画像, 再使用一键练习。")
@@ -3044,21 +3054,21 @@ def smartTraining():
 
     chapterPack, quesType, ratioPack, flagNewOnly, sources = buildProfileTrainingParams(
         profile,
-        st.session_state.StationCN,
-        st.session_state.userName,
+        st.session_state[K.StationCN],
+        st.session_state[K.userName],
     )
     totalCount = sum(int(item[1]) for item in quesType)
     if not chapterPack or totalCount <= 0:
         st.error("画像中的练习范围无法转换为有效题库, 请重新生成个人画像")
         return
 
-    st.session_state.examName = "练习题库"
+    st.session_state[K.examName] = "练习题库"
     reviseQues()
     genResult = GenerAdaptiveExam(
         chapterPack,
-        st.session_state.StationCN,
-        st.session_state.userName,
-        st.session_state.examName,
+        st.session_state[K.StationCN],
+        st.session_state[K.userName],
+        st.session_state[K.examName],
         quesType,
         sources,
         ratioPack,
@@ -3141,19 +3151,19 @@ def recommendedQuestions():
     st.subheader(":violet[推荐题单]", divider="rainbow")
     st.caption("根据个人画像生成推荐题目列表, 用于查看练什么和为什么练, 不会自动进入答题环节。")
 
-    if st.session_state.examType != "training":
+    if st.session_state[K.examType] != "training":
         st.warning("推荐题单只在练习模式可用, 请先切换到练习模式")
         return
 
-    profile = getUserAbilityProfile(st.session_state.userName)
+    profile = getUserAbilityProfile(st.session_state[K.userName])
     if not profile:
         st.info("当前用户暂无个人画像, 请先到“个人画像”生成画像")
         return
 
     rows, chapterPack, quesType, sources = getRecommendedQuestionRows(
         profile,
-        st.session_state.StationCN,
-        st.session_state.userName,
+        st.session_state[K.StationCN],
+        st.session_state[K.userName],
         limit=40,
     )
     if not rows:
@@ -3172,19 +3182,19 @@ def specialPractice():
     st.subheader(":violet[专项练习卷]", divider="rainbow")
     st.caption("从个人画像的薄弱章节和题型中选择一个方向, 生成练习卷；仅用于 training 模式。")
 
-    if st.session_state.examType != "training":
+    if st.session_state[K.examType] != "training":
         st.warning("专项练习卷只在练习模式可用, 请先切换到练习模式")
         return
 
-    profile = getUserAbilityProfile(st.session_state.userName)
+    profile = getUserAbilityProfile(st.session_state[K.userName])
     if not profile:
         st.info("当前用户暂无个人画像, 请先到“个人画像”生成画像")
         return
 
     chapterPack, quesType, ratioPack, flagNewOnly, sources = buildProfileTrainingParams(
         profile,
-        st.session_state.StationCN,
-        st.session_state.userName,
+        st.session_state[K.StationCN],
+        st.session_state[K.userName],
     )
     if not chapterPack or not quesType:
         st.warning("画像中没有可用的专项范围, 请重新生成个人画像")
@@ -3209,13 +3219,13 @@ def specialPractice():
     elif focusChapter == "公共题库":
         focusSources = {"wrong": 0.0, "unlearned": 0.3, "normal": 0.7}
 
-    st.session_state.examName = "练习题库"
+    st.session_state[K.examName] = "练习题库"
     reviseQues()
     genResult = GenerAdaptiveExam(
         [focusChapter],
-        st.session_state.StationCN,
-        st.session_state.userName,
-        st.session_state.examName,
+        st.session_state[K.StationCN],
+        st.session_state[K.userName],
+        st.session_state[K.examName],
         [[focusType, int(questionCount)]],
         focusSources,
         focusRatio,
@@ -3275,11 +3285,11 @@ def trainingDashboard():
 
     ensureUserAbilityProfileTable()
     stationOptions = getStationCNALL(flagALL=True)
-    if st.session_state.userType == "supervisor":
-        selectedStation = st.session_state.StationCN
+    if st.session_state[K.userType] == "supervisor":
+        selectedStation = st.session_state[K.StationCN]
         st.caption(f"当前站室: {selectedStation}")
     else:
-        defaultValue = st.session_state.StationCN if st.session_state.StationCN in stationOptions else stationOptions[0]
+        defaultValue = st.session_state[K.StationCN] if st.session_state[K.StationCN] in stationOptions else stationOptions[0]
         selectedStation = st.selectbox("站室", stationOptions, index=stationOptions.index(defaultValue))
 
     rangeText = st.selectbox("时间范围", ("近7天", "近30天", "近90天", "全部"), index=1)
@@ -3401,61 +3411,61 @@ ANSWER_WIDGET_PREFIXES = ("moption_", "textAnswer_", "singleChosen_", "fibValue_
 
 def invalidateExamPaper():
     """换卷/重新生成题库时清空答卷缓存与待下库队列"""
-    st.session_state.pop("examRowsCache", None)
-    st.session_state.pop("paramCache", None)
-    st.session_state.pop("aiOptionCache", None)
-    st.session_state.pop("favCache", None)
-    st.session_state.examAnswers = {}
-    st.session_state.dirtyAnswerQid = None
-    st.session_state.lastStudyQid = None
+    st.session_state.pop(K.examRowsCache, None)
+    st.session_state.pop(K.paramCache, None)
+    st.session_state.pop(K.aiOptionCache, None)
+    st.session_state.pop(K.favCache, None)
+    st.session_state[K.examAnswers] = {}
+    st.session_state[K.dirtyAnswerQid] = None
+    st.session_state[K.lastStudyQid] = None
 
 
 def cachedParam(paramName):
     """考试期间缓存考站参数, 避免每次 fragment 重跑都查 setup_ 表"""
-    cache = st.session_state.get("paramCache")
+    cache = st.session_state.get(K.paramCache)
     if cache is None:
         cache = {}
-        st.session_state.paramCache = cache
-    key = (st.session_state.StationCN, paramName)
+        st.session_state[K.paramCache] = cache
+    key = (st.session_state[K.StationCN], paramName)
     if key not in cache:
-        cache[key] = getParam(paramName, st.session_state.StationCN)
+        cache[key] = getParam(paramName, st.session_state[K.StationCN])
     return cache[key]
 
 
 def getExamAIOptions():
     """练习模式的大模型下拉选项: 缓存一次, 模型切换后由 updateAIModelSetting 失效"""
-    cache = st.session_state.get("aiOptionCache")
+    cache = st.session_state.get(K.aiOptionCache)
     if cache is not None:
         return cache[0], cache[1]
     AIOption, AIOptionIndex = [], 0
-    sql = f"SELECT paramName, param from setup_{st.session_state.StationCN} where paramType = 'others' and paramName like '%大模型' order by ID"
+    sql = f"SELECT paramName, param from setup_{st.session_state[K.StationCN]} where paramType = 'others' and paramName like '%大模型' order by ID"
     for index, value in enumerate(execute_sql(cur, sql) or []):
         AIOption.append(value[0])
         if value[1] == 1:
             AIOptionIndex = index
-    st.session_state.aiOptionCache = (AIOption, AIOptionIndex)
+    st.session_state[K.aiOptionCache] = (AIOption, AIOptionIndex)
     return AIOption, AIOptionIndex
 
 
 def getExamRows(force=False):
     """整卷缓存: fragment 每次重跑不再 SELECT 全表"""
-    table = st.session_state.examFinalTable
-    cache = st.session_state.get("examRowsCache")
+    table = st.session_state[K.examFinalTable]
+    cache = st.session_state.get(K.examRowsCache)
     if force or not cache or cache.get("table") != table:
         # 存成 list: 后续解析保存/删除要在缓存里原地替换某一题
         rows = list(execute_sql(cur, "SELECT * from " + table + " order by ID") or [])
         cache = {"table": table, "rows": rows}
-        st.session_state.examRowsCache = cache
-        st.session_state.examAnswers = {}
+        st.session_state[K.examRowsCache] = cache
+        st.session_state[K.examAnswers] = {}
         for each in rows:
             if each[6] not in (None, ""):
-                st.session_state.examAnswers[int(each[0])] = str(each[6])
+                st.session_state[K.examAnswers][int(each[0])] = str(each[6])
     return cache["rows"]
 
 
 def updateCachedAnalysis(qid, analysisText):
     """AI 解析保存/删除后同步回整卷缓存, 否则切题回来读到的还是保存前的旧解析"""
-    cache = st.session_state.get("examRowsCache")
+    cache = st.session_state.get(K.examRowsCache)
     if not cache:
         return
     rows = list(cache.get("rows") or [])
@@ -3466,12 +3476,12 @@ def updateCachedAnalysis(qid, analysisText):
             rows[index] = merged
             break
     cache["rows"] = rows
-    st.session_state.examRowsCache = cache
+    st.session_state[K.examRowsCache] = cache
 
 
 def effectiveAnswer(row):
     """内存答案优先于库内答案, 保证作答后统计/答题卡立即正确"""
-    answers = st.session_state.get("examAnswers") or {}
+    answers = st.session_state.get(K.examAnswers) or {}
     saved = answers.get(int(row[0]))
     if saved is not None:
         return str(saved)
@@ -3486,47 +3496,47 @@ def rowWithAnswer(row):
 
 def recordAnswer(qid, answerText):
     """作答只写内存并标记待下库, 由切题/交卷统一 flush"""
-    answers = st.session_state.get("examAnswers")
+    answers = st.session_state.get(K.examAnswers)
     if answers is None:
         answers = {}
-        st.session_state.examAnswers = answers
+        st.session_state[K.examAnswers] = answers
     answers[int(qid)] = "" if answerText is None else str(answerText)
-    st.session_state.answer = answers[int(qid)]
-    st.session_state.dirtyAnswerQid = int(qid)
+    st.session_state[K.answer] = answers[int(qid)]
+    st.session_state[K.dirtyAnswerQid] = int(qid)
 
 
 def flushPendingAnswer():
     """把待下库的答案写入 exam_final_ 表(切题/交卷时调用)"""
-    qid = st.session_state.get("dirtyAnswerQid")
+    qid = st.session_state.get(K.dirtyAnswerQid)
     if qid is None:
         return
-    answers = st.session_state.get("examAnswers") or {}
-    st.session_state.dirtyAnswerQid = None
-    st.session_state.answer = str(answers.get(int(qid), ""))
+    answers = st.session_state.get(K.examAnswers) or {}
+    st.session_state[K.dirtyAnswerQid] = None
+    st.session_state[K.answer] = str(answers.get(int(qid), ""))
     updateAnswer(qid)
 
 
 def updateAnswer(userQuesID):
     # 注意: 不能用 @st.fragment 装饰, fragment 回调会延后到主脚本之后执行, 导致统计慢一拍
-    sql = f"UPDATE {st.session_state.examFinalTable} set userAnswer = %s, userName = {st.session_state.userName} where ID = {userQuesID}"
-    execute_sql_and_commit(conn, cur, sql, (str(st.session_state.answer),))
-    sql = f"SELECT Question, qAnswer, qType, userAnswer, userName, qOption, qAnalysis, SourceType from {st.session_state.examFinalTable} where ID = {userQuesID}"
+    sql = f"UPDATE {st.session_state[K.examFinalTable]} set userAnswer = %s, userName = {st.session_state[K.userName]} where ID = {userQuesID}"
+    execute_sql_and_commit(conn, cur, sql, (str(st.session_state[K.answer]),))
+    sql = f"SELECT Question, qAnswer, qType, userAnswer, userName, qOption, qAnalysis, SourceType from {st.session_state[K.examFinalTable]} where ID = {userQuesID}"
     judTable = execute_sql(cur, sql)[0]
     if judTable[1] == judTable[3]:
         sql = f"UPDATE morepractise set WrongTime = WrongTime - 1 where Question = '{judTable[0]}' and qType = '{judTable[2]}' and userName = {judTable[4]}"
         execute_sql_and_commit(conn, cur, sql)
-        sql = f"UPDATE users set userRanking = userRanking + 1 where userName = {st.session_state.userName}"
+        sql = f"UPDATE users set userRanking = userRanking + 1 where userName = {st.session_state[K.userName]}"
         execute_sql_and_commit(conn, cur, sql)
-        #st.session_state.tooltipColor = "#ed872d"
+        #st.session_state[K.tooltipColor] = "#ed872d"
     else:
         sql = f"SELECT ID from morepractise where Question = '{judTable[0]}' and qType = '{judTable[2]}' and userName = {judTable[4]}"
         if execute_sql(cur, sql):
-            sql = f"UPDATE morepractise set WrongTime = WrongTime + 1, userAnswer = '{judTable[3]}' where Question = '{judTable[0]}' and qType = '{judTable[2]}' and userName = {judTable[4]} and trainingID <> '{st.session_state.trainingID}'"
+            sql = f"UPDATE morepractise set WrongTime = WrongTime + 1, userAnswer = '{judTable[3]}' where Question = '{judTable[0]}' and qType = '{judTable[2]}' and userName = {judTable[4]} and trainingID <> '{st.session_state[K.trainingID]}'"
             execute_sql_and_commit(conn, cur, sql)
         else:
-            sql = f"INSERT INTO morepractise(Question, qOption, qAnswer, qType, qAnalysis, userAnswer, userName, WrongTime, StationCN, SourceType, trainingID) VALUES('{judTable[0]}', '{judTable[5]}', '{judTable[1]}', '{judTable[2]}', '{judTable[6]}', '{judTable[3]}', {judTable[4]}, 1, '{st.session_state.StationCN}', '{judTable[7]}', '{st.session_state.trainingID}')"
+            sql = f"INSERT INTO morepractise(Question, qOption, qAnswer, qType, qAnalysis, userAnswer, userName, WrongTime, StationCN, SourceType, trainingID) VALUES('{judTable[0]}', '{judTable[5]}', '{judTable[1]}', '{judTable[2]}', '{judTable[6]}', '{judTable[3]}', {judTable[4]}, 1, '{st.session_state[K.StationCN]}', '{judTable[7]}', '{st.session_state[K.trainingID]}')"
             execute_sql_and_commit(conn, cur, sql)
-        #st.session_state.tooltipColor = "#8581d9"
+        #st.session_state[K.tooltipColor] = "#8581d9"
     execute_sql_and_commit(conn, cur, sql="DELETE from morepractise where WrongTime < 1")
 
 
@@ -3537,8 +3547,8 @@ def score_dialog(userScore, passScore, correctCount, wrongCount):
         flagPass = 1
     else:
         flagPass = 0
-    st.write(f"考生ID:  {st.session_state.userName}")
-    st.write(f"考生姓名: {st.session_state.userCName}")
+    st.write(f"考生ID:  {st.session_state[K.userName]}")
+    st.write(f"考生姓名: {st.session_state[K.userCName]}")
     st.write(f"考试时间: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(examDate))}")
     st.divider()
     st.subheader(f"考试成绩: {userScore} 分 / 合格分数线为 {passScore} 分")
@@ -3549,16 +3559,16 @@ def score_dialog(userScore, passScore, correctCount, wrongCount):
     else:
         st.subheader("考试结果: :red[未通过] 🤪")
         st.snow()
-    if st.session_state.examType == "training":
+    if st.session_state[K.examType] == "training":
         st.write("练习模式成绩不计入记录")
-    if st.session_state.examType == "exam" and st.session_state.calcScore:
-        sql = "INSERT INTO examresult(userName, userCName, examScore, examDate, examPass, examName) VALUES(" + str(st.session_state.userName) + ", '" + st.session_state.userCName + "', " + str(userScore) + ", " + str(examDate) + ", " + str(flagPass) + ", '" + st.session_state.examName + "')"
+    if st.session_state[K.examType] == "exam" and st.session_state[K.calcScore]:
+        sql = "INSERT INTO examresult(userName, userCName, examScore, examDate, examPass, examName) VALUES(" + str(st.session_state[K.userName]) + ", '" + st.session_state[K.userCName] + "', " + str(userScore) + ", " + str(examDate) + ", " + str(flagPass) + ", '" + st.session_state[K.examName] + "')"
         execute_sql_and_commit(conn, cur, sql)
-    st.session_state.calcScore = False
+    st.session_state[K.calcScore] = False
     buttonScore = st.button("确定")
     if buttonScore:
-        st.session_state.delExam = True
-        if st.session_state.examType == "exam" and st.session_state.calcScore:
+        st.session_state[K.delExam] = True
+        if st.session_state[K.examType] == "exam" and st.session_state[K.calcScore]:
             logout()
         else:
             st.rerun(scope="app")
@@ -3567,19 +3577,19 @@ def score_dialog(userScore, passScore, correctCount, wrongCount):
 def calcScore():
     # 交卷前把内存里的最后一题答案落库, 否则算分读不到
     flushPendingAnswer()
-    st.session_state.examStartTime = int(time.time())
-    st.session_state.confirmSubmit = True
-    st.session_state.curQues = 0
-    st.session_state.flagCompleted = False
-    flagUseAIFIB = bool(getParam("使用大模型评判错误的填空题答案", st.session_state.StationCN))
-    quesScore = getParam("单题分值", st.session_state.StationCN)
-    passScore = getParam("合格分数线", st.session_state.StationCN)
+    st.session_state[K.examStartTime] = int(time.time())
+    st.session_state[K.confirmSubmit] = True
+    st.session_state[K.curQues] = 0
+    st.session_state[K.flagCompleted] = False
+    flagUseAIFIB = bool(getParam("使用大模型评判错误的填空题答案", st.session_state[K.StationCN]))
+    quesScore = getParam("单题分值", st.session_state[K.StationCN])
+    passScore = getParam("合格分数线", st.session_state[K.StationCN])
     userScore = 0
     correctCount = 0
-    sql = f"SELECT qAnswer, qType, userAnswer, Question, qOption, qAnalysis, userName, SourceType from {st.session_state.examFinalTable} where userName = {st.session_state.userName} order by ID"
+    sql = f"SELECT qAnswer, qType, userAnswer, Question, qOption, qAnalysis, userName, SourceType from {st.session_state[K.examFinalTable]} where userName = {st.session_state[K.userName]} order by ID"
     rows = execute_sql(cur, sql)
     # 练习模式按照生成试题的80%作为合格分线, 考试模式读取管理员设置的分数线
-    if st.session_state.examType == "training":
+    if st.session_state[K.examType] == "training":
         passScore = int(len(rows) * quesScore * 0.8)
     for row in rows:
         # [使用大模型评判错误的填空题答案] 该模块不稳定, 强制不使用
@@ -3587,7 +3597,7 @@ def calcScore():
         if row[0].replace(" ", "").lower() == row[2].replace(" ", "").lower():
             correctCount += 1
             userScore += quesScore
-            sql = f"UPDATE users set userRanking = userRanking + 1 where userName = {st.session_state.userName}"
+            sql = f"UPDATE users set userRanking = userRanking + 1 where userName = {st.session_state[K.userName]}"
             execute_sql_and_commit(conn, cur, sql)
             sql = f"SELECT ID from morepractise where Question = '{row[3]}' and qType = '{row[1]}' and userName = {row[6]}"
             if execute_sql(cur, sql):
@@ -3611,12 +3621,12 @@ def calcScore():
                                 fibQues2 = f"{fibQues2[:c1]}({quesAP[index]}){fibQues2[c1 + 2:]}"
                         fibAI = tongyi_AI_fib(fibQues, fibQues2)
                         if fibAI != "" and fibAI.find("无法直接回答") == -1 and fibAI.find("尚未查询") == -1 and fibAI.find("我不确定您想要表达什么意思") == -1 and fibAI.find("由于信息不足，无法给出准确答案") == -1 and fibAI.find("无法确定正确答案") == -1 and fibAI.find("无法提供准确答案") == -1:
-                            if st.session_state.debug:
+                            if st.session_state[K.debug]:
                                 print(f"debug: [{row[3]}] [Q:{row[0]} / A:{row[2]}] / A.I.判断: [{fibAI}]")
                             if fibAI == "正确":
                                 correctCount += 1
                                 userScore += quesScore
-                                sql = f"UPDATE users set userRanking = userRanking + 1 where userName = {st.session_state.userName}"
+                                sql = f"UPDATE users set userRanking = userRanking + 1 where userName = {st.session_state[K.userName]}"
                                 execute_sql_and_commit(conn, cur, sql)
                                 flagAIScore = True
                             else:
@@ -3626,13 +3636,13 @@ def calcScore():
             if not flagAIScore:
                 sql = f"SELECT ID from morepractise where Question = '{row[3]}' and qType = '{row[1]}' and userName = {row[6]}"
                 if not execute_sql(cur, sql):
-                    sql = f"INSERT INTO morepractise(Question, qOption, qAnswer, qType, qAnalysis, userAnswer, userName, WrongTime, StationCN, SourceType, trainingID) VALUES('{row[3]}', '{row[4]}', '{row[0]}', '{row[1]}', '{row[5]}', '{row[2]}', {row[6]}, 1, '{st.session_state.StationCN}', '{row[7]}', '{st.session_state.trainingID}')"
+                    sql = f"INSERT INTO morepractise(Question, qOption, qAnswer, qType, qAnalysis, userAnswer, userName, WrongTime, StationCN, SourceType, trainingID) VALUES('{row[3]}', '{row[4]}', '{row[0]}', '{row[1]}', '{row[5]}', '{row[2]}', {row[6]}, 1, '{st.session_state[K.StationCN]}', '{row[7]}', '{st.session_state[K.trainingID]}')"
                     execute_sql_and_commit(conn, cur, sql)
                 else:
-                    sql = f"UPDATE morepractise set WrongTime = WrongTime + 1, userAnswer = '{row[2]}' where Question = '{row[3]}' and qType = '{row[1]}' and userName = {row[6]} and trainingID <> '{st.session_state.trainingID}'"
+                    sql = f"UPDATE morepractise set WrongTime = WrongTime + 1, userAnswer = '{row[2]}' where Question = '{row[3]}' and qType = '{row[1]}' and userName = {row[6]} and trainingID <> '{st.session_state[K.trainingID]}'"
                     execute_sql_and_commit(conn, cur, sql)
     wrongCount = len(rows) - correctCount
-    if st.session_state.calcScore:
+    if st.session_state[K.calcScore]:
         score_dialog(userScore, passScore, correctCount, wrongCount)
 
 
@@ -3659,7 +3669,7 @@ def updateRadioAnswer(chosenID, radio_num):
     chosen = st.session_state.get(radio_num)
     if chosen is None:
         return
-    st.session_state.radioCompleted = True
+    st.session_state[K.radioCompleted] = True
     recordAnswer(chosenID, 1 if "正确" in str(chosen) else 0)
 
 
@@ -3690,7 +3700,7 @@ def updateStudyInfo(studyRow):
         # 如果是题目
         if each == "questions":
             # 构建查询SQL语句
-            sql = f"SELECT ID, chapterName from {each} where Question = '{studyRow[1]}' and qType = '{studyRow[4]}' and StationCN = '{st.session_state.StationCN}'"
+            sql = f"SELECT ID, chapterName from {each} where Question = '{studyRow[1]}' and qType = '{studyRow[4]}' and StationCN = '{st.session_state[K.StationCN]}'"
         # 如果是公共题目
         elif each == "commquestions":
             # 构建查询SQL语句
@@ -3704,28 +3714,28 @@ def updateStudyInfo(studyRow):
         # 如果查询结果不为空
         if studyResult:
             # 构建查询SQL语句
-            sql = f"SELECT ID from studyinfo where cid = {studyResult[0][0]} and questable = '{each}' and userName = {st.session_state.userName} and chapterName = '{studyResult[0][1]}'"
+            sql = f"SELECT ID from studyinfo where cid = {studyResult[0][0]} and questable = '{each}' and userName = {st.session_state[K.userName]} and chapterName = '{studyResult[0][1]}'"
             # 如果查询结果为空
             if not execute_sql(cur, sql):
                 # 构建插入SQL语句
-                sql = f"INSERT INTO studyinfo(cid, questable, userName, userCName, chapterName, startTime) VALUES({studyResult[0][0]}, '{each}', {st.session_state.userName}, '{st.session_state.userCName}', '{studyResult[0][1]}', {int(time.time())})"
+                sql = f"INSERT INTO studyinfo(cid, questable, userName, userCName, chapterName, startTime) VALUES({studyResult[0][0]}, '{each}', {st.session_state[K.userName]}, '{st.session_state[K.userCName]}', '{studyResult[0][1]}', {int(time.time())})"
                 # 执行SQL语句并提交
                 execute_sql_and_commit(conn, cur, sql)
 
 
 def delFavQues(favRow):
-    sql = f"DELETE from favques where Question = '{favRow[1]}' and userName = {st.session_state.userName} and qType = '{favRow[4]}' and StationCN = '{st.session_state.StationCN}'"
+    sql = f"DELETE from favques where Question = '{favRow[1]}' and userName = {st.session_state[K.userName]} and qType = '{favRow[4]}' and StationCN = '{st.session_state[K.StationCN]}'"
     execute_sql_and_commit(conn, cur, sql)
-    st.session_state.pop("favCache", None)
+    st.session_state.pop(K.favCache, None)
     st.toast("已从关注题集中删除")
 
 
 def addFavQues(favRow):
-    sql = f"SELECT ID from favques where Question = '{favRow[1]}' and userName = {st.session_state.userName} and StationCN = '{st.session_state.StationCN}'"
+    sql = f"SELECT ID from favques where Question = '{favRow[1]}' and userName = {st.session_state[K.userName]} and StationCN = '{st.session_state[K.StationCN]}'"
     if not execute_sql(cur, sql):
-        sql = f"INSERT INTO favques(Question, qOption, qAnswer, qType, qAnalysis, userName, StationCN, SourceType) VALUES('{favRow[1]}', '{favRow[2]}', '{favRow[3]}', '{favRow[4]}', '{favRow[5]}', {st.session_state.userName}, '{st.session_state.StationCN}', '{favRow[8]}')"
+        sql = f"INSERT INTO favques(Question, qOption, qAnswer, qType, qAnalysis, userName, StationCN, SourceType) VALUES('{favRow[1]}', '{favRow[2]}', '{favRow[3]}', '{favRow[4]}', '{favRow[5]}', {st.session_state[K.userName]}, '{st.session_state[K.StationCN]}', '{favRow[8]}')"
         execute_sql_and_commit(conn, cur, sql)
-        st.session_state.pop("favCache", None)
+        st.session_state.pop(K.favCache, None)
         st.toast("已添加到关注题集")
 
 
@@ -3733,10 +3743,10 @@ def exam(row):
     # 注意: 不能加 @st.fragment。fragment 只会重跑题目区, 外层的答题统计/答题卡不会刷新
     option, AIModelName, AIOption, AIOptionIndex = [], "", [], 0
     AIModel, AIModelThinking = "", False
-    st.session_state.answer = ""
+    st.session_state[K.answer] = ""
     cleanStaleAnswerKeys(row[0])
     flagAIUpdate = bool(cachedParam("A.I.答案解析更新至题库"))
-    if st.session_state.examType == "training":
+    if st.session_state[K.examType] == "training":
         # 大模型列表只在练习模式用得到, 且缓存一次(否则每次作答都要多跑一条 SQL)
         AIOption, AIOptionIndex = getExamAIOptions()
     if row[4] == "填空题":
@@ -3745,27 +3755,27 @@ def exam(row):
         reviseQues = row[1].replace("( )", "").strip()
     standardAnswer = getStandardAnswer(row)
     # 只在切换到新题时记录学习痕迹: 每次 fragment 重跑都写库会拖慢作答
-    if st.session_state.examType != "exam" and st.session_state.get("lastStudyQid") != row[0]:
-        st.session_state.lastStudyQid = row[0]
+    if st.session_state[K.examType] != "exam" and st.session_state.get(K.lastStudyQid) != row[0]:
+        st.session_state[K.lastStudyQid] = row[0]
         updateStudyInfo(row)
     st.markdown(f"##### 第{row[0]}题 :green[{reviseQues}]")
     acol = st.columns(2)
-    if st.session_state.userType == "admin" and st.session_state.examType != "exam" and st.session_state.debug:
+    if st.session_state[K.userType] == "admin" and st.session_state[K.examType] != "exam" and st.session_state[K.debug]:
         addFavIndex = 1
         buttonConfirm = acol[0].button("⚠️ 从所有题库中删除此题", type="primary")
         if buttonConfirm:
             st.button("确认删除", type="secondary", on_click=delQuestion, args=(row,))
     else:
         addFavIndex = 0
-    if st.session_state.examType == "training":
+    if st.session_state[K.examType] == "training":
         # 是否已收藏按题缓存: 每次作答都查一次 favques 会拖慢重绘
-        favCache = st.session_state.get("favCache")
+        favCache = st.session_state.get(K.favCache)
         if favCache is None:
             favCache = {}
-            st.session_state.favCache = favCache
-        favKey = (row[1], st.session_state.userName)
+            st.session_state[K.favCache] = favCache
+        favKey = (row[1], st.session_state[K.userName])
         if favKey not in favCache:
-            sql = f"SELECT ID from favques where Question = '{row[1]}' and userName = {st.session_state.userName} and StationCN = '{st.session_state.StationCN}'"
+            sql = f"SELECT ID from favques where Question = '{row[1]}' and userName = {st.session_state[K.userName]} and StationCN = '{st.session_state[K.StationCN]}'"
             favCache[favKey] = bool(execute_sql(cur, sql))
         if favCache[favKey]:
             acol[addFavIndex].button(label="", icon=":material/heart_minus:", on_click=delFavQues, args=(row,), help="从关注题集中删除")
@@ -3833,14 +3843,14 @@ def exam(row):
             if formSaved:
                 recordAnswer(row[0], ";".join(str(v).strip() for v in blankValues))
                 st.toast(f"第{row[0]}题答案已保存")
-    if st.session_state.examType == "training":
-        canManageAnalysis = st.session_state.userType in ("admin", "supervisor")
+    if st.session_state[K.examType] == "training":
+        canManageAnalysis = st.session_state[K.userType] in ("admin", "supervisor")
         sourceTable = str(row[9]).strip() if len(row) > 9 else ""
         sourceID = row[10] if len(row) > 10 else 0
         analysisKey = analysis_state_key(row)
-        if "deleted_analysis_keys" not in st.session_state:
-            st.session_state.deleted_analysis_keys = set()
-        existingAnalysis = "" if analysisKey in st.session_state.deleted_analysis_keys else row[5]
+        if K.deleted_analysis_keys not in st.session_state:
+            st.session_state[K.deleted_analysis_keys] = set()
+        existingAnalysis = "" if analysisKey in st.session_state[K.deleted_analysis_keys] else row[5]
         ensureAIModelSubParams()
         providerOptions = [
             {"label": "千问", "family": "通义千问", "provider": "通义千问大模型", "subParam": "千问解析模式", "subs": [
@@ -3861,8 +3871,8 @@ def exam(row):
 
         # 用原生 st.segmented_control: sac.segmented 是 iframe 组件, 切换时整块重挂会闪一下
         providerLabels = [item["label"] for item in providerOptions]
-        if "aiProviderChoice" not in st.session_state:
-            st.session_state.aiProviderChoice = providerLabels[savedProviderIndex]
+        if K.aiProviderChoice not in st.session_state:
+            st.session_state[K.aiProviderChoice] = providerLabels[savedProviderIndex]
         col1, col2 = st.columns(2)
         with col1:
             providerChoice = st.segmented_control(
@@ -3871,12 +3881,12 @@ def exam(row):
                 key="aiProviderChoice",
             )
         if not providerChoice or providerChoice not in providerLabels:
-            providerChoice = st.session_state.aiProviderChoice
+            providerChoice = st.session_state[K.aiProviderChoice]
         selectedProviderIndex = providerLabels.index(providerChoice)
         selectedProvider = providerOptions[selectedProviderIndex]
 
         # 首次进入某厂商时写死默认子模型(千问=Max、DeepSeek=Flash、Kimi=默认), 之后本次会话内保留用户改动
-        appliedProviderIndex = st.session_state.get("ai_applied_provider_index", None)
+        appliedProviderIndex = st.session_state.get(K.ai_applied_provider_index, None)
 
         with col2:
             subLabels = [item["label"] or "默认" for item in selectedProvider["subs"]]
@@ -3900,7 +3910,7 @@ def exam(row):
         AIModelValue = selectedSub["model"]
         AIModelThinking = selectedSub["thinking"]
 
-        appliedSubIndex = st.session_state.get("ai_applied_sub_index", None)
+        appliedSubIndex = st.session_state.get(K.ai_applied_sub_index, None)
         if canManageAnalysis and (
             selectedProviderIndex != appliedProviderIndex or selectedSubIndex != appliedSubIndex
         ):
@@ -3909,8 +3919,8 @@ def exam(row):
                 selectedProvider["subParam"],
                 selectedSub["value"],
             )
-            st.session_state.ai_applied_provider_index = selectedProviderIndex
-            st.session_state.ai_applied_sub_index = selectedSubIndex
+            st.session_state[K.ai_applied_provider_index] = selectedProviderIndex
+            st.session_state[K.ai_applied_sub_index] = selectedSubIndex
 
         with col1:
             if existingAnalysis:
@@ -3920,7 +3930,7 @@ def exam(row):
         with col2:
             buttonDelAnalysis = st.button("删除本题答案解析") if canManageAnalysis else False
 
-        lastAnalysis = st.session_state.get("last_ai_analysis")
+        lastAnalysis = st.session_state.get(K.last_ai_analysis)
         if (
             lastAnalysis
             and str(lastAnalysis.get("qid", "")) == str(row[0])
@@ -3934,7 +3944,7 @@ def exam(row):
             )
             st.markdown(lastAnalysis.get("analysis", ""))
             if st.button("收起本次解析"):
-                st.session_state.pop("last_ai_analysis", None)
+                st.session_state.pop(K.last_ai_analysis, None)
                 st.rerun(scope="fragment")
 
         if buttonAnalysis and existingAnalysis:
@@ -3972,13 +3982,13 @@ def exam(row):
                             savedAnalysis = get_question_analysis(sourceTable, sourceID)
                             execute_sql_and_commit(
                                 conn, cur,
-                                f"UPDATE {st.session_state.examFinalTable} SET qAnalysis = %s WHERE ID = %s",
+                                f"UPDATE {st.session_state[K.examFinalTable]} SET qAnalysis = %s WHERE ID = %s",
                                 (savedAnalysis, row[0]),
                             )
                             updateCachedAnalysis(row[0], savedAnalysis)
-                            if "deleted_analysis_keys" in st.session_state:
-                                st.session_state.deleted_analysis_keys.discard(analysisKey)
-                            st.session_state.last_ai_analysis = {
+                            if K.deleted_analysis_keys in st.session_state:
+                                st.session_state[K.deleted_analysis_keys].discard(analysisKey)
+                            st.session_state[K.last_ai_analysis] = {
                                 "qid": row[0],
                                 "sourceID": sourceID,
                                 "standardAnswer": standardAnswer,
@@ -3995,10 +4005,10 @@ def exam(row):
                     st.info("简答题不自动入库，如需保存请由管理员人工确认。")
         if buttonDelAnalysis:
             delAnalysis(row)
-        lastAnalysis = st.session_state.get("last_ai_analysis")
+        lastAnalysis = st.session_state.get(K.last_ai_analysis)
         if lastAnalysis and str(lastAnalysis.get("qid", "")) != str(row[0]):
-            st.session_state.pop("last_ai_analysis", None)
-    st.session_state.curQues = row[0]
+            st.session_state.pop(K.last_ai_analysis, None)
+    st.session_state[K.curQues] = row[0]
 
 
 def analysis_state_key(row):
@@ -4010,7 +4020,7 @@ def analysis_state_key(row):
 
 
 def delAnalysis(row):
-    if st.session_state.userType not in ("admin", "supervisor"):
+    if st.session_state[K.userType] not in ("admin", "supervisor"):
         st.warning("普通用户不能删除题库解析")
         return
     sourceTable = str(row[9]).strip() if len(row) > 9 else ""
@@ -4021,23 +4031,23 @@ def delAnalysis(row):
     if delete_question_analysis(sourceTable, sourceID):
         execute_sql_and_commit(
             conn, cur,
-            f"UPDATE {st.session_state.examFinalTable} SET qAnalysis = '' WHERE ID = %s",
+            f"UPDATE {st.session_state[K.examFinalTable]} SET qAnalysis = '' WHERE ID = %s",
             (row[0],),
         )
         updateCachedAnalysis(row[0], "")
         analysisKey = analysis_state_key(row)
-        if "deleted_analysis_keys" not in st.session_state:
-            st.session_state.deleted_analysis_keys = set()
-        st.session_state.deleted_analysis_keys.add(analysisKey)
-        lastAnalysis = st.session_state.get("last_ai_analysis")
+        if K.deleted_analysis_keys not in st.session_state:
+            st.session_state[K.deleted_analysis_keys] = set()
+        st.session_state[K.deleted_analysis_keys].add(analysisKey)
+        lastAnalysis = st.session_state.get(K.last_ai_analysis)
         if lastAnalysis and str(lastAnalysis.get("qid", "")) == str(row[0]):
-            st.session_state.pop("last_ai_analysis", None)
+            st.session_state.pop(K.last_ai_analysis, None)
         st.info("本题解析已删除")
 
 
 def manualFIB(rowID):
     fibAI = ""
-    sql = f"SELECT Question, qAnswer, userAnswer from {st.session_state.examFinalTable} where ID = {rowID}"
+    sql = f"SELECT Question, qAnswer, userAnswer from {st.session_state[K.examFinalTable]} where ID = {rowID}"
     fibRow = execute_sql(cur, sql)[0]
     fibQues = fibRow[0]
     userAP = fibRow[2].split(";")
@@ -4106,15 +4116,15 @@ def cleanStaleAnswerKeys(qid):
 def changeCurQues(step, cQuesCount):
     # 切题前把当前答案落库, 这样作答本身可以零写库
     flushPendingAnswer()
-    st.session_state.curQues += step
-    if st.session_state.curQues < 1:
-        st.session_state.curQues = 1
-    elif st.session_state.curQues > cQuesCount:
-        st.session_state.curQues = cQuesCount
+    st.session_state[K.curQues] += step
+    if st.session_state[K.curQues] < 1:
+        st.session_state[K.curQues] = 1
+    elif st.session_state[K.curQues] > cQuesCount:
+        st.session_state[K.curQues] = cQuesCount
 
 
 def quesGoto():
-    chosen = st.session_state.get("chosenID")
+    chosen = st.session_state.get(K.chosenID)
     if chosen is None:
         return
     qid = chosen
@@ -4124,8 +4134,8 @@ def quesGoto():
     if qid is None:
         return
     flushPendingAnswer()
-    st.session_state.goto = True
-    st.session_state.curQues = int(qid)
+    st.session_state[K.goto] = True
+    st.session_state[K.curQues] = int(qid)
 
 
 _COUNTDOWN_TEMPLATE_CACHE = {}
@@ -4136,9 +4146,9 @@ def loadCountdownTemplate(countdownType):
     if countdownType in _COUNTDOWN_TEMPLATE_CACHE:
         return _COUNTDOWN_TEMPLATE_CACHE[countdownType]
     if countdownType == "Flip":
-        text = open("./MyComponentsScript/Countdown-NoFlip.txt", "r", encoding="utf-8").read()
+        text = open(f"{COMPONENTS}/Countdown-NoFlip.txt", "r", encoding="utf-8").read()
     elif countdownType == "Circle":
-        text = open("./MyComponentsScript/Countdown-Circle.txt", "r", encoding="utf-8").read()
+        text = open(f"{COMPONENTS}/Countdown-Circle.txt", "r", encoding="utf-8").read()
     else:
         text = ""
     _COUNTDOWN_TEMPLATE_CACHE[countdownType] = text
@@ -4152,10 +4162,10 @@ def renderExamCountdownBar():
     计时器也就不会"重置"。主脚本重跑(切场次/交卷弹窗等)时才用当下剩余秒数重建一次。
     """
     flagTime = bool(cachedParam("显示考试时间"))
-    if st.session_state.examType != "exam" and not flagTime:
+    if st.session_state[K.examType] != "exam" and not flagTime:
         return
     examTimeLimit = int(cachedParam("考试时间") * 60)
-    remainingTime = max(0, examTimeLimit - int(time.time() - st.session_state.examStartTime))
+    remainingTime = max(0, examTimeLimit - int(time.time() - st.session_state[K.examStartTime]))
     remindTimeText = loadCountdownTemplate("Circle")
     if remindTimeText == "":
         return
@@ -4163,24 +4173,24 @@ def renderExamCountdownBar():
     with cTime:
         st.iframe(remindTimeText.replace("remindTime", f'"{remainingTime}"'), height=94)
     with cTip:
-        st.caption(f":blue[当前场次:] {st.session_state.examName}　|　:red[考试期间请勿刷新页面]")
+        st.caption(f":blue[当前场次:] {st.session_state[K.examName]}　|　:red[考试期间请勿刷新页面]")
         st.caption("剩余时间以左上角计时器为准，超时后系统将强制交卷。")
 
 
 def displayTimeCountdown(answeredCount=None, unansweredCount=None):
     """答题区顶部统计 + 超时检查(倒计时 iframe 已移到 fragment 外的 renderExamCountdownBar)"""
     flagTime = bool(cachedParam("显示考试时间"))
-    if st.session_state.examType == "exam" or flagTime:
+    if st.session_state[K.examType] == "exam" or flagTime:
         examTimeLimit = int(cachedParam("考试时间") * 60)
-        remainingTime = examTimeLimit - (int(time.time() - st.session_state.examStartTime))
+        remainingTime = examTimeLimit - (int(time.time() - st.session_state[K.examStartTime]))
         if remainingTime < 0:
-            if st.session_state.examType == "exam":
+            if st.session_state[K.examType] == "exam":
                 # 不能在这里直接 calcScore(): 本函数运行在答题区 fragment 内, 会在 fragment 内打开成绩弹窗
-                st.session_state.calcScore = True
-                st.session_state.forceSubmit = True
+                st.session_state[K.calcScore] = True
+                st.session_state[K.forceSubmit] = True
                 st.rerun(scope="app")
             else:
-                st.session_state.examStartTime = int(time.time())
+                st.session_state[K.examStartTime] = int(time.time())
         elif remainingTime < 900:
             st.warning(f"⚠️ :red[考试剩余时间已不足{int(remainingTime / 60) + 1}分钟, 请抓紧时间完成考试!]")
     info1, info2, info3 = st.columns(3)
@@ -4192,22 +4202,22 @@ def displayTimeCountdown(answeredCount=None, unansweredCount=None):
     info1.metric(label="已答题", value=answeredCount)
     info2.metric(label="未答题", value=unansweredCount)
     info3.metric(label="总题数", value=answeredCount + unansweredCount)
-    style_metric_cards(border_left_color=st.session_state.tooltipColor)
+    style_metric_cards(border_left_color=st.session_state[K.tooltipColor])
 
 
 def displaySmallTime():
-    st.iframe(open("./MyComponentsScript/Clock-Small.txt", "r", encoding="utf-8").read(), height=34)
+    st.iframe(open(f"{COMPONENTS}/Clock-Small.txt", "r", encoding="utf-8").read(), height=34)
 
 
 def displaySmallClock():
-    st.iframe(open("./MyComponentsScript/Clock-Number.txt", "r", encoding="utf-8").read(), height=30)
+    st.iframe(open(f"{COMPONENTS}/Clock-Number.txt", "r", encoding="utf-8").read(), height=30)
 
 
 @st.fragment
 def displayVisitCounter():
     sql = "SELECT pyLM from verinfo where pyFile = 'visitcounter'"
     visitcount = execute_sql(cur, sql)[0][0]
-    countScript = (open("./MyComponentsScript/FlipNumber.txt", "r", encoding="utf-8").read()).replace("visitcount", str(visitcount))
+    countScript = (open(f"{COMPONENTS}/FlipNumber.txt", "r", encoding="utf-8").read()).replace("visitcount", str(visitcount))
     st.iframe(countScript, height=40)
 
 
@@ -4247,13 +4257,13 @@ def getAppVerInfo():
 
 @st.fragment
 def displayAppInfo(txt_height=400):
-    infoStr = open("./MyComponentsScript/glowintext.txt", "r", encoding="utf-8").read()
+    infoStr = open(f"{COMPONENTS}/glowintext.txt", "r", encoding="utf-8").read()
     infoStr = infoStr.replace("软件名称", APPNAME_CN)
     verinfo, verLM, likeCM = getAppVerInfo()
     infoStr = infoStr.replace("软件版本", f"软件版本: {APP_VERSION} building {verinfo}")
     infoStr = infoStr.replace("更新时间", f"更新时间: {time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))}")
     #infoStr = infoStr.replace("用户评价", f"用户评价: {EMOJI[int(likeCM) - 1][0]} {likeCM} I feel {EMOJI[int(likeCM) - 1][1]}")
-    update_type, update_content = get_update_content(f"./CHANGELOG.md")
+    update_type, update_content = get_update_content(f"{CHANGELOG_FILE}")
     infoStr = infoStr.replace("更新内容", f"更新内容: {update_type} - {update_content}")
     st.iframe(infoStr, height=txt_height)
 
@@ -4264,13 +4274,13 @@ def displayAppInfo_static():
     verinfo, verLM, likeCM = getAppVerInfo()
     st.markdown(f"<font face='微软雅黑' size=5><center>软件版本: {APP_VERSION} building {verinfo}</center></font>", unsafe_allow_html=True)
     st.markdown(f"<font face='微软雅黑' size=3><center>更新时间: {time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))}</center></font>", unsafe_allow_html=True)
-    update_type, update_content = get_update_content(f"./CHANGELOG.md")
+    update_type, update_content = get_update_content(f"{CHANGELOG_FILE}")
     st.markdown(f"<font face='微软雅黑' color=blue size=4><center>更新内容: {update_type} - {update_content}</center></font>", unsafe_allow_html=True)
 
 
 @st.fragment
 def changelog():
-    changelogInfo = open("./CHANGELOG.md", "r", encoding="utf-8").read()
+    changelogInfo = open(f"{CHANGELOG_FILE}", "r", encoding="utf-8").read()
     st.markdown(changelogInfo)
 
 
@@ -4280,10 +4290,10 @@ def submit_dialog(prompt):
     buttonSubmit = st.button("确定")
     buttonCancel = st.button("取消")
     if buttonSubmit:
-        st.session_state.calcScore = True
+        st.session_state[K.calcScore] = True
         st.rerun(scope="app")
     elif buttonCancel:
-        st.session_state.calcScore = False
+        st.session_state[K.calcScore] = False
         st.rerun(scope="app")
 
 
@@ -4312,44 +4322,44 @@ def renderExamArea():
     displayTimeCountdown(cpCount, quesCount - cpCount)
     qcol1, qcol2, qcol3, qcol4 = st.columns(4)
     preButton, nextButton, submitButton = False, False, False
-    #st.write(f"Cur:{st.session_state.curQues} Comp:{st.session_state.flagCompleted}")
-    if st.session_state.flagCompleted:
-        if st.session_state.curQues == 1:
+    #st.write(f"Cur:{st.session_state[K.curQues]} Comp:{st.session_state[K.flagCompleted]}")
+    if st.session_state[K.flagCompleted]:
+        if st.session_state[K.curQues] == 1:
             preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
         else:
             preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
-        if st.session_state.curQues == quesCount:
+        if st.session_state[K.curQues] == quesCount:
             nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
         else:
             nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
         submitButton = qcol1.button("交卷", icon=":material/publish:")
-    elif st.session_state.confirmSubmit:
+    elif st.session_state[K.confirmSubmit]:
         preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
         nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
         submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
-    elif st.session_state.curQues == 0:
+    elif st.session_state[K.curQues] == 0:
         preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
         nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
         submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
-    elif st.session_state.curQues == 1:
+    elif st.session_state[K.curQues] == 1:
         preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
         nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
         submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
-    elif st.session_state.curQues == quesCount:
+    elif st.session_state[K.curQues] == quesCount:
         preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
         nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
         submitButton = qcol1.button("交卷", icon=":material/publish:")
-        st.session_state.flagCompleted = True
-    elif 1 < st.session_state.curQues < quesCount:
+        st.session_state[K.flagCompleted] = True
+    elif 1 < st.session_state[K.curQues] < quesCount:
         preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
         nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
         submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
     # 答题卡: 按题号固定排序, 作答后不再整表重排; 同样就地渲染, 不再回填占位
     iCol1, iCol2 = st.columns(2)
     # 跳转目标一旦作答, 立即清空下拉选中, 避免显示"未作答"这类过期状态
-    chosenCard = st.session_state.get("chosenID")
+    chosenCard = st.session_state.get(K.chosenID)
     if chosenCard not in cardIDs or chosenCard in doneIDs:
-        st.session_state.chosenID = None
+        st.session_state[K.chosenID] = None
     if cpCount == quesCount:
         iCol1.caption(":orange[作答提示: 全部题目已作答]")
     elif quesCount - cpCount > 40:
@@ -4369,14 +4379,14 @@ def renderExamArea():
         key="chosenID",
     )
     st.divider()
-    if not st.session_state.confirmSubmit:
-        if st.session_state.curQues == 0:
+    if not st.session_state[K.confirmSubmit]:
+        if st.session_state[K.curQues] == 0:
             currentRow = rows[0] if rows else None
         else:
-            currentRow = next((each for each in rows if int(each[0]) == int(st.session_state.curQues)), None)
+            currentRow = next((each for each in rows if int(each[0]) == int(st.session_state[K.curQues])), None)
         if currentRow is not None:
-            if st.session_state.goto:
-                st.session_state.goto = False
+            if st.session_state[K.goto]:
+                st.session_state[K.goto] = False
                 st.write("#### :blue[跳转到指定题号: ]")
             # 用内存答案覆盖库内答案, 保证作答后回显/统计立刻正确
             exam(rowWithAnswer(currentRow))
@@ -4384,7 +4394,7 @@ def renderExamArea():
             # 交卷前先把内存答案落库, 主脚本打开的弹窗要读库
             flushPendingAnswer()
             # dialog 由主脚本打开: 在 fragment 内打开 dialog 可能导致弹窗不显示
-            st.session_state.pendingSubmit = True
+            st.session_state[K.pendingSubmit] = True
             st.rerun(scope="app")
         preButton, nextButton, submitButton = False, False, False
 
@@ -4414,9 +4424,9 @@ def addExamIDD():
                 # 查询数据库中是否已经存在该考试名称和站点
                 sql = "SELECT ID from examidd where examName = %s and StationCN = %s"
                 # 如果不存在，则插入新的考试场次
-                if not execute_sql(cur, sql, (examName, st.session_state.StationCN)):
+                if not execute_sql(cur, sql, (examName, st.session_state[K.StationCN])):
                     sql = "INSERT INTO examidd(examName, validDate, StationCN) VALUES(%s, %s, %s)"
-                    execute_sql_and_commit(conn, cur, sql, (examName, examDate, st.session_state.StationCN))
+                    execute_sql_and_commit(conn, cur, sql, (examName, examDate, st.session_state[K.StationCN]))
                     # 设置操作成功标志
                     flagSuccess = True
                     # 清空itemArea
@@ -4431,7 +4441,7 @@ def addExamIDD():
     # 如果操作成功，则进行后续处理
     if flagSuccess:
         # 查询数据库中是否成功添加了新的考试场次
-        sql = f"SELECT ID from examidd where examName = '{examName}' and StationCN = '{st.session_state.StationCN}'"
+        sql = f"SELECT ID from examidd where examName = '{examName}' and StationCN = '{st.session_state[K.StationCN]}'"
         if execute_sql(cur, sql):
             # 显示成功信息
             st.success(f"考试场次: [{examName}] 有效期: [{examDateStr} 23:59:59] 添加成功")
@@ -4547,7 +4557,7 @@ def addUser():
         # 在第二列中创建一个文本输入框，用于输入用户姓名
         userCName = col2.text_input("用户姓名", max_chars=10, autocomplete="name", help="请输入用户中文姓名")
         # 创建一个下拉选择器，用于选择站室
-        defaultIndex = stationCName.index(st.session_state.StationCN) if st.session_state.StationCN in stationCName else 0
+        defaultIndex = stationCName.index(st.session_state[K.StationCN]) if st.session_state[K.StationCN] in stationCName else 0
         station = st.selectbox("站室", stationCName, index=defaultIndex)
         # 创建一个密码输入框，用于输入密码
         userPassword1 = st.text_input("设置密码", max_chars=8, type="password", autocomplete="off", help="设置用户密码")
@@ -4620,7 +4630,7 @@ def updateDAParam(updateParamType):
     for key in st.session_state.keys():
         if key.startswith("dasetup_"):
             upID = key[key.find("_") + 1:]
-            sql = f"UPDATE setup_{st.session_state.StationCN} SET param = {int(st.session_state[key])} WHERE ID = {upID}"
+            sql = f"UPDATE setup_{st.session_state[K.StationCN]} SET param = {int(st.session_state[key])} WHERE ID = {upID}"
             execute_sql_and_commit(conn, cur, sql)
     st.success(f"{updateParamType} 参数更新成功")
     updateKeyAction("考试参数更新")
@@ -4628,52 +4638,52 @@ def updateDAParam(updateParamType):
 
 def updateSwitchOption(quesType):
     if st.session_state[quesType]:
-        sql = f"UPDATE setup_{st.session_state.StationCN} set param = 1 where paramName = '{quesType}'"
+        sql = f"UPDATE setup_{st.session_state[K.StationCN]} set param = 1 where paramName = '{quesType}'"
     else:
-        sql = f"UPDATE setup_{st.session_state.StationCN} set param = 0 where paramName = '{quesType}'"
+        sql = f"UPDATE setup_{st.session_state[K.StationCN]} set param = 0 where paramName = '{quesType}'"
     execute_sql_and_commit(conn, cur, sql)
     if quesType == "测试模式":
-        st.session_state.debug = bool(st.session_state[quesType])
+        st.session_state[K.debug] = bool(st.session_state[quesType])
     if quesType == "时钟样式":
-        st.session_state.clockType = bool(st.session_state[quesType])
+        st.session_state[K.clockType] = bool(st.session_state[quesType])
     #st.success(f"{quesType} 设置更新成功")
 
 
 def setupReset():
-    execute_sql_and_commit(conn, cur, sql=f"DELETE from setup_{st.session_state.StationCN} where ID > 0")
-    sql = f"INSERT INTO setup_{st.session_state.StationCN}(paramName, param, paramType) SELECT paramName, param, paramType from setup_默认"
+    execute_sql_and_commit(conn, cur, sql=f"DELETE from setup_{st.session_state[K.StationCN]} where ID > 0")
+    sql = f"INSERT INTO setup_{st.session_state[K.StationCN]}(paramName, param, paramType) SELECT paramName, param, paramType from setup_默认"
     execute_sql_and_commit(conn, cur, sql)
-    sql = f"UPDATE questionaff set chapterRatio = 10, examChapterRatio = 10 where StationCN = '{st.session_state.StationCN}' and (chapterName = '公共题库' or chapterName = '错题集')"
+    sql = f"UPDATE questionaff set chapterRatio = 10, examChapterRatio = 10 where StationCN = '{st.session_state[K.StationCN]}' and (chapterName = '公共题库' or chapterName = '错题集')"
     execute_sql_and_commit(conn, cur, sql)
-    sql = f"UPDATE questionaff set chapterRatio = 5, examChapterRatio = 5 where StationCN = '{st.session_state.StationCN}' and chapterName <> '公共题库' and chapterName <> '错题集'"
+    sql = f"UPDATE questionaff set chapterRatio = 5, examChapterRatio = 5 where StationCN = '{st.session_state[K.StationCN]}' and chapterName <> '公共题库' and chapterName <> '错题集'"
     execute_sql_and_commit(conn, cur, sql)
     st.success("所有设置已重置")
     updateKeyAction("重置所有设置")
 
 
 def updateAIModel():
-    sql = f"UPDATE setup_{st.session_state.StationCN} set param = 0 where paramType = 'others' and paramName like '%大模型'"
+    sql = f"UPDATE setup_{st.session_state[K.StationCN]} set param = 0 where paramType = 'others' and paramName like '%大模型'"
     execute_sql_and_commit(conn, cur, sql)
-    sql = f"UPDATE setup_{st.session_state.StationCN} set param = 1 where paramType = 'others' and paramName = '{st.session_state.AIModel}'"
+    sql = f"UPDATE setup_{st.session_state[K.StationCN]} set param = 1 where paramType = 'others' and paramName = '{st.session_state[K.AIModel]}'"
     execute_sql_and_commit(conn, cur, sql)
-    st.success(f"LLM大模型已设置为{st.session_state.AIModel}")
+    st.success(f"LLM大模型已设置为{st.session_state[K.AIModel]}")
 
 
 @st.fragment
 def updateAIModel2(AIOption, AIOptionIndex):
-    sql = f"UPDATE setup_{st.session_state.StationCN} set param = 0 where paramType = 'others' and paramName like '%大模型'"
+    sql = f"UPDATE setup_{st.session_state[K.StationCN]} set param = 0 where paramType = 'others' and paramName like '%大模型'"
     execute_sql_and_commit(conn, cur, sql)
-    sql = f"UPDATE setup_{st.session_state.StationCN} set param = 1 where paramType = 'others' and paramName = '{AIOption[AIOptionIndex]}'"
+    sql = f"UPDATE setup_{st.session_state[K.StationCN]} set param = 1 where paramType = 'others' and paramName = '{AIOption[AIOptionIndex]}'"
     execute_sql_and_commit(conn, cur, sql)
     # 默认模型已变, 让大模型列表缓存失效
-    st.session_state.pop("aiOptionCache", None)
+    st.session_state.pop(K.aiOptionCache, None)
 
 
 def ensureAIModelSubParams():
     # 每个会话只需确认一次, 否则每次作答渲染都要多跑两条 SELECT
-    if st.session_state.get("aiSubParamsReady"):
+    if st.session_state.get(K.aiSubParamsReady):
         return
-    tableName = quote_identifier(f"setup_{st.session_state.StationCN}")
+    tableName = quote_identifier(f"setup_{st.session_state[K.StationCN]}")
     for paramName in ("千问解析模式", "DeepSeek解析模式"):
         if not execute_sql(cur, f"SELECT ID FROM {tableName} WHERE paramName = %s", (paramName,)):
             execute_sql_and_commit(
@@ -4681,11 +4691,11 @@ def ensureAIModelSubParams():
                 f"INSERT INTO {tableName}(paramName, param, paramType) VALUES(%s, %s, %s)",
                 (paramName, 0, "others"),
             )
-    st.session_state.aiSubParamsReady = True
+    st.session_state[K.aiSubParamsReady] = True
 
 
 def updateAIModelSetting(providerParamName, subParamName="", subParamValue=0):
-    tableName = quote_identifier(f"setup_{st.session_state.StationCN}")
+    tableName = quote_identifier(f"setup_{st.session_state[K.StationCN]}")
     execute_sql_and_commit(
         conn, cur,
         f"UPDATE {tableName} SET param = 0 WHERE paramType = 'others' AND paramName LIKE '%大模型'",
@@ -4702,8 +4712,8 @@ def updateAIModelSetting(providerParamName, subParamName="", subParamValue=0):
             (int(subParamValue), subParamName),
         )
     # 模型/解析模式已变更, 让会话里的参数缓存与大模型列表缓存失效
-    st.session_state.pop("aiOptionCache", None)
-    st.session_state.pop("paramCache", None)
+    st.session_state.pop(K.aiOptionCache, None)
+    st.session_state.pop(K.paramCache, None)
 
 
 def highlight_max(x, forecolor='black', backcolor='yellow'):
@@ -4726,12 +4736,12 @@ def queryExamAnswer(tablename):
         searchButton = st.button("查询")
         if searchButton:
             if len(options) == 2:
-                sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, userAnswer, ID from " + tablename + " where userAnswer <> '' and userName = " + str(st.session_state.userName) + " order by ID"
+                sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, userAnswer, ID from " + tablename + " where userAnswer <> '' and userName = " + str(st.session_state[K.userName]) + " order by ID"
             elif len(options) == 1:
                 if options[0] == "对题":
-                    sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, userAnswer, ID from " + tablename + " where userAnswer <> '' and qAnswer = userAnswer and userName = " + str(st.session_state.userName) + " order by ID"
+                    sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, userAnswer, ID from " + tablename + " where userAnswer <> '' and qAnswer = userAnswer and userName = " + str(st.session_state[K.userName]) + " order by ID"
                 elif options[0] == "错题":
-                    sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, userAnswer, ID from " + tablename + " where userAnswer <> '' and qAnswer <> userAnswer and userName = " + str(st.session_state.userName) + " order by ID"
+                    sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, userAnswer, ID from " + tablename + " where userAnswer <> '' and qAnswer <> userAnswer and userName = " + str(st.session_state[K.userName]) + " order by ID"
                 else:
                     sql = ""
             else:
@@ -4801,7 +4811,7 @@ def queryExamResult():
     searchOption = []
 
     # 构建SQL查询语句
-    sql = f"SELECT ID, examName from examidd where StationCN = '{st.session_state.StationCN}' order by ID"
+    sql = f"SELECT ID, examName from examidd where StationCN = '{st.session_state[K.StationCN]}' order by ID"
     # 执行SQL查询
     rows = execute_sql(cur, sql)
 
@@ -4877,7 +4887,7 @@ def queryExamResultUsers():
     ExamNamePack = []
 
     # 构建SQL查询语句，获取指定站室的考试名称
-    sql = f"SELECT ID, examName from examidd where StationCN = '{st.session_state.StationCN}' order by ID"
+    sql = f"SELECT ID, examName from examidd where StationCN = '{st.session_state[K.StationCN]}' order by ID"
     # 执行SQL查询，获取考试名称
     rows = execute_sql(cur, sql)
 
@@ -4906,12 +4916,12 @@ def queryExamResultUsers():
 
             # 根据用户选择的查询类型构建不同的SQL查询语句
             if len(options) == 2:
-                sql = "SELECT userName, userCName, StationCN from users where StationCN = '" + st.session_state.StationCN + "' and userType <> 'supervisor' order by ID"
+                sql = "SELECT userName, userCName, StationCN from users where StationCN = '" + st.session_state[K.StationCN] + "' and userType <> 'supervisor' order by ID"
             elif len(options) == 1:
                 if options[0] == "已参加考试":
-                    sql = "SELECT users.userName, users.userCName, users.StationCN from users, examresult where users.userType <> 'supervisor' and examresult.examName = '" + searchExamName + "' and examresult.userName = users.userName and users.StationCN = '" + st.session_state.StationCN + "'"
+                    sql = "SELECT users.userName, users.userCName, users.StationCN from users, examresult where users.userType <> 'supervisor' and examresult.examName = '" + searchExamName + "' and examresult.userName = users.userName and users.StationCN = '" + st.session_state[K.StationCN] + "'"
                 elif options[0] == "未参加考试":
-                    sql = "SELECT userName, userCName, StationCN from users where userType <> 'supervisor' and userName not in (SELECT users.userName from users, examresult where examresult.examName = '" + searchExamName + "' and examresult.userName = users.userName) and StationCN = '" + st.session_state.StationCN + "'"
+                    sql = "SELECT userName, userCName, StationCN from users where userType <> 'supervisor' and userName not in (SELECT users.userName from users, examresult where examresult.examName = '" + searchExamName + "' and examresult.userName = users.userName) and StationCN = '" + st.session_state[K.StationCN] + "'"
 
             # 执行SQL查询，获取用户信息
             rows = execute_sql(cur, sql)
@@ -4955,7 +4965,7 @@ def queryExamResultUsers():
 
 
 def verifyUserPW(vUserName, vUserPW):
-    st.session_state.userPwRecheck = False
+    st.session_state[K.userPwRecheck] = False
     vUserEncPW = ""
     sql = f"SELECT userPassword from users where userName = {vUserName}"
     pwTable = execute_sql(cur, sql)
@@ -4963,9 +4973,9 @@ def verifyUserPW(vUserName, vUserPW):
         vUserEncPW = pwTable[0][0]
         vUserDecPW = getUserEDKeys(vUserEncPW, "dec")
         if vUserPW == vUserDecPW:
-            st.session_state.userPwRecheck = True
+            st.session_state[K.userPwRecheck] = True
 
-    return st.session_state.userPwRecheck, vUserEncPW
+    return st.session_state[K.userPwRecheck], vUserEncPW
 
 
 def resetPassword():
@@ -4973,7 +4983,7 @@ def resetPassword():
     st.subheader(":orange[密码重置及更改账户类型]", divider="red")
 
     # 检查是否需要重置用户信息
-    if st.session_state.userPwRecheck:
+    if st.session_state[K.userPwRecheck]:
         # 显示重置用户信息提示
         st.write(":red[**重置用户信息**]")
 
@@ -5015,7 +5025,7 @@ def resetPassword():
             # 检查是否点击了重置按钮并选择了重置类型
             if btnResetUserPW and (rOption1 or rOption2):
                 st.button("确认重置", type="secondary", on_click=actionResetUserPW, args=(rUserName, rOption1, rOption2, rUserType,))
-                st.session_state.userPwRecheck = False
+                st.session_state[K.userPwRecheck] = False
             # 如果未选择任何重置类型，显示警告
             elif not rOption1 and not rOption2:
                 st.warning("请选择重置类型")
@@ -5026,7 +5036,7 @@ def resetPassword():
         # 检查是否输入了密码
         if vUserPW:
             # 验证密码
-            if verifyUserPW(st.session_state.userName, vUserPW)[0]:
+            if verifyUserPW(st.session_state[K.userName], vUserPW)[0]:
                 st.rerun()
             # 如果密码错误，显示错误提示
             else:
@@ -5078,7 +5088,7 @@ def displayKeyAction():
     st.subheader(":violet[操作日志]", divider="red")
 
     # 检查会话状态中的用户密码是否已重新检查
-    if st.session_state.userPwRecheck:
+    if st.session_state[K.userPwRecheck]:
         # 构造SQL查询语句，从keyactionlog表中查询操作日志
         sql = "SELECT userName, userCName, StationCN, userAction, FROM_UNIXTIME(actionDate) from keyactionlog order by actionDate DESC"
         # 执行SQL查询
@@ -5095,7 +5105,7 @@ def displayKeyAction():
         # 如果用户输入密码
         if vUserPW:
             # 验证用户密码
-            if verifyUserPW(st.session_state.userName, vUserPW)[0]:
+            if verifyUserPW(st.session_state[K.userName], vUserPW)[0]:
                 # 密码验证成功，重新运行函数
                 st.rerun()
             else:
@@ -5109,7 +5119,7 @@ def getAllStations():
     rows = execute_sql(cur, sql)
     for row in rows:
         STATIONPACK.append(row[0])
-        if st.session_state.StationCN == row[0]:
+        if st.session_state[K.StationCN] == row[0]:
             stationIndex = rows.index(row)
 
     return STATIONPACK, stationIndex
@@ -5393,20 +5403,20 @@ def demo4():
         st.error("未找到 Demo/project_qa_kb.json，请检查知识库数据文件。")
         return
 
-    if "project_qa_mode" not in st.session_state:
-        st.session_state.project_qa_mode = "稳定问答"
-    if "project_qa_messages" not in st.session_state:
-        st.session_state.project_qa_messages = []
-    if "project_rag_messages" not in st.session_state:
-        st.session_state.project_rag_messages = []
+    if K.project_qa_mode not in st.session_state:
+        st.session_state[K.project_qa_mode] = "稳定问答"
+    if K.project_qa_messages not in st.session_state:
+        st.session_state[K.project_qa_messages] = []
+    if K.project_rag_messages not in st.session_state:
+        st.session_state[K.project_rag_messages] = []
 
     def submit_project_qa(question):
         question = str(question or "").strip()
         if not question:
             return
         answer, sources, matched = project_qa_answer(question, items)
-        st.session_state.project_qa_messages.append({"role": "user", "content": question})
-        st.session_state.project_qa_messages.append({
+        st.session_state[K.project_qa_messages].append({"role": "user", "content": question})
+        st.session_state[K.project_qa_messages].append({
             "role": "assistant",
             "content": answer,
             "sources": sources,
@@ -5420,8 +5430,8 @@ def demo4():
             return
         with st.spinner("正在检索项目资料并调用 Qwen 生成回答..."):
             result = project_rag.rag_answer(question)
-        st.session_state.project_rag_messages.append({"role": "user", "content": question})
-        st.session_state.project_rag_messages.append({
+        st.session_state[K.project_rag_messages].append({"role": "user", "content": question})
+        st.session_state[K.project_rag_messages].append({
             "role": "assistant",
             "content": result.get("answer", ""),
             "references": result.get("references", []),
@@ -5447,7 +5457,7 @@ def demo4():
         metricCols[3].metric("状态", "已建立" if status.get("exists") else "未建立")
         if not status.get("exists"):
             st.warning("尚未找到 RAG 索引，请重建知识索引后再提问。")
-        if st.session_state.get("userType") == "admin":
+        if st.session_state.get(K.userType) == "admin":
             if st.button("重建知识索引", key="project_rag_rebuild"):
                 try:
                     with st.spinner("正在读取文档并生成向量索引..."):
@@ -5465,9 +5475,9 @@ def demo4():
     with clearCol:
         if st.button("清空对话", key=f"project_qa_clear_{mode}"):
             if mode == "稳定问答":
-                st.session_state.project_qa_messages = []
+                st.session_state[K.project_qa_messages] = []
             else:
-                st.session_state.project_rag_messages = []
+                st.session_state[K.project_rag_messages] = []
             st.rerun()
 
     filteredItems = items if selectedCategory == "全部" else [
@@ -5486,7 +5496,7 @@ def demo4():
                     submit_project_rag(question)
 
     st.divider()
-    messages = st.session_state.project_qa_messages if mode == "稳定问答" else st.session_state.project_rag_messages
+    messages = st.session_state[K.project_qa_messages] if mode == "稳定问答" else st.session_state[K.project_rag_messages]
     if not messages:
         with st.chat_message("assistant"):
             if mode == "稳定问答":
@@ -5531,7 +5541,7 @@ def wrongBookAnalysis():
     with col2:
         st.markdown("**分析依据**: 错题章节、题型、题干、标准答案、用户答案、错误频次及已有解析为主；学习记录、题型设置、积分和考试结果作为辅助。\n\n点击“生成/更新画像”后，A.I. 返回结构化 JSON，系统保存画像并以 Markdown 展示。")
 
-    savedProfile = getUserAbilityProfile(st.session_state.userName)
+    savedProfile = getUserAbilityProfile(st.session_state[K.userName])
     if savedProfile:
         with st.expander("已保存的个人能力画像", expanded=False):
             st.caption(f"更新时间: {savedProfile.get('generatedAt', '未知')}")
@@ -5549,8 +5559,8 @@ def wrongBookAnalysis():
         "FROM morepractise m WHERE m.userName = %s AND m.WrongTime >= 1 "
         "ORDER BY m.WrongTime DESC, chapterName, m.ID"
     )
-    rows = execute_sql(cur, sql, (st.session_state.userName,))
-    sourceText, hasSourceData = buildProfileDataSourceText(st.session_state.userName)
+    rows = execute_sql(cur, sql, (st.session_state[K.userName],))
+    sourceText, hasSourceData = buildProfileDataSourceText(st.session_state[K.userName])
     if not rows and not hasSourceData:
         st.info("当前用户暂无错题和其他学习数据, 暂无法生成画像")
         return
@@ -5645,9 +5655,9 @@ def wrongBookAnalysis():
 
     profile = normalizeAbilityProfile(
         profileJson,
-        st.session_state.userName,
-        st.session_state.userCName,
-        st.session_state.StationCN,
+        st.session_state[K.userName],
+        st.session_state[K.userCName],
+        st.session_state[K.StationCN],
         analysisText,
     )
     savedProfile = saveUserAbilityProfile(profile)
@@ -5665,7 +5675,7 @@ def wrongBookAnalysis():
 
 
 def displayUserManual():
-    pdfFile = "./Demo/ETest使用手册.pdf"
+    pdfFile = f"{DEMO}/ETest使用手册.pdf"
     with open(pdfFile, "rb") as f:
         pdf_bytes = f.read()
     st.download_button("下载使用手册", data=pdf_bytes, file_name=os.path.basename(pdfFile), mime="application/pdf")
@@ -5713,40 +5723,34 @@ def ENCYPassword():
         st.markdown(f"**加密后的密码为: {enc_pwd}**")
 
 
-global APPNAME_CN, APPNAME_EN, EMOJI, STATIONPACK
 conn = get_connection()
 cur = conn.cursor()
 _ensure_question_audit_column(conn, cur)
 
-if st.session_state.get('pending_login_token'):
-    ls_set(LOGIN_TOKEN_KEY, st.session_state.pop('pending_login_token'))
+if st.session_state.get(K.pending_login_token):
+    ls_set(LOGIN_TOKEN_KEY, st.session_state.pop(K.pending_login_token))
 
-st.logo("./Images/etest-logo.png", icon_image="./Images/exam2.png", size="medium")
-
-APPNAME_CN = "调控中心安全生产业务考培系统"
-APPNAME_EN = 'E-Test'
-APP_VERSION = "1.0"
-EMOJI = [["🥺", "very sad!"], ["😣", "bad!"], ["😋", "not bad!"], ["😊", "happy!"], ["🥳", "fab, thank u so much!"]]
+st.logo(f"{IMAGES}/etest-logo.png", icon_image=f"{IMAGES}/exam2.png", size="medium")
 
 selected = None
-if "logged_in" not in st.session_state:
-    st.session_state.logged_in = False
-if not st.session_state.logged_in:
-    if st.session_state.pop('skip_login_restore', False):
+if K.logged_in not in st.session_state:
+    st.session_state[K.logged_in] = False
+if not st.session_state[K.logged_in]:
+    if st.session_state.pop(K.skip_login_restore, False):
         ls_remove(LOGIN_TOKEN_KEY)
         login()
     elif not restore_login_from_token():
         login()
 
-if st.session_state.logged_in:
-    st.session_state.clockType = bool(getParam("时钟样式", st.session_state.StationCN))
-    st.session_state.debug = bool(getParam("测试模式", st.session_state.StationCN))
+if st.session_state[K.logged_in]:
+    st.session_state[K.clockType] = bool(getParam("时钟样式", st.session_state[K.StationCN]))
+    st.session_state[K.debug] = bool(getParam("测试模式", st.session_state[K.StationCN]))
     with st.sidebar:
-        if st.session_state.clockType:
+        if st.session_state[K.clockType]:
             displaySmallTime()
         else:
             displaySmallClock()
-        if st.session_state.examType == "exam":
+        if st.session_state[K.examType] == "exam":
             examMenuItems = [
                 sac.MenuItem('主页', icon='house'),
                 sac.MenuItem('功能', icon='grid-3x3-gap', children=[
@@ -5754,7 +5758,7 @@ if st.session_state.logged_in:
                     sac.MenuItem('开始考试', icon='pencil-square'),
                 ]),
             ]
-            if st.session_state.userType in ("admin", "supervisor"):
+            if st.session_state[K.userType] in ("admin", "supervisor"):
                 examMenuItems.append(sac.MenuItem('管理', icon='gear', children=[
                     sac.MenuItem('培训看板', icon='bar-chart-line-fill'),
                     sac.MenuItem('数据录入', icon='database-add'),
@@ -5778,8 +5782,8 @@ if st.session_state.logged_in:
                 ]),
             ])
             selected = sac.menu(examMenuItems, open_all=True, height=500)
-        elif st.session_state.examType == "training":
-            if st.session_state.userType == "admin" or st.session_state.userType == 'supervisor':
+        elif st.session_state[K.examType] == "training":
+            if st.session_state[K.userType] == "admin" or st.session_state[K.userType] == 'supervisor':
                 selected = sac.menu([
                     sac.MenuItem('主页', icon='house'),
                     sac.MenuItem('功能', icon='grid-3x3-gap', children=[
@@ -5832,7 +5836,7 @@ if st.session_state.logged_in:
                         sac.MenuItem('关于...', icon='link-45deg'),
                     ]),
                 ], height=520)
-            elif st.session_state.userType == "user":
+            elif st.session_state[K.userType] == "user":
                 selected = sac.menu([
                     sac.MenuItem('主页', icon='house'),
                     sac.MenuItem('功能', icon='grid-3x3-gap', children=[
@@ -5862,48 +5866,48 @@ if st.session_state.logged_in:
                         sac.MenuItem('关于...', icon='link-45deg'),
                     ]),
                 ], height=520)
-        if st.session_state.userType == "supervisor":
+        if st.session_state[K.userType] == "supervisor":
             spv = getAllStations()
-            st.session_state.StationCN = st.selectbox("请选择站室", options=spv[0], index=spv[1])
-            sql = f"UPDATE users set StationCN = '{st.session_state.StationCN}' where userName = {st.session_state.userName}"
+            st.session_state[K.StationCN] = st.selectbox("请选择站室", options=spv[0], index=spv[1])
+            sql = f"UPDATE users set StationCN = '{st.session_state[K.StationCN]}' where userName = {st.session_state[K.userName]}"
             execute_sql_and_commit(conn, cur, sql)
             preExamTypeIndex = 0
-            if st.session_state.examType == "training":
+            if st.session_state[K.examType] == "training":
                 preExamTypeIndex = 0
-            elif st.session_state.examType == "exam":
+            elif st.session_state[K.examType] == "exam":
                 preExamTypeIndex = 1
             tmpExamType = st.selectbox("请选择模式类型", options=["练习", "考试"], index=preExamTypeIndex)
             if tmpExamType == "练习":
-                st.session_state.examType = "training"
-                st.session_state.examName = "练习题库"
-                st.session_state.examRandom = True
+                st.session_state[K.examType] = "training"
+                st.session_state[K.examName] = "练习题库"
+                st.session_state[K.examRandom] = True
             elif tmpExamType == "考试":
-                st.session_state.examType = "exam"
-                st.session_state.examRandom = bool(getParam("考试题库每次随机生成", st.session_state.StationCN))
-        st.write(f"### 姓名: :orange[{st.session_state.userCName}] 站室: :orange[{st.session_state.StationCN}]")
+                st.session_state[K.examType] = "exam"
+                st.session_state[K.examRandom] = bool(getParam("考试题库每次随机生成", st.session_state[K.StationCN]))
+        st.write(f"### 姓名: :orange[{st.session_state[K.userCName]}] 站室: :orange[{st.session_state[K.StationCN]}]")
         st.caption("📢:red[**考试时请不要刷新页面！**]")
         verinfo, verLM, likeCM = getAppVerInfo()
         st.caption(f"Ver.{APP_VERSION}.{verinfo}")
         #st.caption("**请使用 :red[[登出]] 功能退出页面, 否则会影响下次登录**")
     if selected != "密码重置" and selected != "用户状态" and selected != "操作日志":
-        st.session_state.userPwRecheck = False
+        st.session_state[K.userPwRecheck] = False
     if selected == "主页":
         # 版本统计已由 getAppVerInfo() 在本次重跑内统一刷新
         #displayAppInfo(400)
         displayAppInfo_static()
-        display_weather(get_station_ad_code(st.session_state.StationCN))
+        display_weather(get_station_ad_code(st.session_state[K.StationCN]))
         st.divider()
         #displayVisitCounter()
         displayVisitCounter_static()
     elif selected == "生成题库" or selected == "选择考试":
-        if st.session_state.examType == "training":
+        if st.session_state[K.examType] == "training":
             #st.write("### :red[生成练习题库]")
             #st.markdown("<font face='微软雅黑' color=blue size=20><center>**生成练习题库**</center></font>", unsafe_allow_html=True)
             st.markdown("### <font face='微软雅黑' color=teal><center>生成练习题库</center></font>", unsafe_allow_html=True)
-        elif st.session_state.examType == "exam":
+        elif st.session_state[K.examType] == "exam":
             #st.markdown("<font face='微软雅黑' color=red size=20><center>**选择考试**</center></font>", unsafe_allow_html=True)
             st.markdown("### <font face='微软雅黑' color=red><center>选择考试</center></font>", unsafe_allow_html=True)
-        if not st.session_state.examChosen or not st.session_state.calcScore:
+        if not st.session_state[K.examChosen] or not st.session_state[K.calcScore]:
             sql = "UPDATE verinfo set pyLM = 0 where pyFile = 'chapterChosenType'"
             execute_sql_and_commit(conn, cur, sql)
             training()
@@ -5912,7 +5916,7 @@ if st.session_state.logged_in:
     elif selected == "规章学习":
         regUI.regLearnPage(conn, cur)
     elif selected == "规章录入":
-        if st.session_state.userType in ("admin", "supervisor"):
+        if st.session_state[K.userType] in ("admin", "supervisor"):
             regUI.regAdminPage(conn, cur)
         else:
             st.error("无权访问")
@@ -5923,31 +5927,31 @@ if st.session_state.logged_in:
     elif selected == "专项练习卷":
         specialPractice()
     elif selected == "题库练习" or selected == "开始考试":
-        if st.session_state.examType == "exam":
-            updateActionUser(st.session_state.userName, "考试", st.session_state.loginTime)
-        elif st.session_state.examType == "training":
-            updateActionUser(st.session_state.userName, "练习", st.session_state.loginTime)
-        if "confirmSubmit" not in st.session_state:
-            st.session_state.confirmSubmit = False
-        if "examFinalTable" in st.session_state and "examName" in st.session_state and not st.session_state.confirmSubmit:
-            sql = f"SELECT userName, examName from examresult GROUP BY userName, examName HAVING Count(examName) >= {st.session_state.examLimit} and userName = {st.session_state.userName} and examName = '{st.session_state.examName}'"
-            if not execute_sql(cur, sql) or st.session_state.examType == "training":
-                if st.session_state.pop("forceSubmit", False):
+        if st.session_state[K.examType] == "exam":
+            updateActionUser(st.session_state[K.userName], "考试", st.session_state[K.loginTime])
+        elif st.session_state[K.examType] == "training":
+            updateActionUser(st.session_state[K.userName], "练习", st.session_state[K.loginTime])
+        if K.confirmSubmit not in st.session_state:
+            st.session_state[K.confirmSubmit] = False
+        if K.examFinalTable in st.session_state and K.examName in st.session_state and not st.session_state[K.confirmSubmit]:
+            sql = f"SELECT userName, examName from examresult GROUP BY userName, examName HAVING Count(examName) >= {st.session_state[K.examLimit]} and userName = {st.session_state[K.userName]} and examName = '{st.session_state[K.examName]}'"
+            if not execute_sql(cur, sql) or st.session_state[K.examType] == "training":
+                if st.session_state.pop(K.forceSubmit, False):
                     st.warning("⚠️ 考试时间已到, 系统已强制交卷")
-                if st.session_state.calcScore:
+                if st.session_state[K.calcScore]:
                     calcScore()
                 # 交卷弹窗由主脚本打开, 避开 fragment 内 dialog
-                if st.session_state.pop("pendingSubmit", False):
+                if st.session_state.pop(K.pendingSubmit, False):
                     submit_dialog(buildSubmitPrompt())
                 # 倒计时在主脚本渲染: 作答只重跑答题区 fragment, 不会重载计时器 iframe
                 renderExamCountdownBar()
                 renderExamArea()
-            elif st.session_state.examType == "exam":
+            elif st.session_state[K.examType] == "exam":
                 st.info("你本场考试已达到次数限制, 无法再次进行, 如有疑问请联系管理员", icon="ℹ️")
         else:
-            if st.session_state.examType == "training":
+            if st.session_state[K.examType] == "training":
                 st.info("请先生成新的题库", icon="ℹ️")
-            elif st.session_state.examType == "exam":
+            elif st.session_state[K.examType] == "exam":
                 st.info("请先选择考试场次并点击开始考试", icon="ℹ️")
     elif selected == "培训看板":
         trainingDashboard()
@@ -5968,7 +5972,7 @@ if st.session_state.logged_in:
             if buttonAdd:
                 addUser()
         if selectFunc is not None:
-            updateActionUser(st.session_state.userName, f"添加{selectFunc}", st.session_state.loginTime)
+            updateActionUser(st.session_state[K.userName], f"添加{selectFunc}", st.session_state[K.loginTime])
     elif selected == "试题审核":
         quesModify()
     elif selected == "数据库备份":
@@ -5979,11 +5983,11 @@ if st.session_state.logged_in:
         dbfunc()
     elif selected == "参数设置":
         st.subheader(":green[系统参数设置]")
-        updateActionUser(st.session_state.userName, "设置系统参数", st.session_state.loginTime)
+        updateActionUser(st.session_state[K.userName], "设置系统参数", st.session_state[K.loginTime])
         with st.expander("# :blue[考试参数设置]"):
             col1, col2, col3, col4 = st.columns(4)
             col5, col6, col7 = st.columns(3)
-            sql = f"SELECT paramName, param, ID from setup_{st.session_state.StationCN} where paramType = 'exam' order by ID"
+            sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramType = 'exam' order by ID"
             rows = execute_sql(cur, sql)
             for row in rows:
                 if row[0] == "单题分值":
@@ -6018,13 +6022,13 @@ if st.session_state.logged_in:
                     st.slider(row[0], min_value=1, max_value=150, value=row[1], key=f"dasetup_{row[2]}")
             updateDA = st.button("考试参数更新", on_click=updateDAParam, args=("考试",))
         with st.expander("# :red[章节权重设置]"):
-            sql = "SELECT chapterName, examChapterRatio, ID from questionaff where chapterName <> '公共题库' and chapterName <> '错题集' and StationCN = '" + st.session_state.StationCN + "'"
+            sql = "SELECT chapterName, examChapterRatio, ID from questionaff where chapterName <> '公共题库' and chapterName <> '错题集' and StationCN = '" + st.session_state[K.StationCN] + "'"
             rows = execute_sql(cur, sql)
             if rows:
-                sql = "SELECT chapterName, examChapterRatio, ID from questionaff where chapterName = '公共题库' and StationCN = '" + st.session_state.StationCN + "'"
+                sql = "SELECT chapterName, examChapterRatio, ID from questionaff where chapterName = '公共题库' and StationCN = '" + st.session_state[K.StationCN] + "'"
                 row = execute_sql(cur, sql)[0]
                 st.slider(row[0], min_value=0, max_value=10, value=row[1], key=f"crsetup_{row[2]}", help="权重越大的章节占比越高")
-                sql = "SELECT chapterName, examChapterRatio, ID from questionaff where chapterName = '错题集' and StationCN = '" + st.session_state.StationCN + "'"
+                sql = "SELECT chapterName, examChapterRatio, ID from questionaff where chapterName = '错题集' and StationCN = '" + st.session_state[K.StationCN] + "'"
                 row = execute_sql(cur, sql)[0]
                 st.slider(row[0], min_value=0, max_value=10, value=row[1], key=f"crsetup_{row[2]}", help="仅在练习题库中有效")
                 for row in rows:
@@ -6033,14 +6037,14 @@ if st.session_state.logged_in:
             else:
                 st.info("该站室没有可设置章节")
         with st.expander("# :green[题型设置]"):
-            sql = f"SELECT paramName, param from setup_{st.session_state.StationCN} where paramType = 'questype' order by ID"
+            sql = f"SELECT paramName, param from setup_{st.session_state[K.StationCN]} where paramType = 'questype' order by ID"
             rows = execute_sql(cur, sql)
             for row in rows:
                 st.toggle(row[0], value=bool(row[1]), key=row[0])
                 updateSwitchOption(row[0])
         with st.expander("# :violet[导出文件字体设置]"):
             col20, col21, col22 = st.columns(3)
-            sql = f"SELECT paramName, param, ID from setup_{st.session_state.StationCN} where paramType = 'fontsize' order by ID"
+            sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramType = 'fontsize' order by ID"
             rows = execute_sql(cur, sql)
             for row in rows:
                 if row[0] == "抬头字体大小":
@@ -6055,7 +6059,7 @@ if st.session_state.logged_in:
                     col21.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}")
             updateDA = st.button("字体设置更新", on_click=updateDAParam, args=("字体设置",))
         with st.expander("# :orange[其他设置]"):
-            sql = f"SELECT paramName, param, ID from setup_{st.session_state.StationCN} where paramType = 'others' order by ID"
+            sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramType = 'others' order by ID"
             rows = execute_sql(cur, sql)
             for row in rows:
                 if row[0] == "显示考试时间" or row[0] == "A.I.答案解析更新至题库" or row[0] == "测试模式":
@@ -6065,7 +6069,7 @@ if st.session_state.logged_in:
                     st.toggle(row[0], value=bool(row[1]), key=row[0], help="开启=翻牌，关闭=数字")
                     updateSwitchOption(row[0])
             AIModel, AIModelIndex = [], 0
-            sql = f"SELECT paramName, param, ID from setup_{st.session_state.StationCN} where paramName like '%大模型' and paramType = 'others' order by ID"
+            sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramName like '%大模型' and paramType = 'others' order by ID"
             rows = execute_sql(cur, sql)
             for index, value in enumerate(rows):
                 AIModel.append(value[0])
@@ -6076,7 +6080,7 @@ if st.session_state.logged_in:
         buttonReset = st.button("重置所有设置", type="primary")
         if buttonReset:
             buttonConfirm = st.button("确认重置", type="secondary", on_click=setupReset)
-            updateActionUser(st.session_state.userName, "重置所有设置", st.session_state.loginTime)
+            updateActionUser(st.session_state[K.userName], "重置所有设置", st.session_state[K.loginTime])
     elif selected == "信息查询":
         st.subheader(":violet[信息查询]", divider="orange")
         selectFunc = st.selectbox("查询项目", ["考试信息", "未参加考试人员", "答题解析"], index=None)
@@ -6090,7 +6094,7 @@ if st.session_state.logged_in:
                 if queryExamName == "错题集":
                     tablename = "morepractise"
                 else:
-                    tablename = f"exam_final_{st.session_state.StationCN}_{st.session_state.userName}_{queryExamName}"
+                    tablename = f"exam_final_{st.session_state[K.StationCN]}_{st.session_state[K.userName]}_{queryExamName}"
                 sql = ("SELECT TABLE_NAME FROM information_schema.TABLES "
                        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s")
                 tempTable = execute_sql(cur, sql, (tablename,))
@@ -6099,7 +6103,7 @@ if st.session_state.logged_in:
                 else:
                     st.info("暂无数据")
         if selectFunc is not None:
-            updateActionUser(st.session_state.userName, f"查询{selectFunc}", st.session_state.loginTime)
+            updateActionUser(st.session_state[K.userName], f"查询{selectFunc}", st.session_state[K.loginTime])
     elif selected == "用户状态":
         userStatus()
     elif selected == "操作日志":
