@@ -8,21 +8,27 @@
 import base64
 import hashlib
 import hmac
+import importlib.metadata
 import json
 import os
 import re
 import time
 
 import streamlit as st
+import streamlit_antd_components as sac
 from pybadges import badge
 from streamlit_extras.metric_cards import style_metric_cards
 from streamlit_javascript import st_javascript
 
-from app.config import LOGIN_TOKEN_TTL
+from app.config import APPNAME_CN, APPNAME_EN, APP_VERSION, EMOJI, LOGIN_TOKEN_TTL
 from app.db import session
-from app.paths import CHANGELOG_FILE, COMPONENTS, DEMO, LICENSE_FILE
+from app.paths import (CHANGELOG_FILE, COMPONENTS, DEMO, IMAGES, LICENSE_FILE,
+                       README_FILE)
 from app.state import K
-from commFunc import _read_master_key, execute_sql, updateActionUser
+from commFunc import (_read_master_key, execute_sql, execute_sql_and_commit,
+                      updateActionUser, updatePyFileinfo)
+from commModules import getVerInfo, get_update_content
+from gen_badges import gen_badge
 from gd_weather import get_city_weather
 
 
@@ -183,3 +189,115 @@ def clearAnswerWidgetState():
         if key.startswith(ANSWER_WIDGET_PREFIXES):
             del st.session_state[key]
     invalidateExamPaper()
+
+
+_APP_VER_CACHE = None
+
+
+def getAppVerInfo():
+    """返回本次脚本重跑统一的版本信息 (verinfo, verLM, likeCM)。
+
+    首次调用时刷新 pyMC 统计(updatePyFileinfo)并缓存结果,
+    使侧边栏、主页、关于页的 building 显示保持一致。
+    """
+    global _APP_VER_CACHE
+    if _APP_VER_CACHE is None:
+        updatePyFileinfo()
+        _APP_VER_CACHE = getVerInfo()
+    return _APP_VER_CACHE
+
+
+@st.fragment
+def displayAppInfo(txt_height=400):
+    infoStr = open(f"{COMPONENTS}/glowintext.txt", "r", encoding="utf-8").read()
+    infoStr = infoStr.replace("软件名称", APPNAME_CN)
+    verinfo, verLM, likeCM = getAppVerInfo()
+    infoStr = infoStr.replace("软件版本", f"软件版本: {APP_VERSION} building {verinfo}")
+    infoStr = infoStr.replace("更新时间", f"更新时间: {time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))}")
+    #infoStr = infoStr.replace("用户评价", f"用户评价: {EMOJI[int(likeCM) - 1][0]} {likeCM} I feel {EMOJI[int(likeCM) - 1][1]}")
+    update_type, update_content = get_update_content(f"{CHANGELOG_FILE}")
+    infoStr = infoStr.replace("更新内容", f"更新内容: {update_type} - {update_content}")
+    st.iframe(infoStr, height=txt_height)
+
+
+@st.fragment
+def displayAppInfo_static():
+    st.markdown(f"<font face='微软雅黑' color=purple size=16><center>**{APPNAME_CN}**</center></font>", unsafe_allow_html=True)
+    verinfo, verLM, likeCM = getAppVerInfo()
+    st.markdown(f"<font face='微软雅黑' size=5><center>软件版本: {APP_VERSION} building {verinfo}</center></font>", unsafe_allow_html=True)
+    st.markdown(f"<font face='微软雅黑' size=3><center>更新时间: {time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))}</center></font>", unsafe_allow_html=True)
+    update_type, update_content = get_update_content(f"{CHANGELOG_FILE}")
+    st.markdown(f"<font face='微软雅黑' color=blue size=4><center>更新内容: {update_type} - {update_content}</center></font>", unsafe_allow_html=True)
+
+
+def aboutInfo():
+    conn, cur = session()
+    updatePyFileinfo()
+    st.subheader("关于本软件", divider="rainbow")
+    st.caption("软件作者：Simon Lau")
+    st.subheader(":blue[Powered by Python and Streamlit]")
+    cols_limit = 5
+    module_pack = ['Python', 'MySQL', 'Streamlit', 'Pandas', 'Python-Docx', 'Openpyxl', 'Dlib', 'DeepSeek', '通义千问', 'Kimi']
+    module_img = st.columns(cols_limit)
+    for index, value in enumerate(module_pack):
+        module_img[index % cols_limit].caption(value)
+        module_img[index % cols_limit].image(f'{IMAGES}/logos/{value.replace(" ", "_").lower()}.png')
+    display_pypi()
+    if st.context.theme.type == 'dark':
+        st.write("###### :violet[为了获得更好的使用体验, 请使用浅色主题]")
+    sac.divider(align="center", color="gray")
+    stars = sac.rate(label='Please give me a star if you like it!', align='start')
+    if stars > 0:
+        st.write(f"I feel {EMOJI[int(stars) - 1][1]} {EMOJI[int(stars) - 1][0]}")
+    sql = "UPDATE verinfo set pyMC = pyMC + 1 where pyFile = 'thumbs-up-stars' and pyLM = %s"
+    execute_sql_and_commit(conn, cur, sql, (stars,))
+    updateActionUser(st.session_state[K.userName], "浏览[关于]信息", st.session_state[K.loginTime])
+
+
+def display_pypi():
+    conn, cur = session()
+    db_type = 'MySQL'
+    cols_limit = 5
+    pypi = st.columns(cols_limit)
+    badge_pack = ['streamlit', 'pandas', 'folium', 'python-docx', 'openpyxl', 'Pybadges']
+    verinfo, verLM, likeCM = getAppVerInfo()
+    app_version = f'{APP_VERSION}.{verinfo}'
+    app_lm = time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))
+    gen_badge(conn, cur, badge_pack, db_type, APPNAME_EN, app_version, app_lm)
+    badge_pack = ['Python', db_type] + badge_pack
+
+    for index, value in enumerate(badge_pack):
+        pypi[index % cols_limit].image(f'{IMAGES}/badges/{value}-badge.svg')
+
+    pypi[0].image(f'{IMAGES}/badges/{APPNAME_EN}-badge.svg')
+    pypi[1].image(f'{IMAGES}/badges/{APPNAME_EN}-lm-badge.svg')
+    pypi[2].image(f'{IMAGES}/badges/build-badge.svg')
+    pypi[3].image(f'{IMAGES}/badges/github-commit-activity.svg')
+
+
+def aboutReadme():
+    new_content = ''
+    package_pack = ['Streamlit', 'Pandas', 'Plotly', 'Openai', 'Moonshot', 'Folium', 'Python-docx', 'Openpyxl', 'XlsxWriter']
+    with open(f'{README_FILE}', 'r', encoding='utf-8') as file:
+        lines = file.readlines()
+
+    verinfo, verLM, likeCM = getAppVerInfo()
+    app_version = f'{APP_VERSION}.{verinfo}'
+    app_lm = time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))
+    for line in lines:
+        if line.startswith("    ![E-Test ver]"):
+            line = f"    ![E-Test ver](https://img.shields.io/badge/ver-{app_version}-blue.svg)"
+        elif line.startswith("    ![E-Test updated]"):
+            line = f"    ![E-Test updated](https://img.shields.io/badge/updated-{app_lm.replace('-', '/')[:10]}%20{app_lm[-5:]}-orange.svg)"
+        elif line.startswith("      !["):
+            for each in package_pack:
+                if line.startswith(f"      ![{each}]"):
+                    package_ver = importlib.metadata.version(each)
+                    line = f"      ![{each}](https://img.shields.io/badge/{each.replace('-', '_')}-{package_ver}-blue.svg)"
+                    break
+        new_content = new_content + line + "\n"
+    new_content = new_content.replace('\n\n', '\n')
+    with open(f"{README_FILE}", "w", encoding='utf-8') as f:
+        f.write(new_content)
+
+    st.markdown(open(f"{README_FILE}", "r", encoding="utf-8").read(), unsafe_allow_html=True)
