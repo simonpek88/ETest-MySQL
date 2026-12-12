@@ -19,8 +19,9 @@ vsc-extensions.txt
 # ===== 密钥 / 本机配置（勿入库）=====
 .key.salt
 .mcp.json
-.serena/
 .playwright-mcp
+
+# ===== Serena 项目认知随代码一起版本化（project.yml + memories/）=====
 
 # ===== 本地产物：日志、缓存、AI/调试目录 =====
 *.log
