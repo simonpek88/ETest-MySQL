@@ -36,16 +36,18 @@ import project_rag
 import regFunc
 import regUI
 from commFunc import (GenerAdaptiveExam, GenerExam, _read_master_key,
+                      aiAnalysisJson_AI, contains_forbidden_ai_words,
                       deepseek_AI, deepseek_AI_GenerQues,
-                      distributeSourceCounts, ensureUserAbilityProfileTable,
-                      examEvaluateJson_AI, execute_sql, execute_sql_and_commit,
-                      fibJudgeJson_AI, getParam, getUserAbilityProfile,
-                      getUserEDKeys, kimi_AI, kimi_AI_GenerQues,
+                      delete_question_analysis, distributeSourceCounts,
+                      ensureUserAbilityProfileTable, examEvaluateJson_AI,
+                      execute_sql, execute_sql_and_commit, fibJudgeJson_AI,
+                      getParam, getUserAbilityProfile, getUserEDKeys,
+                      is_answer_consistent, kimi_AI, kimi_AI_GenerQues,
                       normalize_identifier_part, normalizeAbilityProfile,
                       normalizeSourceRatios, quote_identifier,
-                      saveUserAbilityProfile, shortAnswerJudgeJson_AI,
-                      tongyi_AI, tongyi_AI_fib, tongyi_AI_GenerQues,
-                      updateActionUser, updatePyFileinfo,
+                      save_question_analysis, saveUserAbilityProfile,
+                      shortAnswerJudgeJson_AI, tongyi_AI, tongyi_AI_fib,
+                      tongyi_AI_GenerQues, updateActionUser, updatePyFileinfo,
                       wrongBookProfileEvaluateJson_AI)
 from commModules import (ClearTables, clearModifyQues, get_update_content,
                          getStationCNALL, getVerInfo, reviseQues)
@@ -600,6 +602,7 @@ def login_record():
 def aboutInfo():
     updatePyFileinfo()
     st.subheader("关于本软件", divider="rainbow")
+    st.caption("软件作者：Simon Lau")
     st.subheader(":blue[Powered by Python and Streamlit]")
     cols_limit = 5
     module_pack = ['Python', 'MySQL', 'Streamlit', 'Pandas', 'Python-Docx', 'Openpyxl', 'Dlib', 'DeepSeek', '通义千问', 'Kimi']
@@ -3688,83 +3691,156 @@ def exam(row):
                 textAnswerArea.empty()
                 st.toast(f"第{row[0]}题答案已更新, 请点击上方按钮继续答题或交卷")
     if st.session_state.examType == "training":
-        col1, col2, col3 = st.columns(3)
-        with col3:
-            AIOptionIndex = sac.segmented(
-                items=[
-                    sac.SegmentedItem(label="千问"),
-                    sac.SegmentedItem(label="Kimi"),
-                    sac.SegmentedItem(label="深索"),
-                ], label="可选LLM大模型", index=AIOptionIndex, align="start", color="red", return_index=True
+        canManageAnalysis = st.session_state.userType in ("admin", "supervisor")
+        sourceTable = str(row[9]).strip() if len(row) > 9 else ""
+        sourceID = row[10] if len(row) > 10 else 0
+        ensureAIModelSubParams()
+        providerOptions = [
+            {"label": "千问", "family": "通义千问", "provider": "通义千问大模型", "subParam": "千问解析模式", "subs": [
+                {"label": "Max", "model": "qwen-max", "thinking": False, "value": 0},
+                {"label": "推理", "model": "qwen3.8-max", "thinking": True, "value": 1},
+            ]},
+            {"label": "Kimi", "family": "Kimi", "provider": "Kimi大模型", "subParam": "", "subs": [
+                {"label": "", "model": "kimi-k3.1-pro", "thinking": False, "value": 0},
+            ]},
+            {"label": "DeepSeek", "family": "DeepSeek", "provider": "DeepSeek大模型", "subParam": "DeepSeek解析模式", "subs": [
+                {"label": "Flash", "model": "deepseek-flash", "thinking": False, "value": 0},
+                {"label": "Pro", "model": "deepseek-v4-pro", "thinking": True, "value": 1},
+            ]},
+        ]
+
+        savedProvider = AIOption[AIOptionIndex] if AIOption else "通义千问大模型"
+        savedProviderIndex = {"通义千问大模型": 0, "Kimi大模型": 1, "DeepSeek大模型": 2}.get(savedProvider, 0)
+        savedQwenMode = int(getParam("千问解析模式", st.session_state.StationCN) or 0)
+        savedDeepSeekMode = int(getParam("DeepSeek解析模式", st.session_state.StationCN) or 0)
+
+        def savedSubIndexFor(providerIndex):
+            if providerIndex == 0:
+                return 1 if savedQwenMode == 1 else 0
+            if providerIndex == 2:
+                return 1 if savedDeepSeekMode == 1 else 0
+            return 0
+
+        if "ai_provider_index" not in st.session_state:
+            st.session_state.ai_provider_index = savedProviderIndex
+        if "ai_sub_index" not in st.session_state:
+            st.session_state.ai_sub_index = savedSubIndexFor(savedProviderIndex)
+
+        col1, col2 = st.columns(2)
+        with col1:
+            selectedProviderIndex = sac.segmented(
+                items=[sac.SegmentedItem(label=item["label"]) for item in providerOptions],
+                label="A.I.解析模型",
+                index=st.session_state.ai_provider_index,
+                align="start", color="red", return_index=True
             )
-        AIModelName = AIOption[AIOptionIndex]
-        updateAIModel2(AIOption, AIOptionIndex)
-        if row[5] != "":
-            with col1:
-                buttonAnalysis = st.button("显示答案解析")
-            with col2:
-                buttonDelAnalysis = st.button("删除本题答案解析")
-            if buttonAnalysis:
-                st.subheader(f":orange[解析 标准答案: :green[[{standardAnswer}]]]\n{row[5]}", divider="gray")
-            if buttonDelAnalysis:
-                delAnalysis(row)
-        else:
-            if AIModelName != "":
-                with col1:
-                    buttonAnalysis = st.button(f"A.I.答案解析模型 :green[{AIModelName.replace('大模型', '')}]")
-                with col2:
-                    buttonDelAnalysis = st.button("删除本题答案解析")
-                if AIModelName == "Kimi大模型":
-                    AIModel = "kimi-k3.1-pro"
-                    AIModelType = ""
-                elif AIModelName == "DeepSeek大模型":
-                    AIModelType = st.radio(label="请设置模型版本", options=("Pro", "Flash"), index=1, horizontal=True, help="Pro为思考模式(较慢), Flash为非思考模式(较快, 默认)")
-                    if AIModelType == "Pro":
-                        AIModel, AIModelThinking = "deepseek-flash", True
-                    elif AIModelType == "Flash":
-                        AIModel, AIModelThinking = "deepseek-flash", False
-                else:
-                    AIModelType = ''
-                if buttonAnalysis:
-                    AIAnswerInfo = st.empty()
-                    with AIAnswerInfo.container():
-                        if AIModelType != '':
-                            st.info(f"正在使用 :red[{AIModelName.replace('大模型', '')} {AIModelType}] 获取答案解析, 内容不能保证正确, 仅供参考! 请稍等...")
-                        else:
-                            st.info(f"正在使用 :red[{AIModelName.replace('大模型', '')}] 获取答案解析, 内容不能保证正确, 仅供参考! 请稍等...")
-                    if AIModelName == "Kimi大模型":
-                        AIAnswer = kimi_AI(row[1], option, row[4], AIModel)
-                    elif AIModelName == "通义千问大模型":
-                        AIAnswer = tongyi_AI(row[1], option, row[4])
-                    elif AIModelName == "DeepSeek大模型":
-                        AIAnswer = deepseek_AI(row[1], option, row[4], AIModel, AIModelThinking)
-                    AIAnswerInfo.empty()
-                    if AIAnswer != "" and AIAnswer.find("无法直接回答") == -1 and AIAnswer.find("尚未查询") == -1 and AIAnswer.find("我不确定您想要表达什么意思") == -1 and AIAnswer.find("由于信息不足，无法给出准确答案") == -1 and AIAnswer.find("无法确定正确答案") == -1 and AIAnswer.find("无法提供准确答案") == -1:
-                        if AIAnswer.startswith(":"):
-                            AIAnswer = AIAnswer[1:]
-                        AIAnswer = AIAnswer + f"\n\n:red[答案解析来自[{AIModelName}], 非人工解析内容, 仅供参考!]"
-                        st.subheader(f":orange[解析 标准答案: :green[[{standardAnswer}]]]\n{AIAnswer}", divider="gray")
-                        if flagAIUpdate:
-                            AIAnswer = AIAnswer.replace('"', '""').replace("'", "''")
-                            for each in ["questions", "commquestions", "morepractise", "favques", st.session_state.examTable, st.session_state.examFinalTable]:
-                                sql = f"UPDATE {each} set qAnalysis = '{AIAnswer}' where Question = '{row[1]}' and qType = '{row[4]}'"
-                                execute_sql_and_commit(conn, cur, sql)
-                            st.toast("A.I.答案解析内容已更新至题库")
-                    else:
-                        st.info("A.I.获取答案解析失败")
-                if buttonDelAnalysis:
-                    delAnalysis(row)
+        selectedProvider = providerOptions[selectedProviderIndex]
+
+        appliedProviderIndex = st.session_state.get("ai_applied_provider_index", st.session_state.ai_provider_index)
+        if selectedProviderIndex != appliedProviderIndex:
+            st.session_state.ai_sub_index = savedSubIndexFor(selectedProviderIndex)
+
+        with col2:
+            if len(selectedProvider["subs"]) > 1:
+                selectedSubIndex = sac.segmented(
+                    items=[sac.SegmentedItem(label=item["label"]) for item in selectedProvider["subs"]],
+                    label="模式",
+                    index=st.session_state.ai_sub_index,
+                    align="start", color="blue", return_index=True
+                )
             else:
-                st.info("没有设置A.I.大模型")
+                selectedSubIndex = 0
+        selectedSub = selectedProvider["subs"][selectedSubIndex]
+        AIModelLabel = selectedProvider["label"] + ((" " + selectedSub["label"]) if selectedSub["label"] else "")
+        AIModelFamily = selectedProvider["family"]
+        AIModelValue = selectedSub["model"]
+        AIModelThinking = selectedSub["thinking"]
+
+        st.session_state.ai_provider_index = selectedProviderIndex
+        st.session_state.ai_sub_index = selectedSubIndex
+        appliedSubIndex = st.session_state.get("ai_applied_sub_index", selectedSubIndex)
+        if canManageAnalysis and (
+            selectedProviderIndex != appliedProviderIndex or selectedSubIndex != appliedSubIndex
+        ):
+            updateAIModelSetting(
+                selectedProvider["provider"],
+                selectedProvider["subParam"],
+                selectedSub["value"],
+            )
+            st.session_state.ai_applied_provider_index = selectedProviderIndex
+            st.session_state.ai_applied_sub_index = selectedSubIndex
+
+        with col1:
+            if row[5]:
+                buttonAnalysis = st.button("显示答案解析")
+            else:
+                buttonAnalysis = st.button("A.I.解析并保存" if canManageAnalysis else "A.I.临时解析")
+        with col2:
+            buttonDelAnalysis = st.button("删除本题答案解析") if canManageAnalysis else False
+
+        if buttonAnalysis and row[5]:
+            st.subheader(f":orange[解析 标准答案: :green[[{standardAnswer}]]]\n{row[5]}", divider="gray")
+        elif buttonAnalysis and AIModelFamily:
+            with st.spinner(f"正在使用 {AIModelLabel} 生成解析..."):
+                analysisResult = aiAnalysisJson_AI(
+                    row[1], option, row[4], standardAnswer,
+                    qid=row[0], existingAnalysis=row[5],
+                    AIModelName=AIModelFamily, useModel=AIModelValue, thinking=AIModelThinking,
+                )
+            if analysisResult.get("_error"):
+                st.error(analysisResult["_error"])
+            else:
+                analysisText = analysisResult.get("analysisMarkdown", "")
+                answerOk = (
+                    analysisResult.get("answerCheck") == "一致"
+                    and is_answer_consistent(analysisResult.get("conclusionAnswer"), standardAnswer, row[4])
+                )
+                risky = (
+                    analysisResult.get("answerCheck") == "存疑"
+                    or not analysisResult.get("hasEvidence", False)
+                    or contains_forbidden_ai_words(analysisText)
+                    or "资料未提供明确依据" in analysisText
+                    or "【答案存疑】" in analysisText
+                )
+                if not canManageAnalysis:
+                    st.info("以下内容由 AI 临时生成，仅供学习参考，不会保存到题库。")
+                if not answerOk:
+                    st.warning("提示：本次 AI 分析与题库标准答案不一致，请以题库标准答案为准。")
+                if risky:
+                    st.warning("本次 AI 解析存在存疑或无明确依据内容，未自动保存。")
+
+                st.subheader(f":orange[解析 标准答案: :green[[{standardAnswer}]]]", divider="gray")
+                st.markdown(analysisText)
+
+                if canManageAnalysis and flagAIUpdate and not risky and answerOk and row[4] != "简答题":
+                    if sourceTable and sourceID:
+                        if save_question_analysis(sourceTable, sourceID, analysisText, AIModelLabel):
+                            st.toast("A.I.答案解析内容已更新至题库")
+                            st.rerun()
+                        else:
+                            st.warning("题库中已有人工解析，AI 解析未覆盖。")
+                    else:
+                        st.warning("当前题目缺少来源信息，AI 解析未入库。")
+                elif canManageAnalysis and row[4] == "简答题" and answerOk and not risky:
+                    st.info("简答题不自动入库，如需保存请由管理员人工确认。")
+        if buttonDelAnalysis:
+            delAnalysis(row)
     st.session_state.curQues = row[0]
 
 
 @st.fragment
 def delAnalysis(row):
-    for each in ["questions", "commquestions", "morepractise", "favques", st.session_state.examTable, st.session_state.examFinalTable]:
-        sql = f"UPDATE {each} set qAnalysis = '' where Question = '{row[1]}' and qType = '{row[4]}'"
-        execute_sql_and_commit(conn, cur, sql)
-    st.info("本题解析已删除")
+    if st.session_state.userType not in ("admin", "supervisor"):
+        st.warning("普通用户不能删除题库解析")
+        return
+    sourceTable = str(row[9]).strip() if len(row) > 9 else ""
+    sourceID = row[10] if len(row) > 10 else 0
+    if not sourceTable or not sourceID:
+        st.warning("当前题目缺少来源信息，无法删除解析")
+        return
+    if delete_question_analysis(sourceTable, sourceID):
+        st.info("本题解析已删除")
+        st.rerun()
 
 
 @st.fragment
@@ -4250,6 +4326,36 @@ def updateAIModel2(AIOption, AIOptionIndex):
     execute_sql_and_commit(conn, cur, sql)
 
 
+def ensureAIModelSubParams():
+    tableName = quote_identifier(f"setup_{st.session_state.StationCN}")
+    for paramName in ("千问解析模式", "DeepSeek解析模式"):
+        if not execute_sql(cur, f"SELECT ID FROM {tableName} WHERE paramName = %s", (paramName,)):
+            execute_sql_and_commit(
+                conn, cur,
+                f"INSERT INTO {tableName}(paramName, param, paramType) VALUES(%s, %s, %s)",
+                (paramName, 0, "others"),
+            )
+
+
+def updateAIModelSetting(providerParamName, subParamName="", subParamValue=0):
+    tableName = quote_identifier(f"setup_{st.session_state.StationCN}")
+    execute_sql_and_commit(
+        conn, cur,
+        f"UPDATE {tableName} SET param = 0 WHERE paramType = 'others' AND paramName LIKE '%大模型'",
+    )
+    execute_sql_and_commit(
+        conn, cur,
+        f"UPDATE {tableName} SET param = 1 WHERE paramName = %s",
+        (providerParamName,),
+    )
+    if subParamName:
+        execute_sql_and_commit(
+            conn, cur,
+            f"UPDATE {tableName} SET param = %s WHERE paramName = %s",
+            (int(subParamValue), subParamName),
+        )
+
+
 def highlight_max(x, forecolor='black', backcolor='yellow'):
     is_max = x == x.max()
 
@@ -4662,13 +4768,10 @@ def getAllStations():
 def demo1():
     st.subheader(":orange[A.I. 填空题答案判断]", divider="rainbow")
     st.caption("整体语义判断, 而非逐字比较。A.I. 返回结构化 JSON, 页面以 Markdown 展示 (Demo)")
-    col1, col2 = st.columns([1, 3])
-    with col1:
-        AIModelName = st.radio("选择判断模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False)
-    with col2:
-        text1 = st.text_area("挖空题干(空格用 () 表示)", value="发送清管器时，手动开启电动阀()，开度在10%左右，向发球筒内充油。当发球筒内充满油以后，打开发球筒上端()进行放气，注意控制开度，使其缓慢充油。开启电动阀3209、3211，关闭电动阀()，使清管器发送出站。")
-        text2 = st.text_area("标准答案(多空用 ; 分隔)", value="3209;排气阀;3210")
-        text3 = st.text_area("用户填空(多空用 ; 分隔)", placeholder="例如：3209;排气阀;3210")
+    AIModelName = st.radio("选择判断模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False, key="demo1_model")
+    text1 = st.text_area("挖空题干(空格用 () 表示)", value="发送清管器时，手动开启电动阀()，开度在10%左右，向发球筒内充油。当发球筒内充满油以后，打开发球筒上端()进行放气，注意控制开度，使其缓慢充油。开启电动阀3209、3211，关闭电动阀()，使清管器发送出站。")
+    text2 = st.text_area("标准答案(多空用 ; 分隔)", value="3209;排气阀;3210")
+    text3 = st.text_area("用户填空(多空用 ; 分隔)", placeholder="例如：3209;排气阀;3210")
     buttonJudge = st.button("开始判断", type="primary")
     if buttonJudge:
         if text1 == "" or text2 == "" or text3 == "":
@@ -4689,13 +4792,10 @@ def demo1():
 def demo2():
     st.subheader(":orange[A.I. 简答题答案判断]", divider="rainbow")
     st.caption("整体语义判断并核对关键点覆盖情况。A.I. 返回结构化 JSON, 页面以 Markdown 展示 (Demo)")
-    col1, col2 = st.columns([1, 3])
-    with col1:
-        AIModelName = st.radio("选择判断模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False)
-    with col2:
-        text1 = st.text_area("简答题题干", value="请简述发送清管器出站的操作流程。")
-        text2 = st.text_area("参考答案(含关键要点)", value="1. 手动开启电动阀3209，开度约10%，向发球筒内充油。\n2. 发球筒充满油后，打开发球筒上端排气阀放气，注意控制开度，使其缓慢充油。\n3. 开启电动阀3209、3211，关闭电动阀3210，使清管器发送出站。")
-        text3 = st.text_area("用户回答", placeholder="请输入你的回答，例如：先开电动阀3209充油，充满后打开排气阀放气，最后开启3209、3211并关闭3210发球。")
+    AIModelName = st.radio("选择判断模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False, key="demo2_model")
+    text1 = st.text_area("简答题题干", value="请简述发送清管器出站的操作流程。")
+    text2 = st.text_area("参考答案(含关键要点)", value="1. 手动开启电动阀3209，开度约10%，向发球筒内充油。\n2. 发球筒充满油后，打开发球筒上端排气阀放气，注意控制开度，使其缓慢充油。\n3. 开启电动阀3209、3211，关闭电动阀3210，使清管器发送出站。")
+    text3 = st.text_area("用户回答", placeholder="请输入你的回答，例如：先开电动阀3209充油，充满后打开排气阀放气，最后开启3209、3211并关闭3210发球。")
     buttonJudge = st.button("开始判断", type="primary")
     if buttonJudge:
         if text1 == "" or text2 == "" or text3 == "":
@@ -4753,11 +4853,8 @@ def demo3_format_answer(qType, qOption, answer):
 def demo3():
     st.subheader(":orange[A.I. 练习评测]", divider="rainbow")
     st.caption("数据来源: 练习评测样本; A.I. 返回结构化 JSON, 页面以 Markdown 展示强项与弱项 (Demo)")
-    col1, col2 = st.columns([1, 3])
-    with col1:
-        AIModelName = st.radio("选择评测模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False)
-    with col2:
-        st.markdown("**评测依据**: 题型、题干、选项、标准答案、用户答案、判题结果及已有解析。\n\n点击“开始评测”将整份练习卷和用户每题是否正确发送给 A.I.")
+    AIModelName = st.radio("选择评测模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False, key="demo3_model")
+    st.markdown("**评测依据**: 题型、题干、选项、标准答案、用户答案、判题结果及已有解析。\n\n点击“开始评测”将整份练习卷和用户每题是否正确发送给 A.I.")
     if not st.button("开始评测", type="primary"):
         return
 
@@ -4917,7 +5014,7 @@ def project_qa_answer(question, items):
 
 def demo4():
     st.subheader(":orange[项目知识库 Q&A]", divider="rainbow")
-    st.caption("支持稳定问答和 Qwen RAG 在线问答两种模式；RAG 使用 text-embedding-v4 检索、qwen-plus 生成。")
+    st.caption("支持稳定问答和 Qwen RAG 在线问答两种模式；RAG 使用 text-embedding-v4 检索、qwen-max 生成。")
     st.markdown("""
     <style>
     div[data-testid="stChatMessage"] p,
@@ -5201,6 +5298,7 @@ def wrongBookAnalysis():
         st.session_state.userName,
         st.session_state.userCName,
         st.session_state.StationCN,
+        analysisText,
     )
     savedProfile = saveUserAbilityProfile(profile)
 
@@ -5379,7 +5477,6 @@ if st.session_state.logged_in:
                     sac.MenuItem('关于', icon='layout-wtf', children=[
                         sac.MenuItem('Changelog', icon='view-list'),
                         sac.MenuItem('Readme', icon='github'),
-                        sac.MenuItem('知识库Q&A Demo', icon='robot'),
                         sac.MenuItem('使用手册', icon='question-diamond'),
                         sac.MenuItem('关于...', icon='link-45deg'),
                     ]),

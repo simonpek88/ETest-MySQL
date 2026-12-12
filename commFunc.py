@@ -314,9 +314,9 @@ def get_deepseek_balance():
     print(f"余额: {temp['total_balance']} {temp['currency']}")
 
 
-def tongyi_AI(ques, option, quesType, useModel='qwen-plus', thinking=False):
+def tongyi_AI(ques, option, quesType, useModel='qwen-max', thinking=False):
     # 通义千问 AI 解析模块
-    # 可选模型: qwen-plus(默认)、qwen-max、qwen-turbo 等; thinking=True 启用思考模式(如 qwen3 系列)
+    # 可选模型: qwen-max(默认)、qwen-turbo 等; thinking=True 启用思考模式(如 qwen3 系列)
     try:
         aikey = getEncryptKeys("tyqw")
         contentStr = generContent(ques, option, quesType)
@@ -345,9 +345,9 @@ def tongyi_AI(ques, option, quesType, useModel='qwen-plus', thinking=False):
         return ""
 
 
-def tongyi_AI_GenerQues(reference, quesType, quesCount, useModel='qwen-plus', thinking=False):
+def tongyi_AI_GenerQues(reference, quesType, quesCount, useModel='qwen-max', thinking=False):
     # 通义千问 AI 出题模块
-    # 可选模型: qwen-plus(默认)、qwen-max、qwen-turbo 等; thinking=True 启用思考模式(如 qwen3 系列)
+    # 可选模型: qwen-max(默认)、qwen-turbo 等; thinking=True 启用思考模式(如 qwen3 系列)
     try:
         aikey = getEncryptKeys("tyqw")
         prompt = build_gener_prompt(quesType, quesCount)
@@ -374,7 +374,7 @@ def tongyi_AI_GenerQues(reference, quesType, quesCount, useModel='qwen-plus', th
         return ""
 
 
-def tongyi_AI_fib(ques, ques2, useModel='qwen-plus'):
+def tongyi_AI_fib(ques, ques2, useModel='qwen-max'):
     # 通义千问 填空题答案评判模块
     try:
         aikey = getEncryptKeys("tyqw")
@@ -458,7 +458,7 @@ def fibJudge_AI(ques, stdAnswer, userAnswer, AIModelName="通义千问"):
     # AIModelName 可选: 通义千问(默认) / Kimi / DeepSeek
     try:
         modelConf = {
-            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus"},
+            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
             "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
             "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
         }
@@ -497,7 +497,7 @@ def shortAnswerJudge_AI(ques, refAnswer, userAnswer, AIModelName="通义千问")
     # AIModelName 可选: 通义千问(默认) / Kimi / DeepSeek
     try:
         modelConf = {
-            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus"},
+            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
             "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
             "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
         }
@@ -538,7 +538,7 @@ def examEvaluate_AI(examText, AIModelName="通义千问"):
     # AIModelName 可选: 通义千问(默认) / Kimi / DeepSeek
     try:
         modelConf = {
-            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus"},
+            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
             "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
             "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
         }
@@ -579,7 +579,7 @@ def wrongBookEvaluate_AI(wrongBookText, AIModelName="通义千问"):
     # AIModelName 可选: 通义千问(默认) / Kimi / DeepSeek
     try:
         modelConf = {
-            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus"},
+            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
             "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
             "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
         }
@@ -660,6 +660,23 @@ def _toText(value, default=""):
     return text if text else default
 
 
+def _normalizeEnum(value, allowed, default, label="枚举"):
+    text = _toText(value)
+    if text in allowed:
+        return text
+    if text:
+        logging.warning("A.I. 返回非法%s值: %s", label, text)
+    return default
+
+
+def _nameInSource(name, sourceText):
+    source = re.sub(r"\s+", "", str(sourceText or ""))
+    if not source:
+        return True
+    item = re.sub(r"\s+", "", str(name or ""))
+    return bool(item) and item in source
+
+
 def _toNumber(value, default=0):
     try:
         if value is None or str(value).strip() == "":
@@ -673,7 +690,7 @@ def _clamp(value, minValue, maxValue):
     return min(max(value, minValue), maxValue)
 
 
-def _normalizeInsightItems(rawItems, withScore=False):
+def _normalizeInsightItems(rawItems, withScore=False, sourceText=""):
     result = []
     if not isinstance(rawItems, list):
         return result
@@ -681,7 +698,7 @@ def _normalizeInsightItems(rawItems, withScore=False):
         if not isinstance(raw, dict):
             continue
         name = _toText(raw.get("name"))
-        if not name:
+        if not name or not _nameInSource(name, sourceText):
             continue
         item = {
             "name": name,
@@ -689,13 +706,15 @@ def _normalizeInsightItems(rawItems, withScore=False):
             "suggestion": _toText(raw.get("suggestion")),
         }
         if withScore:
-            item["level"] = _toText(raw.get("level"), "未评估")
+            item["level"] = _normalizeEnum(
+                raw.get("level"), ("薄弱", "一般", "需加强", "未评估"), "未评估", "能力等级"
+            )
             item["score"] = round(_clamp(_toNumber(raw.get("score"), 0), 0, 100), 1)
         result.append(item)
     return result[:10]
 
 
-def _normalizeScopeItems(rawItems):
+def _normalizeScopeItems(rawItems, sourceText=""):
     result = []
     if not isinstance(rawItems, list):
         return result
@@ -703,7 +722,7 @@ def _normalizeScopeItems(rawItems):
         if not isinstance(raw, dict):
             continue
         name = _toText(raw.get("name"))
-        if not name:
+        if not name or not _nameInSource(name, sourceText):
             continue
         result.append({
             "name": name,
@@ -714,7 +733,7 @@ def _normalizeScopeItems(rawItems):
     return result[:10]
 
 
-def normalizeAbilityProfile(rawProfile, userName, userCName, stationCN):
+def normalizeAbilityProfile(rawProfile, userName, userCName, stationCN, sourceText=""):
     # 将 A.I. 返回的 JSON 规范化为画像表稳定结构
     raw = rawProfile if isinstance(rawProfile, dict) else {}
     trainingScope = raw.get("trainingScope") if isinstance(raw.get("trainingScope"), dict) else {}
@@ -737,14 +756,16 @@ def normalizeAbilityProfile(rawProfile, userName, userCName, stationCN):
         "userCName": _toText(userCName),
         "StationCN": _toText(stationCN),
         "modelName": _toText(raw.get("_model") or raw.get("modelName")),
-        "overallLevel": _toText(raw.get("overallLevel"), "未评估"),
+        "overallLevel": _normalizeEnum(
+            raw.get("overallLevel"), ("优秀", "良好", "合格", "需加强"), "未评估", "综合等级"
+        ),
         "overallScore": round(_clamp(_toNumber(raw.get("overallScore"), 0), 0, 100), 1),
         "summary": _toText(raw.get("summary"), "暂无总体评价。"),
-        "strengths": _normalizeInsightItems(raw.get("strengths")),
-        "weakPoints": _normalizeInsightItems(raw.get("weakPoints"), withScore=True),
+        "strengths": _normalizeInsightItems(raw.get("strengths"), sourceText=sourceText),
+        "weakPoints": _normalizeInsightItems(raw.get("weakPoints"), withScore=True, sourceText=sourceText),
         "trainingScope": {
-            "chapters": _normalizeScopeItems(trainingScope.get("chapters")),
-            "questionTypes": _normalizeScopeItems(trainingScope.get("questionTypes")),
+            "chapters": _normalizeScopeItems(trainingScope.get("chapters"), sourceText),
+            "questionTypes": _normalizeScopeItems(trainingScope.get("questionTypes"), sourceText),
             "sources": sources,
             "suggestedCount": int(_clamp(_toNumber(trainingScope.get("suggestedCount"), 20), 1, 100)),
         },
@@ -911,20 +932,20 @@ def wrongBookProfileEvaluateJson_AI(analysisText, AIModelName="通义千问"):
     # AIModelName 可选: 通义千问(默认) / Kimi / DeepSeek
     try:
         modelConf = {
-            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus"},
+            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
             "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
             "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
         }
         conf = modelConf.get(AIModelName)
         if not conf:
             return {"_error": f"不支持的模型: {AIModelName}"}
-        aikey = getEncryptKeys(conf["key"])
         prompt = (
             "你是一名有经验的培训辅导老师。我会提供某位学员的多源学习数据，可能包括：错题汇总、学习记录、个人题型设置、积分和考试辅助数据。\n"
             "请以错题和学习行为为主，考试数据仅作辅助参考；基于给定数据生成个人能力画像，用于后续设置练习范围。\n\n"
             "输出要求：\n"
             "- 只输出一个合法 JSON 对象，不要输出 Markdown，不要输出额外解释\n"
             "- 所有字符串使用中文，判断必须能在给定数据中找到依据，不臆造未出现的内容\n"
+            "- 禁止使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语\n"
             "- overallLevel 只能是：优秀 / 良好 / 合格 / 需加强\n"
             "- overallScore 为 0-100 的数字\n"
             "- chapters 和 questionTypes 的 name 必须从输入数据中出现过的章节或题型里选择，不要创造新名称\n"
@@ -946,19 +967,9 @@ def wrongBookProfileEvaluateJson_AI(analysisText, AIModelName="通义千问"):
             "  }\n"
             "}"
         )
-        client = OpenAI(api_key=aikey, base_url=conf["base_url"])
-        response = client.chat.completions.create(
-            model=conf["model"],
-            messages=[
-                {"role": "system", "content": prompt},
-                {"role": "user", "content": analysisText},
-            ],
-            stream=False
-        )
-        content = response.choices[0].message.content
-        profile = extractJsonObject(content)
-        if not isinstance(profile, dict):
-            raise ValueError("A.I. 返回的 JSON 顶层不是对象")
+        profile = _callAIModelJson(AIModelName, prompt, analysisText, "能力画像")
+        if profile.get("_error"):
+            return profile
         profile["_model"] = AIModelName
         return profile
     except Exception as e:
@@ -966,34 +977,203 @@ def wrongBookProfileEvaluateJson_AI(analysisText, AIModelName="通义千问"):
         return {"_error": f"【错误】{AIModelName} 能力画像生成失败: {e}"}
 
 
-def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel):
+def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel="", thinking=False):
     modelConf = {
-        "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus"},
+        "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
         "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
         "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
     }
     conf = modelConf.get(AIModelName)
     if not conf:
         return {"_error": f"不支持的模型: {AIModelName}"}
+
+    client = None
     try:
         aikey = getEncryptKeys(conf["key"])
         client = OpenAI(api_key=aikey, base_url=conf["base_url"])
-        response = client.chat.completions.create(
-            model=conf["model"],
-            messages=[
+        requestArgs = {
+            "model": _toText(useModel, conf["model"]),
+            "messages": [
                 {"role": "system", "content": systemPrompt},
                 {"role": "user", "content": content},
             ],
-            stream=False
-        )
-        data = extractJsonObject(response.choices[0].message.content)
-        if not isinstance(data, dict):
-            raise ValueError("A.I. 返回的 JSON 顶层不是对象")
-        data["_model"] = AIModelName
-        return data
+            "temperature": 1 if AIModelName == "Kimi" else 0.1,
+            "stream": False,
+        }
+        if AIModelName == "通义千问":
+            requestArgs["response_format"] = {"type": "json_object"}
+            if thinking:
+                requestArgs["extra_body"] = {"enable_thinking": True}
+        if AIModelName == "DeepSeek":
+            requestArgs["extra_body"] = {
+                "thinking": {"type": "enabled" if thinking else "disabled"},
+                "reasoning_effort": "high" if thinking else "none",
+            }
+
+        lastError = None
+        for attempt in range(2):
+            try:
+                response = client.chat.completions.create(**requestArgs)
+                data = extractJsonObject(response.choices[0].message.content)
+                if not isinstance(data, dict):
+                    raise ValueError("A.I. 返回的 JSON 顶层不是对象")
+                data["_model"] = AIModelName
+                return data
+            except Exception as e:
+                lastError = e
+                logging.warning("第 %d 次生成 %s JSON 失败: %s", attempt + 1, errorLabel, e)
+                if attempt == 0:
+                    time.sleep(0.5)
+        raise lastError
     except Exception as e:
         logging.error(f"An error occurred while generating {errorLabel} JSON with {AIModelName}: {e}")
         return {"_error": f"【错误】{AIModelName} {errorLabel}生成失败: {e}"}
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+
+
+AI_ANALYSIS_PROMPT = (
+    "你是考试题库解析助手。题库中已经保存了标准答案，你的任务是解释标准答案，而不是重新判题。\n"
+    "只能依据输入中提供的题干、题型、选项、标准答案、已有解析和背景材料作答。\n"
+    "不要引用未提供的法规、国家标准或条款号；没有依据时明确写“资料未提供明确依据”。\n"
+    "禁止使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
+    "每个判断都要绑定题号或题干关键词，不要输出与输入无关的知识点。\n"
+    "如果认为标准答案可能有误，不要修改答案，只需将 answerCheck 设为“存疑”，并在解析开头写【答案存疑】。\n"
+    "只输出一个合法 JSON 对象，不要输出 Markdown 代码块或额外解释。\n"
+    "JSON 结构固定如下：\n"
+    "{\n"
+    "  \"answerCheck\": \"一致\",\n"
+    "  \"conclusionAnswer\": \"标准答案对应的答案\",\n"
+    "  \"analysisMarkdown\": \"解析正文\",\n"
+    "  \"hasEvidence\": true\n"
+    "}\n"
+    "answerCheck 只能是：一致 / 不一致 / 存疑；conclusionAnswer 只用于核对标准答案，不得作为新答案写入题库；hasEvidence 为布尔值。"
+)
+
+QUESTION_SOURCE_TABLES = ("questions", "commquestions", "morepractise", "favques")
+AI_ANALYSIS_FORBIDDEN_WORDS = ("完全", "无任何", "严格遵循", "确保")
+
+
+def _normalize_answer_value(value):
+    text = _toText(value).upper()
+    text = text.replace("；", ";").replace("，", ",").replace("、", ",")
+    text = re.sub(r"\s+", "", text)
+    return text.strip("。.;,，")
+
+
+def _answer_parts(value):
+    text = _normalize_answer_value(value)
+    return sorted([part for part in re.split(r"[;,]", text) if part])
+
+
+def is_answer_consistent(conclusionAnswer, standardAnswer, qType):
+    conclusion = _toText(conclusionAnswer)
+    standard = _toText(standardAnswer)
+    qType = _toText(qType)
+    if not conclusion or not standard:
+        return False
+
+    judgeMap = {
+        "A": "正确", "T": "正确", "TRUE": "正确", "1": "正确", "正确": "正确", "对": "正确",
+        "B": "错误", "F": "错误", "FALSE": "错误", "0": "错误", "错误": "错误", "错": "错误",
+    }
+    if "判断" in qType:
+        return judgeMap.get(_normalize_answer_value(conclusion), "") == judgeMap.get(_normalize_answer_value(standard), "")
+
+    if "多选" in qType or "选择" in qType:
+        return _answer_parts(conclusion) == _answer_parts(standard)
+
+    if "单选" in qType:
+        return _normalize_answer_value(conclusion) == _normalize_answer_value(standard)
+
+    if "填空" in qType:
+        return _normalize_answer_value(conclusion) == _normalize_answer_value(standard)
+
+    return False
+
+
+def contains_forbidden_ai_words(text):
+    content = _toText(text)
+    return any(word in content for word in AI_ANALYSIS_FORBIDDEN_WORDS)
+
+
+def build_ai_analysis_content(question, options, qType, standardAnswer, qid="", chapter="", existingAnalysis="", context=""):
+    lines = [
+        f"【题号】{_toText(qid, '未知')}",
+        f"【题型】{_toText(qType, '未知')}",
+        f"【章节】{_toText(chapter, '未提供')}",
+        f"【题目】{_toText(question)}",
+        f"【选项】{_toText(options, '无')}",
+        f"【题库标准答案】{_toText(standardAnswer, '未提供')}",
+        f"【已有解析】{_toText(existingAnalysis, '无')}",
+        f"【背景材料或题库依据】{_toText(context, '未提供')}",
+    ]
+    return "\n".join(lines)
+
+
+def aiAnalysisJson_AI(question, options, qType, standardAnswer, qid="", chapter="", existingAnalysis="",
+                      context="", AIModelName="通义千问", useModel="", thinking=False):
+    content = build_ai_analysis_content(
+        question, options, qType, standardAnswer, qid, chapter, existingAnalysis, context
+    )
+    raw = _callAIModelJson(
+        AIModelName,
+        AI_ANALYSIS_PROMPT,
+        content,
+        "答案解析",
+        useModel=useModel or None,
+        thinking=thinking,
+    )
+    if raw.get("_error"):
+        return raw
+
+    return {
+        "answerCheck": _normalizeEnum(
+            raw.get("answerCheck"), ("一致", "不一致", "存疑"), "存疑", "答案一致性"
+        ),
+        "conclusionAnswer": _toText(raw.get("conclusionAnswer")),
+        "analysisMarkdown": _toText(raw.get("analysisMarkdown")),
+        "hasEvidence": bool(raw.get("hasEvidence", False)),
+        "_model": _toText(raw.get("_model"), AIModelName),
+    }
+
+
+def normalize_question_source_table(sourceTable):
+    source = _toText(sourceTable)
+    return source if source in QUESTION_SOURCE_TABLES else ""
+
+
+def get_question_analysis(sourceTable, sourceID):
+    source = normalize_question_source_table(sourceTable)
+    if not source or not sourceID:
+        return ""
+    sql = f"SELECT qAnalysis FROM {source} WHERE ID = %s"
+    rows = execute_sql(cur2, sql, (sourceID,))
+    return _toText(rows[0][0]) if rows else ""
+
+
+def save_question_analysis(sourceTable, sourceID, analysisText, modelName=""):
+    source = normalize_question_source_table(sourceTable)
+    if not source or not sourceID:
+        return False
+    if "【人工解析】" in get_question_analysis(source, sourceID):
+        return False
+    marker = f"【AI解析｜{_toText(modelName, 'AI')}｜{time.strftime('%Y-%m-%d %H:%M')}】"
+    content = marker + "\n" + _toText(analysisText)
+    sql = f"UPDATE {source} SET qAnalysis = %s WHERE ID = %s"
+    return execute_sql_and_commit(conn2, cur2, sql, (content, sourceID))
+
+
+def delete_question_analysis(sourceTable, sourceID):
+    source = normalize_question_source_table(sourceTable)
+    if not source or not sourceID:
+        return False
+    sql = f"UPDATE {source} SET qAnalysis = '' WHERE ID = %s"
+    return execute_sql_and_commit(conn2, cur2, sql, (sourceID,))
 
 
 def renderFibJudgeMarkdown(data):
@@ -1040,6 +1220,8 @@ def fibJudgeJson_AI(ques, stdAnswer, userAnswer, AIModelName="通义千问"):
     prompt = (
         "你是一名填空题批改专家。我会依次提供：<挖空题干>、<标准答案>、<用户答案>。\n"
         "请从整句语义判断是否等价，允许同义词、等价表述和单位换算，不要逐字比较。\n"
+        "每个判断都要引用题干、标准答案或用户答案中的具体内容作为锚点；资料不足时明确说明，不要推断。\n"
+        "禁止使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
         "只输出一个合法 JSON 对象，不要输出 Markdown，不要输出额外解释。\n"
         "JSON 结构固定如下：\n"
         "{\n"
@@ -1058,7 +1240,7 @@ def fibJudgeJson_AI(ques, stdAnswer, userAnswer, AIModelName="通义千问"):
         return raw
     result = {
         "schemaVersion": "fib-judge-v1",
-        "result": _toText(raw.get("result"), "未判断"),
+        "result": _normalizeEnum(raw.get("result"), ("正确", "错误"), "未判断", "填空判断结果"),
         "summary": _toText(raw.get("summary"), "暂无判断说明。"),
         "details": [],
         "suggestion": _toText(raw.get("suggestion")),
@@ -1072,7 +1254,7 @@ def fibJudgeJson_AI(ques, stdAnswer, userAnswer, AIModelName="通义千问"):
             "blank": _toText(item.get("blank") or item.get("index"), len(result["details"]) + 1),
             "standardAnswer": _toText(item.get("standardAnswer") or item.get("standard_answer")),
             "userAnswer": _toText(item.get("userAnswer") or item.get("user_answer")),
-            "result": _toText(item.get("result"), "未判断"),
+            "result": _normalizeEnum(item.get("result"), ("正确", "错误"), "未判断", "填空逐空结果"),
             "reason": _toText(item.get("reason")),
         })
     result["reportMarkdown"] = renderFibJudgeMarkdown(result)
@@ -1120,6 +1302,8 @@ def shortAnswerJudgeJson_AI(ques, refAnswer, userAnswer, AIModelName="通义千�
     prompt = (
         "你是一名简答题批改专家。我会依次提供：<题目>、<参考答案>、<用户回答>。\n"
         "请从整体语义判断，允许等价表述和同义替换，逐条核对参考答案中的关键要点。\n"
+        "每个覆盖判断都要引用题干、参考答案或用户回答中的具体内容作为锚点；资料不足时明确说明，不要推断。\n"
+        "禁止使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
         "只输出一个合法 JSON 对象，不要输出 Markdown，不要输出额外解释。\n"
         "JSON 结构固定如下：\n"
         "{\n"
@@ -1139,7 +1323,9 @@ def shortAnswerJudgeJson_AI(ques, refAnswer, userAnswer, AIModelName="通义千�
         return raw
     result = {
         "schemaVersion": "short-answer-judge-v1",
-        "result": _toText(raw.get("result"), "未判断"),
+        "result": _normalizeEnum(
+            raw.get("result"), ("正确", "部分正确", "错误"), "未判断", "简答判断结果"
+        ),
         "summary": _toText(raw.get("summary"), "暂无判断说明。"),
         "keyPoints": [],
         "process": _toText(raw.get("process")),
@@ -1152,7 +1338,12 @@ def shortAnswerJudgeJson_AI(ques, refAnswer, userAnswer, AIModelName="通义千�
             continue
         result["keyPoints"].append({
             "point": _toText(item.get("point") or item.get("name"), "关键点"),
-            "coverage": _toText(item.get("coverage") or item.get("result"), "未判断"),
+            "coverage": _normalizeEnum(
+                item.get("coverage") or item.get("result"),
+                ("已覆盖", "部分覆盖", "未覆盖"),
+                "未判断",
+                "关键点覆盖情况",
+            ),
             "reason": _toText(item.get("reason")),
         })
     result["reportMarkdown"] = renderShortAnswerJudgeMarkdown(result)
@@ -1219,6 +1410,8 @@ def examEvaluateJson_AI(examText, AIModelName="通义千问"):
     prompt = (
         "你是一名有经验的培训辅导老师。我会提供一份完整练习卷：题型、题干、选项、标准答案、用户答案、系统判定结果和已有解析。\n"
         "系统判定已经按 qAnswer 得出，请以此为准；每个判断都要能在给定数据里找到依据，不臆造题目中未出现的知识点。\n"
+        "每个强项、弱项和建议都要引用具体题号或题干关键词作为锚点；资料不足时明确说明，不要推断。\n"
+        "禁止使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
         "只输出一个合法 JSON 对象，不要输出 Markdown，不要输出额外解释。\n"
         "JSON 结构固定如下：\n"
         "{\n"
@@ -1236,7 +1429,9 @@ def examEvaluateJson_AI(examText, AIModelName="通义千问"):
         return raw
     result = {
         "schemaVersion": "exam-evaluate-v1",
-        "overallLevel": _toText(raw.get("overallLevel"), "未评估"),
+        "overallLevel": _normalizeEnum(
+            raw.get("overallLevel"), ("优秀", "良好", "合格", "需加强"), "未评估", "练习综合等级"
+        ),
         "overallScore": round(_clamp(_toNumber(raw.get("overallScore"), 0), 0, 100), 1),
         "summary": _toText(raw.get("summary"), "暂无总体评价。"),
         "strengths": _normalizeInsightItems(raw.get("strengths")),
@@ -1270,6 +1465,13 @@ def CreateExamTable(tablename, examRandom):
             # 如果表存在且需要重建，则删除旧表
             execute_sql_and_commit(conn2, cur2, f"DROP TABLE IF EXISTS {quotedTable}")
             flagTableExist = False
+        else:
+            cur2.execute(f"SHOW COLUMNS FROM {quotedTable}")
+            existingColumns = {row[0] for row in cur2.fetchall()}
+            if "SourceTable" not in existingColumns:
+                execute_sql_and_commit(conn2, cur2, f"ALTER TABLE {quotedTable} ADD COLUMN SourceTable TINYTEXT")
+            if "SourceID" not in existingColumns:
+                execute_sql_and_commit(conn2, cur2, f"ALTER TABLE {quotedTable} ADD COLUMN SourceID INT")
     else:
         flagTableExist = False
 
@@ -1285,7 +1487,9 @@ def CreateExamTable(tablename, examRandom):
                         qAnalysis TEXT,
                         userAnswer TINYTEXT,
                         userName INT DEFAULT 0,
-                        SourceType TINYTEXT
+                        SourceType TINYTEXT,
+                        SourceTable TINYTEXT,
+                        SourceID INT
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;"""
 
         elif tablename.find("exam_") != -1:
@@ -1298,7 +1502,9 @@ def CreateExamTable(tablename, examRandom):
                         qType TINYTEXT NOT NULL,
                         qAnalysis TEXT,
                         randomID INT NOT NULL,
-                        SourceType TINYTEXT
+                        SourceType TINYTEXT,
+                        SourceTable TINYTEXT,
+                        SourceID INT
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;"""
 
         # 执行建表语句
@@ -1406,12 +1612,12 @@ def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examR
         normalChapters = [each for each in qAffPack if each not in ("错题集", "公共题库")]
         for k in quesType:
             if flagNewOnly and examType == "training":
-                sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
+                sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType, ID from questions "
                        "where (ID not in (SELECT cid from studyinfo where questable = 'questions' and userName = %s) "
                        "and StationCN = %s and qType = %s and auditStatus = '已审核') and ")
                 params = [userName, StationCN, k[0]]
             else:
-                sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
+                sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType, ID from questions "
                        "where (StationCN = %s and qType = %s and auditStatus = '已审核') and ")
                 params = [StationCN, k[0]]
             if normalChapters:
@@ -1423,40 +1629,40 @@ def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examR
             for row in rows:
                 chapterRatio = getEffectiveChapterRatio(StationCN, row[5], examType, ratioPack)
                 randomID = random.randint(int(1000 - 100 * chapterRatio), int(1100 - 100 * chapterRatio))
-                sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES(%s, %s, %s, %s, %s, %s, %s)"
-                execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[6]))
+                sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType, SourceTable, SourceID) VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[6], "questions", row[7]))
         if "错题集" in qAffPack and examType == "training":
             chapterRatio = getEffectiveChapterRatio(StationCN, "错题集", examType, ratioPack)
             for k in quesType:
-                sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from morepractise where qType = %s and userName = %s order by WrongTime DESC"
+                sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType, ID from morepractise where qType = %s and userName = %s order by WrongTime DESC"
                 rows = execute_sql(cur2, sql, (k[0], userName))
                 for row in rows:
                     sql = f"SELECT ID from {quotedExamTable} where Question = %s"
                     if not execute_sql(cur2, sql, (row[0],)):
                         randomID = random.randint(int(1000 - 100 * chapterRatio), int(1100 - 100 * chapterRatio))
-                        sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES(%s, %s, %s, %s, %s, %s, %s)"
-                        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[5]))
+                        sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType, SourceTable, SourceID) VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[5], "morepractise", row[6]))
         if "关注题集" in qAffPack and examType == "training":
             chapterRatio = getEffectiveChapterRatio(StationCN, "关注题集", examType, ratioPack)
             for k in quesType:
-                sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from favques where qType = %s and userName = %s order by ID"
+                sql = "SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType, ID from favques where qType = %s and userName = %s order by ID"
                 rows = execute_sql(cur2, sql, (k[0], userName))
                 for row in rows:
                     sql = f"SELECT ID from {quotedExamTable} where Question = %s"
                     if not execute_sql(cur2, sql, (row[0],)):
                         randomID = random.randint(int(1000 - 100 * chapterRatio), int(1100 - 100 * chapterRatio))
-                        sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES(%s, %s, %s, %s, %s, %s, %s)"
-                        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[5]))
+                        sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType, SourceTable, SourceID) VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[5], "favques", row[6]))
         if '公共题库' in qAffPack:
             chapterRatio = getEffectiveChapterRatio(StationCN, "公共题库", examType, ratioPack)
             for k in quesType:
                 if flagNewOnly and examType == "training":
-                    sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from commquestions "
+                    sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType, ID from commquestions "
                            "where ID not in (SELECT cid from studyinfo where questable = 'commquestions' and userName = %s) "
                            "and qType = %s and auditStatus = '已审核' order by ID")
                     params = (userName, k[0])
                 else:
-                    sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from commquestions "
+                    sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType, ID from commquestions "
                            "where qType = %s and auditStatus = '已审核' order by ID")
                     params = (k[0],)
                 rows = execute_sql(cur2, sql, params)
@@ -1464,12 +1670,12 @@ def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examR
                     sql = f"SELECT ID from {quotedExamTable} where Question = %s"
                     if not execute_sql(cur2, sql, (row[0],)):
                         randomID = random.randint(int(1000 - 100 * chapterRatio), int(1100 - 100 * chapterRatio))
-                        sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES(%s, %s, %s, %s, %s, %s, %s)"
-                        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[5]))
+                        sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType, SourceTable, SourceID) VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[5], "commquestions", row[6]))
     CreateExamTable(examFinalTable, examRandom)
     for k in quesType:
-        sql = (f"INSERT INTO {quotedExamFinalTable}(Question, qOption, qAnswer, qType, qAnalysis, SourceType) "
-               f"SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType from {quotedExamTable} "
+        sql = (f"INSERT INTO {quotedExamFinalTable}(Question, qOption, qAnswer, qType, qAnalysis, SourceType, SourceTable, SourceID) "
+               f"SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType, SourceTable, SourceID from {quotedExamTable} "
                "where qType = %s order by randomID limit 0, %s")
         execute_sql_and_commit(conn2, cur2, sql, (k[0], k[1]))
         sql = f"SELECT MAX(id) from {quotedExamFinalTable}"
@@ -1547,6 +1753,9 @@ def GenerAdaptiveExam(qAffPack, StationCN, userName, examName, quesType, sources
     includeFav = "关注题集" in qAffPack
     selectedKeys = set()
 
+    def tag_rows(rows, sourceTable):
+        return [tuple(row) + (sourceTable,) for row in rows]
+
     def questionKey(row):
         return (_toText(row[0]), _toText(row[3]))
 
@@ -1555,10 +1764,12 @@ def GenerAdaptiveExam(qAffPack, StationCN, userName, examName, quesType, sources
         if key in selectedKeys:
             return False
         selectedKeys.add(key)
-        sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType) VALUES(%s, %s, %s, %s, %s, %s, %s)"
-        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[6]))
-        sql = f"INSERT INTO {quotedExamFinalTable}(Question, qOption, qAnswer, qType, qAnalysis, SourceType) VALUES(%s, %s, %s, %s, %s, %s)"
-        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], row[6]))
+        sourceTable = _toText(row[8]) if len(row) > 8 else ""
+        sourceID = row[7] if len(row) > 7 else 0
+        sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType, SourceTable, SourceID) VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[6], sourceTable, sourceID))
+        sql = f"INSERT INTO {quotedExamFinalTable}(Question, qOption, qAnswer, qType, qAnalysis, SourceType, SourceTable, SourceID) VALUES(%s, %s, %s, %s, %s, %s, %s, %s)"
+        execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], row[6], sourceTable, sourceID))
         return True
 
     insertIndex = 0
@@ -1571,12 +1782,12 @@ def GenerAdaptiveExam(qAffPack, StationCN, userName, examName, quesType, sources
         pools = {"wrong": [], "unlearned": [], "normal": []}
 
         if includeWrong:
-            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType "
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType, ID "
                    "from morepractise where qType = %s and userName = %s order by WrongTime DESC")
             rows = execute_sql(cur2, sql, ("错题集", qType, userName))
-            pools["wrong"].extend(_rankAdaptiveRows(rows, ratioPack))
+            pools["wrong"].extend(tag_rows(_rankAdaptiveRows(rows, ratioPack), "morepractise"))
 
-        sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
+        sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType, ID from questions "
                "where (ID not in (SELECT cid from studyinfo where questable = 'questions' and userName = %s) "
                "and StationCN = %s and qType = %s and auditStatus = '已审核') and ")
         params = [userName, StationCN, qType]
@@ -1586,9 +1797,9 @@ def GenerAdaptiveExam(qAffPack, StationCN, userName, examName, quesType, sources
         else:
             sql += "1 = 0"
         rows = execute_sql(cur2, sql, tuple(params))
-        pools["unlearned"].extend(_rankAdaptiveRows(rows, ratioPack))
+        pools["unlearned"].extend(tag_rows(_rankAdaptiveRows(rows, ratioPack), "questions"))
 
-        sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
+        sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType, ID from questions "
                "where (StationCN = %s and qType = %s and auditStatus = '已审核') and ")
         params = [StationCN, qType]
         if normalChapters:
@@ -1597,24 +1808,24 @@ def GenerAdaptiveExam(qAffPack, StationCN, userName, examName, quesType, sources
         else:
             sql += "1 = 0"
         rows = execute_sql(cur2, sql, tuple(params))
-        pools["normal"].extend(_rankAdaptiveRows(rows, ratioPack))
+        pools["normal"].extend(tag_rows(_rankAdaptiveRows(rows, ratioPack), "questions"))
 
         if includePublic:
-            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType from commquestions "
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType, ID from commquestions "
                    "where ID not in (SELECT cid from studyinfo where questable = 'commquestions' and userName = %s) "
                    "and qType = %s and auditStatus = '已审核' order by ID")
             rows = execute_sql(cur2, sql, ("公共题库", userName, qType))
-            pools["unlearned"].extend(_rankAdaptiveRows(rows, ratioPack))
-            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType from commquestions "
+            pools["unlearned"].extend(tag_rows(_rankAdaptiveRows(rows, ratioPack), "commquestions"))
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType, ID from commquestions "
                    "where qType = %s and auditStatus = '已审核' order by ID")
             rows = execute_sql(cur2, sql, ("公共题库", qType))
-            pools["normal"].extend(_rankAdaptiveRows(rows, ratioPack))
+            pools["normal"].extend(tag_rows(_rankAdaptiveRows(rows, ratioPack), "commquestions"))
 
         if includeFav:
-            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType "
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType, ID "
                    "from favques where qType = %s and userName = %s order by ID")
             rows = execute_sql(cur2, sql, ("关注题集", qType, userName))
-            pools["normal"].extend(_rankAdaptiveRows(rows, ratioPack))
+            pools["normal"].extend(tag_rows(_rankAdaptiveRows(rows, ratioPack), "favques"))
 
         chosen = []
         for sourceName in ("wrong", "unlearned", "normal"):

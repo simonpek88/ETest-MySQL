@@ -2,8 +2,8 @@
 
 - E-Test 考培系统
 
-    ![E-Test ver](https://img.shields.io/badge/ver-0.49.4969-blue.svg)
-    ![E-Test updated](https://img.shields.io/badge/updated-2026/12/12%2010:16-orange.svg)
+    ![E-Test ver](https://img.shields.io/badge/ver-0.49.4984-blue.svg)
+    ![E-Test updated](https://img.shields.io/badge/updated-2026/12/12%2013:09-orange.svg)
     ![E-Test build](https://img.shields.io/badge/build-passing-green.svg)
 
 ## 简介
@@ -138,6 +138,10 @@ E-Test 考培系统是一个前端基于 Streamlit、后端基于 Python 数据�
 ## Git Repository
 
 [E-Test 考培系统](https://github.com/simonpek88/ETest-MySQL.git)
+
+## 作者
+
+- 软件作者：Simon Lau
 
 ## License
 

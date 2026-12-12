@@ -23,6 +23,15 @@
       "sources": ["README.md:9-11"]
     },
     {
+      "id": "author",
+      "category": "项目概况",
+      "question": "这个软件是谁开发的？",
+      "aliases": ["作者", "制作者", "谁做的", "开发者", "谁开发的"],
+      "keywords": ["作者", "制作者", "开发", "Simon", "Lau"],
+      "answer": "E-Test 考培系统的软件作者是 **Simon Lau**。",
+      "sources": ["README.md:138-144"]
+    },
+    {
       "id": "value",
       "category": "项目概况",
       "question": "这个项目的核心亮点是什么？",

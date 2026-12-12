@@ -200,7 +200,7 @@ def ai_extract_points(reference, ai_model="DeepSeek"):
         elif ai_model == "通义千问":
             aikey = getEncryptKeys("tyqw")
             client = OpenAI(api_key=aikey, base_url="https://dashscope.aliyuncs.com/compatible-mode/v1")
-            model = "qwen-plus"
+            model = "qwen-max"
             extra = {"enable_thinking": False}
         else:  # Kimi
             aikey = getEncryptKeys("kimi")
@@ -587,7 +587,7 @@ def get_audit_stats(conn, cur):
 
 ANALYSIS_MODELS = {
     "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
-    "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus"},
+    "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
     "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
 }
 
@@ -635,9 +635,11 @@ def generate_reg_analysis(cur, qid, question, q_option, q_answer, q_type, q_cont
 
     system_prompt = (
         "你是规章考试题解析专家。请依据给定的【背景材料】和题目信息，围绕【标准答案】生成解析。"
-        "标准答案由有经验的审核人员确认，必须以该答案为准，不要擅自修改答案。"
+        "标准答案以题库中保存的答案为准，未审核题目仍需人工确认，不要擅自修改答案。"
         "如果你依据背景材料认为标准答案有误，不要修改答案，只在解析开头单独输出一行：【答案存疑】并简述原因。"
         "不要输出原题。解析应清晰、简明，尽量引用背景材料中的具体条款或表述。"
+        "每个判断都要能在背景材料中找到具体依据；背景材料不足时明确说明不确定之处，不要推断。"
+        "禁止使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。"
         "只输出解析正文，不要输出任何额外说明或来源标记。"
     )
     option_text = q_option or ("正确;错误" if q_type == "判断题" else "")

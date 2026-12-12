@@ -16,7 +16,7 @@ CHUNK_FILE = DEMO_DIR / "rag_chunks.json"
 VECTOR_FILE = DEMO_DIR / "rag_vectors.npy"
 
 EMBEDDING_MODEL = "text-embedding-v4"
-CHAT_MODEL = "qwen-plus"
+CHAT_MODEL = "qwen-max"
 BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 KEY_NAME = "tyqw"
 
@@ -28,8 +28,15 @@ SYSTEM_PROMPT = (
     "你是 E-Test 考培系统的项目知识库助手。\n"
     "只能根据提供的参考资料回答用户问题，不得编造资料中没有的信息。\n"
     "如果参考资料不足以回答，明确说明“资料中没有明确说明”，不要自由发挥。\n"
-    "回答使用 Markdown，先给结论，再给关键要点，语言简洁。\n"
-    "在回答末尾用“参考片段 [1] [2]”的形式标注依据编号。"
+    "禁止使用表情符号、感叹号和宣传式语气。\n"
+    "禁止把功能实现推断为制度性安排、设计理念或价值判断；资料没写的设计目的不要说。\n"
+    "禁止使用“完全”“无任何”“严格遵循”“保障”“确保”等绝对化或评价性词语，除非原文明确出现并作为引用写出。\n"
+    "每个结论都必须能在参考片段中找到直接依据，并在句末标注引用编号；找不到依据的内容不要输出。\n"
+    "如果问题是在问“是否支持/是否允许/能否”，结论只能在“资料明确支持”“资料明确不支持”“资料未提及”中选择，再列出依据。\n"
+    "特别区分：题库维护中的 AI 生成试题、人工审核和题目增删改查，不等于用户在考试过程中参与出题。"
+    "考试试卷由系统按题库范围、章节权重、题型数量及随机或静态规则自动生成，用户和管理员不能按个人能力定制考试题。"
+    "回答此类问题时应判定为“资料明确不支持用户参与考试出题”。\n"
+    "回答使用 Markdown，先给一句话结论，再列关键依据，语言简洁、正式。"
 )
 
 SCHEMA_NOTE = """
@@ -303,7 +310,7 @@ def rag_answer(question, topK=TOP_K, model=CHAT_MODEL, chunks=None, vectors=None
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": userContent},
                 ],
-                temperature=0.2,
+                temperature=0.1,
             )
         )
         answer = response.choices[0].message.content or ""
