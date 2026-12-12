@@ -11,15 +11,15 @@
 | 位置 | 函数 | 改动 |
 | :--- | :--- | :--- |
 | 3399 | `updateAnswer` | 去掉 `@st.fragment`；`userAnswer` 写入改为 `%s` 参数化 |
-| 3534 | `updateSingleAnswer` | 新增。单选改 `on_change`，只在选择变化时写库 |
+| 3534 | `updateSingleAnswer` | 新增。单选改 `on_change`，只在选择变化时记录（第二轮起改为只记内存） |
 | 3556 | `updateMOptionAnswer` | 按 `moption_{qid}_` 前缀收集，key 含题号 |
 | 3699 | `exam` 填空分支 | 单空：`textAnswer_{qid}_0` + `on_change` 自动保存；**多空：`st.form(fibForm_{qid})` + `fibValue_{qid}_{i}` 一次性保存** |
-| 3958 | `updateTA(qid)` | 按题目 ID 写库（原来用 `curQues`，第一题会写成 ID=0） |
+| 3958 | `updateTA(qid)` | 按题目 ID 处理（原来用 `curQues`，第一题会写成 ID=0；第二轮起只记内存） |
 | 3972/3979 | `clearAnswerWidgetState` / `cleanStaleAnswerKeys` | 重新出卷全清；渲染时只清非当前题的残留键（含 `fibValue_`） |
 | 3621 | `exam` | 去掉 `@st.fragment`（否则主脚本不重跑，统计永远慢一拍） |
 | 3998 | `quesGoto` | 下拉改用题目 ID，兼容旧字符串值；去掉 `@st.fragment` |
-| 4012 | `displayTimeCountdown(answeredCount, unansweredCount)` | 统计由外部传入；去掉 `@st.fragment` |
-| 4151 | `buildSubmitPrompt()` | 新增，生成交卷提示文本 |
+| 4012 | `displayTimeCountdown(answeredCount, unansweredCount)` | 统计由外部传入；去掉 `@st.fragment`（第二轮：iframe 内容恒定 + 统计走缓存） |
+| 4151 | `buildSubmitPrompt()` | 新增，生成交卷提示文本（第二轮改为走缓存） |
 | 4161 | `renderExamArea()` | **新增 `@st.fragment`**，整体包住「统计占位+上/下题/交卷按钮+答题卡占位+题目」 |
 | 5770 附近 | 主脚本调用点 | 交卷改「打 `pendingSubmit` 标记 + `st.rerun(scope="app")`」，dialog 由 fragment 外的主脚本打开 |
 
@@ -30,7 +30,44 @@
 - **交卷全流程通过**（练习模式）：交卷 → 弹窗「你没有作答的题为…」→ 确定 → 成绩弹窗（算分/合格判定正确）→ 确定 → 回到「请先生成新的题库」；取消 → 回到答题区且输入内容保留。
 - **多空填空**：form 内输入两个空不被打断，点「保存本题答案」写入 `1050;580`，回显正确。
 
-`commFunc.py` 的 `git diff` 里另有约 50 行改动**不是本轮产物**，是其原有未提交修改，勿回滚。
+### 第二轮：作答零写库（减少刷新感，2026-12-12）
+
+目标：点击选项不再触发数据库写入与全表查询，作答只剩一次轻量 fragment 重绘。
+
+| 函数 | 改动 |
+| :--- | :--- |
+| `recordAnswer(qid, text)` | 新增。作答只写 `st.session_state.examAnswers` 并标记 `dirtyAnswerQid` |
+| `flushPendingAnswer()` | 新增。把待下库答案写回 `exam_final_*`，只在切题/跳转/交卷时调用 |
+| `getExamRows(force=False)` | 新增。整卷缓存到 `st.session_state.examRowsCache`，fragment 重跑不再 `SELECT *` |
+| `effectiveAnswer(row)` / `rowWithAnswer(row)` | 新增。内存答案优先于库内答案，回显/统计立即正确 |
+| `invalidateExamPaper()` | 新增。换卷/重新生成时清空缓存、答案队列与倒计时 token |
+| `updateSingleAnswer` / `updateMOptionAnswer` / `updateRadioAnswer` / `updateTA` / 多空填空 form | 全部改调 `recordAnswer`，不再写库 |
+| `changeCurQues` / `quesGoto` | 切题前先 `flushPendingAnswer()` |
+| `renderExamArea` | 统计、答题卡、题目定位、交卷提示全部走缓存 + 内存答案；交卷前 flush（第三轮进一步去掉 `st.empty` 回填） |
+| `renderExamCountdownBar()` | 新增（第三轮）。倒计时条在主脚本渲染，fragment 重跑不碰它 |
+| `displayTimeCountdown` | 只剩统计 3 指标 + 超时检查；倒计时 iframe 已移出 |
+| `exam` 判断题分支 | 单 key `radioChosen_{qid}` + `index` 控制选中，不再在 `_0`/`_1` 之间换 key |
+| `exam` 学习痕迹 | `updateStudyInfo` 改为每题只写一次（`lastStudyQid`） |
+| `buildSubmitPrompt` | 用缓存列出未作答题号，不查库 |
+
+实测（练习模式，朱红曼/总控室，269 题）：
+
+- 单选/多选/判断各答 1 题：统计即时 1→2→3，控件选中态保持，无重建闪烁
+- 作答后查库确认 `userAnswer` 仍为空；点「下题」后立即变为 `1` / `0` / `1`
+- 交卷弹窗正确列出第 2–269 题（内容来自缓存）
+
+代价（按“考试禁止刷新页面”这一前提接受）：答案保存在 `session_state`，浏览器会话丢失会丢掉最后一次未 flush 的答案；写库集中在切题与交卷瞬间。
+
+### 第三轮：闪烁定位（结论：两个真凶都不在“重绘内容”）
+
+现象：作答时答题区像整块刷新；把页面滚到底部时只有上半屏刷、答题区反而不闪。
+
+1. **倒计时 iframe 被重挂**：`displayTimeCountdown` 原本在 fragment 内，每次作答都重新 `st.iframe`，iframe 重新加载 → `Countdown-Circle.txt` 里的 JS 从注入值重新倒数，表现就是“改个选项，考试时间被重置”。修法：新增 `renderExamCountdownBar()` 放在主脚本（fragment 外）渲染，只有主脚本重跑时才用“当下剩余秒数”重建一次；`displayTimeCountdown` 只保留统计与超时检查。
+2. **`st.empty()` 占位回填**：统计与答题卡原来在函数结尾才回填到顶部/中间的占位符，fragment 重跑时前端先收到空占位，顶部高度塌陷后再展开 —— 肉眼就是“上半屏刷一下”。修法：把 `getExamRows()` 与 `effectiveAnswer()` 的统计数据提前算好，统计、按钮、答题卡、题目全部按固定顺序就地渲染，彻底不用占位回填。
+
+顺带把作答路径上的 SQL 与文件 IO 归零：`cachedParam()`（显示考试时间/考试时间/AI 解析开关/千问与 DeepSeek 模式）、`getExamAIOptions()`（练习模式大模型列表）、收藏状态按题缓存、倒计时 HTML 模板进程内缓存；`invalidateExamPaper()` 统一清这些缓存。
+
+验收：同一题反复改选项，只有统计数字变化，顶部不塌陷、计时器连续递减、答题卡顺序不动。
 
 `commFunc.py` 的 `git diff` 里另有约 50 行改动**不是本轮产物**，是其原有未提交修改，勿回滚。
 
@@ -100,15 +137,15 @@ Start-Process -FilePath python -ArgumentList '-m','streamlit','run','etest.py','
 
 **验收**：同一题反复点选项/切题回来，`studyinfo` 表对应行不再被重复写。
 
-### P0-3 判断题 radio 的 key 随作答状态变化
+### P0-3 判断题 radio 的 key 随作答状态变化（已修复）
 
-**位置**：`exam` 内判断题分支，`key=f"radioChosen_{row[0]}_0"`（已作答）与 `_1`（未作答）两套。
+**位置**：`exam` 内判断题分支，原来是 `key=f"radioChosen_{row[0]}_0"`（已作答）与 `_1`（未作答）两套。
 
 **问题**：作答瞬间 key 变化 → widget 整体重建，出现二次闪烁；也是"选完答案跳动"的来源之一。
 
-**步骤**：统一 `key=f"radioChosen_{row[0]}"`，按 `index=int(row[6]) ^ 1 if row[6] not in ("", None) else None` 控制选中。
+**已改**：统一 `key=f"radioChosen_{row[0]}"`，用 `index=(int(row[6]) ^ 1) if row[6] not in ("", None) else None` 控制选中；`ANSWER_WIDGET_PREFIXES` 已包含 `radioChosen_`，切题时会清理非当前题残留。
 
-**验收**：判断题选完，DOM 只更新选中态，不出现组件重建闪烁。
+**验收**：判断题选完，DOM 只更新选中态，不出现组件重建闪烁（实测通过）。
 
 ### P0-4 考试模式的次数限制未验证（其余已验证）
 
@@ -140,9 +177,9 @@ Start-Process -FilePath python -ArgumentList '-m','streamlit','run','etest.py','
 
 **验收**：弹窗里三个数字自洽（答对 + 答错 + 未作答 = 总题数）。
 
-### P1-2 倒计时 iframe 每次作答重建
+### P1-2 倒计时 iframe 每次作答重建（已修复）
 
-`displayTimeCountdown` 用 `st.iframe` 渲染 JS 倒计时，内容里嵌了「剩余秒数」，所以每轮 fragment 重跑都会重建 iframe，倒计时可能视觉跳动。若要彻底消除，可把倒计时拆成独立 fragment 且内容不含秒数（纯前端倒数）。
+`displayTimeCountdown` 用 `st.iframe` 渲染 JS 倒计时，原来内容里嵌了「剩余秒数」，所以每轮 fragment 重跑都会重建 iframe，倒计时视觉跳动、甚至被重置。**已彻底修好**：倒计时移到 `renderExamCountdownBar()`，由主脚本（fragment 外）渲染，作答时完全不参与重绘；主脚本重跑时用「当下剩余秒数」重建一次。详见第一节“第三轮”的定位记录。
 
 ### P1-3 侧边栏 / 首页重复渲染
 

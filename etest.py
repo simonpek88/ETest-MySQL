@@ -3396,6 +3396,99 @@ def updateCRExam():
     updateKeyAction("考试章节权重更新")
 
 
+ANSWER_WIDGET_PREFIXES = ("moption_", "textAnswer_", "singleChosen_", "fibValue_", "radioChosen_")
+
+
+def invalidateExamPaper():
+    """换卷/重新生成题库时清空答卷缓存与待下库队列"""
+    st.session_state.pop("examRowsCache", None)
+    st.session_state.pop("paramCache", None)
+    st.session_state.pop("aiOptionCache", None)
+    st.session_state.pop("favCache", None)
+    st.session_state.examAnswers = {}
+    st.session_state.dirtyAnswerQid = None
+    st.session_state.lastStudyQid = None
+
+
+def cachedParam(paramName):
+    """考试期间缓存考站参数, 避免每次 fragment 重跑都查 setup_ 表"""
+    cache = st.session_state.get("paramCache")
+    if cache is None:
+        cache = {}
+        st.session_state.paramCache = cache
+    key = (st.session_state.StationCN, paramName)
+    if key not in cache:
+        cache[key] = getParam(paramName, st.session_state.StationCN)
+    return cache[key]
+
+
+def getExamAIOptions():
+    """练习模式的大模型下拉选项: 缓存一次, 模型切换后由 updateAIModelSetting 失效"""
+    cache = st.session_state.get("aiOptionCache")
+    if cache is not None:
+        return cache[0], cache[1]
+    AIOption, AIOptionIndex = [], 0
+    sql = f"SELECT paramName, param from setup_{st.session_state.StationCN} where paramType = 'others' and paramName like '%大模型' order by ID"
+    for index, value in enumerate(execute_sql(cur, sql) or []):
+        AIOption.append(value[0])
+        if value[1] == 1:
+            AIOptionIndex = index
+    st.session_state.aiOptionCache = (AIOption, AIOptionIndex)
+    return AIOption, AIOptionIndex
+
+
+def getExamRows(force=False):
+    """整卷缓存: fragment 每次重跑不再 SELECT 全表"""
+    table = st.session_state.examFinalTable
+    cache = st.session_state.get("examRowsCache")
+    if force or not cache or cache.get("table") != table:
+        rows = execute_sql(cur, "SELECT * from " + table + " order by ID") or []
+        cache = {"table": table, "rows": rows}
+        st.session_state.examRowsCache = cache
+        st.session_state.examAnswers = {}
+        for each in rows:
+            if each[6] not in (None, ""):
+                st.session_state.examAnswers[int(each[0])] = str(each[6])
+    return cache["rows"]
+
+
+def effectiveAnswer(row):
+    """内存答案优先于库内答案, 保证作答后统计/答题卡立即正确"""
+    answers = st.session_state.get("examAnswers") or {}
+    saved = answers.get(int(row[0]))
+    if saved is not None:
+        return str(saved)
+    return "" if row[6] is None else str(row[6])
+
+
+def rowWithAnswer(row):
+    merged = list(row)
+    merged[6] = effectiveAnswer(row)
+    return merged
+
+
+def recordAnswer(qid, answerText):
+    """作答只写内存并标记待下库, 由切题/交卷统一 flush"""
+    answers = st.session_state.get("examAnswers")
+    if answers is None:
+        answers = {}
+        st.session_state.examAnswers = answers
+    answers[int(qid)] = "" if answerText is None else str(answerText)
+    st.session_state.answer = answers[int(qid)]
+    st.session_state.dirtyAnswerQid = int(qid)
+
+
+def flushPendingAnswer():
+    """把待下库的答案写入 exam_final_ 表(切题/交卷时调用)"""
+    qid = st.session_state.get("dirtyAnswerQid")
+    if qid is None:
+        return
+    answers = st.session_state.get("examAnswers") or {}
+    st.session_state.dirtyAnswerQid = None
+    st.session_state.answer = str(answers.get(int(qid), ""))
+    updateAnswer(qid)
+
+
 def updateAnswer(userQuesID):
     # 注意: 不能用 @st.fragment 装饰, fragment 回调会延后到主脚本之后执行, 导致统计慢一拍
     sql = f"UPDATE {st.session_state.examFinalTable} set userAnswer = %s, userName = {st.session_state.userName} where ID = {userQuesID}"
@@ -3455,6 +3548,8 @@ def score_dialog(userScore, passScore, correctCount, wrongCount):
 
 
 def calcScore():
+    # 交卷前把内存里的最后一题答案落库, 否则算分读不到
+    flushPendingAnswer()
     st.session_state.examStartTime = int(time.time())
     st.session_state.confirmSubmit = True
     st.session_state.curQues = 0
@@ -3527,30 +3622,28 @@ def calcScore():
 def updateOptionAnswer(chosenID, chosen, option):
     for index, value in enumerate(option):
         if chosen == value:
-            st.session_state.answer = index
-    updateAnswer(chosenID)
+            recordAnswer(chosenID, index)
+            break
 
 
 def updateSingleAnswer(chosenID, option, widgetKey):
-    """单选题作答回调: 仅在用户改变选择时写库, 避免每次 rerun 重复累加错题次数"""
+    """单选题作答回调: 只记内存, 切题/交卷时才下库(避免每次点击都写库拖慢重绘)"""
     chosen = st.session_state.get(widgetKey)
     if chosen is None:
         return
     for index, value in enumerate(option):
         if chosen == value:
-            st.session_state.answer = index
-            updateAnswer(chosenID)
+            recordAnswer(chosenID, index)
             break
 
 
 def updateRadioAnswer(chosenID, radio_num):
-    if st.session_state[radio_num] is not None:
-        if "正确" in st.session_state[radio_num]:
-            st.session_state.answer = 1
-        else:
-            st.session_state.answer = 0
-        st.session_state.radioCompleted = True
-        updateAnswer(chosenID)
+    """判断题作答回调: 只记内存"""
+    chosen = st.session_state.get(radio_num)
+    if chosen is None:
+        return
+    st.session_state.radioCompleted = True
+    recordAnswer(chosenID, 1 if "正确" in str(chosen) else 0)
 
 
 def updateMOptionAnswer(row):
@@ -3563,8 +3656,7 @@ def updateMOptionAnswer(row):
             if indexText.isdigit():
                 mpAnswerPack.append(int(indexText))
     mpAnswerPack.sort()
-    st.session_state.answer = ";".join(str(each) for each in mpAnswerPack)
-    updateAnswer(row[0])
+    recordAnswer(row[0], ";".join(str(each) for each in mpAnswerPack))
 
 
 def delQuestion(delQuesRow):
@@ -3607,6 +3699,7 @@ def updateStudyInfo(studyRow):
 def delFavQues(favRow):
     sql = f"DELETE from favques where Question = '{favRow[1]}' and userName = {st.session_state.userName} and qType = '{favRow[4]}' and StationCN = '{st.session_state.StationCN}'"
     execute_sql_and_commit(conn, cur, sql)
+    st.session_state.pop("favCache", None)
     st.toast("已从关注题集中删除")
 
 
@@ -3615,6 +3708,7 @@ def addFavQues(favRow):
     if not execute_sql(cur, sql):
         sql = f"INSERT INTO favques(Question, qOption, qAnswer, qType, qAnalysis, userName, StationCN, SourceType) VALUES('{favRow[1]}', '{favRow[2]}', '{favRow[3]}', '{favRow[4]}', '{favRow[5]}', {st.session_state.userName}, '{st.session_state.StationCN}', '{favRow[8]}')"
         execute_sql_and_commit(conn, cur, sql)
+        st.session_state.pop("favCache", None)
         st.toast("已添加到关注题集")
 
 
@@ -3624,19 +3718,18 @@ def exam(row):
     AIModel, AIModelThinking = "", False
     st.session_state.answer = ""
     cleanStaleAnswerKeys(row[0])
-    flagAIUpdate = bool(getParam("A.I.答案解析更新至题库", st.session_state.StationCN))
-    sql = f"SELECT paramName, param from setup_{st.session_state.StationCN} where paramType = 'others' and paramName like '%大模型' order by ID"
-    tempTable = execute_sql(cur, sql)
-    for index, value in enumerate(tempTable):
-        AIOption.append(value[0])
-        if value[1] == 1:
-            AIOptionIndex = index
+    flagAIUpdate = bool(cachedParam("A.I.答案解析更新至题库"))
+    if st.session_state.examType == "training":
+        # 大模型列表只在练习模式用得到, 且缓存一次(否则每次作答都要多跑一条 SQL)
+        AIOption, AIOptionIndex = getExamAIOptions()
     if row[4] == "填空题":
         reviseQues = row[1].replace("(", ":red[ ( _ ]").replace(")", ":red[ _ _ ) ]").strip()
     else:
         reviseQues = row[1].replace("( )", "").strip()
     standardAnswer = getStandardAnswer(row)
-    if st.session_state.examType != "exam":
+    # 只在切换到新题时记录学习痕迹: 每次 fragment 重跑都写库会拖慢作答
+    if st.session_state.examType != "exam" and st.session_state.get("lastStudyQid") != row[0]:
+        st.session_state.lastStudyQid = row[0]
         updateStudyInfo(row)
     st.markdown(f"##### 第{row[0]}题 :green[{reviseQues}]")
     acol = st.columns(2)
@@ -3648,8 +3741,16 @@ def exam(row):
     else:
         addFavIndex = 0
     if st.session_state.examType == "training":
-        sql = f"SELECT ID from favques where Question = '{row[1]}' and userName = {st.session_state.userName} and StationCN = '{st.session_state.StationCN}'"
-        if execute_sql(cur, sql):
+        # 是否已收藏按题缓存: 每次作答都查一次 favques 会拖慢重绘
+        favCache = st.session_state.get("favCache")
+        if favCache is None:
+            favCache = {}
+            st.session_state.favCache = favCache
+        favKey = (row[1], st.session_state.userName)
+        if favKey not in favCache:
+            sql = f"SELECT ID from favques where Question = '{row[1]}' and userName = {st.session_state.userName} and StationCN = '{st.session_state.StationCN}'"
+            favCache[favKey] = bool(execute_sql(cur, sql))
+        if favCache[favKey]:
             acol[addFavIndex].button(label="", icon=":material/heart_minus:", on_click=delFavQues, args=(row,), help="从关注题集中删除")
         else:
             acol[addFavIndex].button(label="", icon=":material/heart_plus:", on_click=addFavQues, args=(row,), help="添加到关注题集")
@@ -3676,10 +3777,12 @@ def exam(row):
                         on_change=updateMOptionAnswer, args=(row,))
     elif row[4] == '判断题':
         option = ["A. 正确", "B. 错误"]
-        if row[6] != "" and row[6] is not None:
-            st.radio(" ", option, index=int(row[6]) ^ 1, key=f"radioChosen_{row[0]}_0", on_change=updateRadioAnswer, args=(row[0], f"radioChosen_{row[0]}_0",), label_visibility="collapsed", horizontal=True)
-        else:
-            st.radio(" ", option, index=None, key=f"radioChosen_{row[0]}_1", on_change=updateRadioAnswer, args=(row[0], f"radioChosen_{row[0]}_1",), label_visibility="collapsed", horizontal=True)
+        savedRadio = "" if row[6] is None else str(row[6]).strip()
+        # 单一 key + index 控制选中态: 原来答题后换 key 会让控件重新挂载并闪烁
+        radioKey = f"radioChosen_{row[0]}"
+        st.radio(" ", option, index=(int(savedRadio) ^ 1) if savedRadio != "" else None, key=radioKey,
+                 on_change=updateRadioAnswer, args=(row[0], radioKey,),
+                 label_visibility="collapsed", horizontal=True)
     elif row[4] == '填空题':
         savedText = "" if row[6] is None else row[6]
         orgOption = savedText.replace("；", ";").split(";") if savedText != "" else []
@@ -3711,8 +3814,7 @@ def exam(row):
                     )
                 formSaved = st.form_submit_button("保存本题答案")
             if formSaved:
-                st.session_state.answer = ";".join(str(v).strip() for v in blankValues)
-                updateAnswer(row[0])
+                recordAnswer(row[0], ";".join(str(v).strip() for v in blankValues))
                 st.toast(f"第{row[0]}题答案已保存")
     if st.session_state.examType == "training":
         canManageAnalysis = st.session_state.userType in ("admin", "supervisor")
@@ -3739,8 +3841,8 @@ def exam(row):
 
         savedProvider = AIOption[AIOptionIndex] if AIOption else "通义千问大模型"
         savedProviderIndex = {"通义千问大模型": 0, "Kimi大模型": 1, "DeepSeek大模型": 2}.get(savedProvider, 0)
-        savedQwenMode = int(getParam("千问解析模式", st.session_state.StationCN) or 0)
-        savedDeepSeekMode = int(getParam("DeepSeek解析模式", st.session_state.StationCN) or 0)
+        savedQwenMode = int(cachedParam("千问解析模式") or 0)
+        savedDeepSeekMode = int(cachedParam("DeepSeek解析模式") or 0)
 
         def savedSubIndexFor(providerIndex):
             if providerIndex == 0:
@@ -3965,22 +4067,22 @@ def updateTA(qid):
             if indexText.isdigit():
                 textAnswerPack.append([int(indexText), st.session_state[key]])
     textAnswerPack.sort()
-    st.session_state.answer = ";".join(str(each[1]) for each in textAnswerPack)
-    updateAnswer(qid)
+    recordAnswer(qid, ";".join(str(each[1]) for each in textAnswerPack))
 
 
 def clearAnswerWidgetState():
     """重新生成题库时清理全部答题控件状态, 防止跨卷残留"""
     for key in list(st.session_state.keys()):
-        if key.startswith(("moption_", "textAnswer_", "singleChosen_", "fibValue_")):
+        if key.startswith(ANSWER_WIDGET_PREFIXES):
             del st.session_state[key]
+    invalidateExamPaper()
 
 
 def cleanStaleAnswerKeys(qid):
     """只保留当前题目的答题控件状态, 其余在切题渲染时释放, 避免跨题串答案"""
     currentQid = str(qid)
     for key in list(st.session_state.keys()):
-        if not key.startswith(("moption_", "textAnswer_", "singleChosen_", "fibValue_")):
+        if not key.startswith(ANSWER_WIDGET_PREFIXES):
             continue
         if f"_{currentQid}_" in key or key.endswith(f"_{currentQid}"):
             continue
@@ -3988,6 +4090,8 @@ def cleanStaleAnswerKeys(qid):
 
 
 def changeCurQues(step, cQuesCount):
+    # 切题前把当前答案落库, 这样作答本身可以零写库
+    flushPendingAnswer()
     st.session_state.curQues += step
     if st.session_state.curQues < 1:
         st.session_state.curQues = 1
@@ -4005,68 +4109,76 @@ def quesGoto():
         qid = int(digits) if digits else None
     if qid is None:
         return
+    flushPendingAnswer()
     st.session_state.goto = True
     st.session_state.curQues = int(qid)
 
 
-def displayTimeCountdown(answeredCount=None, unansweredCount=None):
-    """答题区顶部: 倒计时 + 答题统计. 由调用方传入统计值, 避免统计滞后一拍"""
-    countdownType = "Circle"
+_COUNTDOWN_TEMPLATE_CACHE = {}
+
+
+def loadCountdownTemplate(countdownType):
+    """倒计时 HTML 模板只从磁盘读一次, 避免每次 fragment 重跑都做文件 IO"""
+    if countdownType in _COUNTDOWN_TEMPLATE_CACHE:
+        return _COUNTDOWN_TEMPLATE_CACHE[countdownType]
     if countdownType == "Flip":
-        remindTimeText = open("./MyComponentsScript/Countdown-NoFlip.txt", "r", encoding="utf-8").read()
+        text = open("./MyComponentsScript/Countdown-NoFlip.txt", "r", encoding="utf-8").read()
     elif countdownType == "Circle":
-        remindTimeText = open("./MyComponentsScript/Countdown-Circle.txt", "r", encoding="utf-8").read()
+        text = open("./MyComponentsScript/Countdown-Circle.txt", "r", encoding="utf-8").read()
     else:
-        remindTimeText = ""
-    timeArea = st.empty()
-    with timeArea.container():
-        #st.write(f"### :red[{st.session_state.examName}]")
-        #st.markdown(f"<font face='微软雅黑' color=red size=16><center>**{st.session_state.examName}**</center></font>", unsafe_allow_html=True)
-        #st.markdown(f"### <font face='微软雅黑' color=red><center>{st.session_state.examName}</center></font>", unsafe_allow_html=True)
-        flagTime = bool(getParam("显示考试时间", st.session_state.StationCN))
-        if flagTime:
-            info1, info2, info3, info4 = st.columns(4)
-        else:
-            info1, info2, info3 = st.columns(3)
-        if st.session_state.examType == "exam" or flagTime:
-            examTimeLimit = int(getParam("考试时间", st.session_state.StationCN) * 60)
-            examEndTime = st.session_state.examStartTime + examTimeLimit
-            if countdownType == "Flip":
-                examEndTimeText = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(examEndTime))
-            elif countdownType == "Circle":
-                examEndTimeText = str(examTimeLimit - int(time.time() - st.session_state.examStartTime))
+        text = ""
+    _COUNTDOWN_TEMPLATE_CACHE[countdownType] = text
+    return text
+
+
+def renderExamCountdownBar():
+    """答题区上方的倒计时条.
+
+    只在主脚本(非 fragment)渲染: 作答时 fragment 重跑不会碰到它, iframe 不会被重新挂载,
+    计时器也就不会"重置"。主脚本重跑(切场次/交卷弹窗等)时才用当下剩余秒数重建一次。
+    """
+    flagTime = bool(cachedParam("显示考试时间"))
+    if st.session_state.examType != "exam" and not flagTime:
+        return
+    examTimeLimit = int(cachedParam("考试时间") * 60)
+    remainingTime = max(0, examTimeLimit - int(time.time() - st.session_state.examStartTime))
+    remindTimeText = loadCountdownTemplate("Circle")
+    if remindTimeText == "":
+        return
+    cTime, cTip = st.columns([1, 5])
+    with cTime:
+        st.iframe(remindTimeText.replace("remindTime", f'"{remainingTime}"'), height=94)
+    with cTip:
+        st.caption(f":blue[当前场次:] {st.session_state.examName}　|　:red[考试期间请勿刷新页面]")
+        st.caption("剩余时间以左上角计时器为准，超时后系统将强制交卷。")
+
+
+def displayTimeCountdown(answeredCount=None, unansweredCount=None):
+    """答题区顶部统计 + 超时检查(倒计时 iframe 已移到 fragment 外的 renderExamCountdownBar)"""
+    flagTime = bool(cachedParam("显示考试时间"))
+    if st.session_state.examType == "exam" or flagTime:
+        examTimeLimit = int(cachedParam("考试时间") * 60)
+        remainingTime = examTimeLimit - (int(time.time() - st.session_state.examStartTime))
+        if remainingTime < 0:
+            if st.session_state.examType == "exam":
+                # 不能在这里直接 calcScore(): 本函数运行在答题区 fragment 内, 会在 fragment 内打开成绩弹窗
+                st.session_state.calcScore = True
+                st.session_state.forceSubmit = True
+                st.rerun(scope="app")
             else:
-                examEndTimeText = ""
-            remindTimeText = remindTimeText.replace("remindTime", f'"{examEndTimeText}"')
-            remainingTime = examTimeLimit - (int(time.time() - st.session_state.examStartTime))
-            if remainingTime < 0:
-                if st.session_state.examType == "exam":
-                    # 不能在这里直接 calcScore(): 本函数运行在答题区 fragment 内, 会在 fragment 内打开成绩弹窗
-                    st.session_state.calcScore = True
-                    st.session_state.forceSubmit = True
-                    st.rerun(scope="app")
-                else:
-                    st.session_state.examStartTime = int(time.time())
-            elif remainingTime < 900:
-                st.warning(f"⚠️ :red[考试剩余时间已不足{int(remainingTime / 60) + 1}分钟, 请抓紧时间完成考试!]")
-            with info1:
-                if remindTimeText != "":
-                    st.iframe(remindTimeText, height=94)
-        if answeredCount is None or unansweredCount is None:
-            sql = f"SELECT count(ID) from {st.session_state.examFinalTable} where userAnswer <> ''"
-            answeredCount = execute_sql(cur, sql)[0][0]
-            sql = f"SELECT count(ID) from {st.session_state.examFinalTable} where userAnswer = ''"
-            unansweredCount = execute_sql(cur, sql)[0][0]
-        acAnswer1, acAnswer2 = answeredCount, unansweredCount
-        if flagTime:
-            info2.metric(label="已答题", value=acAnswer1)
-            info3.metric(label="未答题", value=acAnswer2)
-            info4.metric(label="总题数", value=acAnswer1 + acAnswer2)
-        else:
-            info1.metric(label="已答题", value=acAnswer1)
-            info2.metric(label="未答题", value=acAnswer2)
-            info3.metric(label="总题数", value=acAnswer1 + acAnswer2)
-        style_metric_cards(border_left_color=st.session_state.tooltipColor)
+                st.session_state.examStartTime = int(time.time())
+        elif remainingTime < 900:
+            st.warning(f"⚠️ :red[考试剩余时间已不足{int(remainingTime / 60) + 1}分钟, 请抓紧时间完成考试!]")
+    info1, info2, info3 = st.columns(3)
+    if answeredCount is None or unansweredCount is None:
+        # 统计走内存缓存, 不再每次重跑都查库
+        rows = getExamRows()
+        answeredCount = sum(1 for each in rows if effectiveAnswer(each) != "")
+        unansweredCount = len(rows) - answeredCount
+    info1.metric(label="已答题", value=answeredCount)
+    info2.metric(label="未答题", value=unansweredCount)
+    info3.metric(label="总题数", value=answeredCount + unansweredCount)
+    style_metric_cards(border_left_color=st.session_state.tooltipColor)
 
 
 @st.fragment
@@ -4150,9 +4262,8 @@ def submit_dialog(prompt):
 
 
 def buildSubmitPrompt():
-    """交卷提示: 列出未作答的题号"""
-    sql = f"SELECT ID from {st.session_state.examFinalTable} where userAnswer = '' order by ID"
-    rows2 = execute_sql(cur, sql)
+    """交卷提示: 列出未作答的题号(走内存缓存, 不查库)"""
+    rows2 = [each for each in getExamRows() if effectiveAnswer(each) == ""]
     if not rows2:
         return "你的所有题目均已作答, 确认交卷吗?"
     unanswered = ", ".join(str(r[0]) for r in rows2)
@@ -4162,11 +4273,18 @@ def buildSubmitPrompt():
 @st.fragment
 def renderExamArea():
     """答题区(统计/按钮/答题卡/题目)整体渲染: 作答只重绘本区, 不再触发整页 rerun"""
-    headerSlot = st.empty()
-    qcol1, qcol2, qcol3, qcol4 = st.columns(4)
-    sql = "SELECT * from " + st.session_state.examFinalTable + " order by ID"
-    rows = execute_sql(cur, sql)
+    # 整卷走缓存: 作答引起的 fragment 重跑不再重复 SELECT 全表
+    rows = getExamRows()
     quesCount = len(rows)
+    # 统计与答题卡数据先算好(全部来自缓存 + 内存答案), 无需等题目渲染完
+    cardIDs = [each[0] for each in rows]
+    typeMap = {each[0]: each[4] for each in rows}
+    doneIDs = {each[0] for each in rows if effectiveAnswer(each) != ""}
+    unansweredIDs = [str(each[0]) for each in rows if effectiveAnswer(each) == ""]
+    cpCount = len(doneIDs)
+    # 统计就地渲染: 原来用 st.empty() 占位再回填, 会让顶部先塌陷后展开, 观感就像整块在刷新
+    displayTimeCountdown(cpCount, quesCount - cpCount)
+    qcol1, qcol2, qcol3, qcol4 = st.columns(4)
     preButton, nextButton, submitButton = False, False, False
     #st.write(f"Cur:{st.session_state.curQues} Comp:{st.session_state.flagCompleted}")
     if st.session_state.flagCompleted:
@@ -4200,64 +4318,49 @@ def renderExamArea():
         preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
         nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
         submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
-    cardSlot = st.empty()
+    # 答题卡: 按题号固定排序, 作答后不再整表重排; 同样就地渲染, 不再回填占位
+    iCol1, iCol2 = st.columns(2)
+    # 跳转目标一旦作答, 立即清空下拉选中, 避免显示"未作答"这类过期状态
+    chosenCard = st.session_state.get("chosenID")
+    if chosenCard not in cardIDs or chosenCard in doneIDs:
+        st.session_state.chosenID = None
+    if cpCount == quesCount:
+        iCol1.caption(":orange[作答提示: 全部题目已作答]")
+    elif quesCount - cpCount > 40:
+        iCol1.caption(f":blue[作答提示:] :red[你还有{quesCount - cpCount}道题未作答, 请尽快完成]")
+    elif quesCount - cpCount > 0:
+        unansweredText = "、".join(unansweredIDs)
+        iCol1.caption(f":blue[作答提示:] :red[还有{quesCount - cpCount}题未作答(第{unansweredText}题), 可以在👉右侧下拉列表中跳转]")
+    else:
+        iCol1.caption(":red[你还未开始答题]")
+    iCol2.selectbox(
+        ":green[答题卡] :red[[题号顺序]]",
+        options=cardIDs,
+        index=None,
+        placeholder="选择题目跳转",
+        format_func=lambda cid: f"第{cid}题 [{typeMap.get(cid, '')}] {'已作答' if cid in doneIDs else '未作答'}",
+        on_change=quesGoto,
+        key="chosenID",
+    )
     st.divider()
     if not st.session_state.confirmSubmit:
         if st.session_state.curQues == 0:
-            currentRow = rows[0]
+            currentRow = rows[0] if rows else None
         else:
-            sql = f"SELECT * from {st.session_state.examFinalTable} where ID = %s"
-            foundRows = execute_sql(cur, sql, (st.session_state.curQues,))
-            currentRow = foundRows[0] if foundRows else None
+            currentRow = next((each for each in rows if int(each[0]) == int(st.session_state.curQues)), None)
         if currentRow is not None:
             if st.session_state.goto:
                 st.session_state.goto = False
                 st.write("#### :blue[跳转到指定题号: ]")
-            exam(currentRow)
+            # 用内存答案覆盖库内答案, 保证作答后回显/统计立刻正确
+            exam(rowWithAnswer(currentRow))
         if submitButton:
+            # 交卷前先把内存答案落库, 主脚本打开的弹窗要读库
+            flushPendingAnswer()
             # dialog 由主脚本打开: 在 fragment 内打开 dialog 可能导致弹窗不显示
             st.session_state.pendingSubmit = True
             st.rerun(scope="app")
         preButton, nextButton, submitButton = False, False, False
-    pendingRows = execute_sql(cur, f"SELECT ID, qType from {st.session_state.examFinalTable} where userAnswer = '' order by ID")
-    doneRows = execute_sql(cur, f"SELECT ID, qType from {st.session_state.examFinalTable} where userAnswer <> '' order by ID")
-
-    with headerSlot.container():
-        displayTimeCountdown(len(doneRows), len(pendingRows))
-    with cardSlot.container():
-        iCol1, iCol2 = st.columns(2)
-        typeMap, unansweredIDs, cardIDs, doneIDs = {}, [], [], set()
-        for cardRow in pendingRows:
-            typeMap[cardRow[0]] = cardRow[1]
-            cardIDs.append(cardRow[0])
-            unansweredIDs.append(str(cardRow[0]))
-        for cardRow in doneRows:
-            typeMap[cardRow[0]] = cardRow[1]
-            cardIDs.append(cardRow[0])
-            doneIDs.add(cardRow[0])
-        # 跳转目标一旦作答, 立即清空下拉选中, 避免显示"未作答"这类过期状态
-        chosenCard = st.session_state.get("chosenID")
-        if chosenCard not in cardIDs or chosenCard in doneIDs:
-            st.session_state.chosenID = None
-        cpCount = len(doneRows)
-        if cpCount == quesCount:
-            iCol1.caption(":orange[作答提示: 全部题目已作答]")
-        elif quesCount - cpCount > 40:
-            iCol1.caption(f":blue[作答提示:] :red[你还有{quesCount - cpCount}道题未作答, 请尽快完成]")
-        elif quesCount - cpCount > 0:
-            unansweredText = "、".join(unansweredIDs)
-            iCol1.caption(f":blue[作答提示:] :red[还有{quesCount - cpCount}题未作答(第{unansweredText}题), 可以在👉右侧下拉列表中跳转]")
-        else:
-            iCol1.caption(":red[你还未开始答题]")
-        iCol2.selectbox(
-            ":green[答题卡] :red[[未答题前置排序]]",
-            options=cardIDs,
-            index=None,
-            placeholder="选择题目跳转",
-            format_func=lambda cid: f"第{cid}题 [{typeMap.get(cid, '')}] {'已作答' if cid in doneIDs else '未作答'}",
-            on_change=quesGoto,
-            key="chosenID",
-        )
 
 
 
@@ -4536,9 +4639,14 @@ def updateAIModel2(AIOption, AIOptionIndex):
     execute_sql_and_commit(conn, cur, sql)
     sql = f"UPDATE setup_{st.session_state.StationCN} set param = 1 where paramType = 'others' and paramName = '{AIOption[AIOptionIndex]}'"
     execute_sql_and_commit(conn, cur, sql)
+    # 默认模型已变, 让大模型列表缓存失效
+    st.session_state.pop("aiOptionCache", None)
 
 
 def ensureAIModelSubParams():
+    # 每个会话只需确认一次, 否则每次作答渲染都要多跑两条 SELECT
+    if st.session_state.get("aiSubParamsReady"):
+        return
     tableName = quote_identifier(f"setup_{st.session_state.StationCN}")
     for paramName in ("千问解析模式", "DeepSeek解析模式"):
         if not execute_sql(cur, f"SELECT ID FROM {tableName} WHERE paramName = %s", (paramName,)):
@@ -4547,6 +4655,7 @@ def ensureAIModelSubParams():
                 f"INSERT INTO {tableName}(paramName, param, paramType) VALUES(%s, %s, %s)",
                 (paramName, 0, "others"),
             )
+    st.session_state.aiSubParamsReady = True
 
 
 def updateAIModelSetting(providerParamName, subParamName="", subParamValue=0):
@@ -4566,6 +4675,9 @@ def updateAIModelSetting(providerParamName, subParamName="", subParamValue=0):
             f"UPDATE {tableName} SET param = %s WHERE paramName = %s",
             (int(subParamValue), subParamName),
         )
+    # 模型/解析模式已变更, 让会话里的参数缓存与大模型列表缓存失效
+    st.session_state.pop("aiOptionCache", None)
+    st.session_state.pop("paramCache", None)
 
 
 def highlight_max(x, forecolor='black', backcolor='yellow'):
@@ -5801,6 +5913,8 @@ if st.session_state.logged_in:
                 # 交卷弹窗由主脚本打开, 避开 fragment 内 dialog
                 if st.session_state.pop("pendingSubmit", False):
                     submit_dialog(buildSubmitPrompt())
+                # 倒计时在主脚本渲染: 作答只重跑答题区 fragment, 不会重载计时器 iframe
+                renderExamCountdownBar()
                 renderExamArea()
             elif st.session_state.examType == "exam":
                 st.info("你本场考试已达到次数限制, 无法再次进行, 如有疑问请联系管理员", icon="ℹ️")
