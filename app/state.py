@@ -95,6 +95,8 @@ class K:
     # 数据库备份
     db_backup_name = "db_backup_name"
     db_backup_path = "db_backup_path"
+    # 数据库连接（会话级复用，见 app/db.py）
+    db_conn = "db_conn"
     # 知识库 Q&A
     project_qa_messages = "project_qa_messages"
     project_qa_mode = "project_qa_mode"

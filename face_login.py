@@ -8,11 +8,11 @@ os.environ.setdefault('OPENCV_VIDEOIO_PRIORITY_MSMF', '0')
 import cv2
 import face_recognition
 import numpy as np
-from mysql_pool import get_connection  # type: ignore
 
 import dlib
 from commFunc import execute_sql, execute_sql_and_commit
 
+from app.db import session
 from app.paths import DLIB_DIR, ID_PHOTOS, ensure_dir
 
 # cSpell:ignoreRegExp /[^\s]{16,}/
@@ -21,6 +21,7 @@ from app.paths import DLIB_DIR, ID_PHOTOS, ensure_dir
 
 
 def face_login_cv(StationCN, only_user_name=None):
+    _, cur = session()
     known_encoding, userName_Pack, file_hash_pack = load_face_data(StationCN, only_user_name)
     userName = None
     # 获取摄像头
@@ -91,6 +92,7 @@ def face_compare(known_faces, face_image, pathIn=None, toleranceValue=0.45):
 
 
 def update_face_data(filename=None):
+    conn, cur = session()
     file_pack = []
     for root, dirs, files in os.walk(f'{ID_PHOTOS}'):
         for file in files:
@@ -150,6 +152,7 @@ def get_file_sha256(file_path):
 
 
 def load_face_data(StationCN, only_user_name=None):
+    _, cur = session()
     userName_pack, face_data_pack, file_hash_pack = [], [], []
     sql = f"SELECT userName, face_data, file_hash FROM users_face_data where StationCN = '{StationCN}'"
     if only_user_name is not None:
@@ -164,6 +167,7 @@ def load_face_data(StationCN, only_user_name=None):
 
 
 def face_login_webrtc(StationCN, frame, tolerance=0.45, only_user_name=None):
+    _, cur = session()
     known_encoding, userName_Pack, file_hash_pack = load_face_data(StationCN, only_user_name)
     userName = None
     result = face_compare(known_encoding, frame, pathIn=frame, toleranceValue=tolerance)
@@ -272,6 +276,4 @@ def capture_photo(userName):
     return save_local_frame(frame, userName)
 
 
-conn = get_connection()
-cur = conn.cursor()
 cmd = 'setx OPENCV_VIDEOIO_PRIORITY_MSMF 0'

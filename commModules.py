@@ -1,6 +1,6 @@
 # coding utf-8
+from app.db import session
 from commFunc import execute_sql, execute_sql_and_commit
-from mysql_pool import get_connection
 
 
 def getVerInfo():
@@ -16,6 +16,7 @@ def getVerInfo():
             - verLM (int): pyLM字段的最大值。
             - likeCM (float): 计算后的平均评分，保留一位小数。
     """
+    _, cur3 = session()
     try:
         # 查询pyMC字段总和
         sql = "SELECT SUM(pyMC) FROM verinfo"
@@ -45,6 +46,7 @@ def getVerInfo():
 
 
 def ClearTables():
+    conn3, cur3 = session()
     try:
         # 删除 questions 表中的重复记录
         sql_delete_questions = """
@@ -137,6 +139,7 @@ def ClearTables():
 
 
 def clearModifyQues(quesID, tablename, mRow):
+    conn3, cur3 = session()
     delTablePack = ["morepractise", "favques"]
     question, qOption, qAnswer, qType = mRow[:4]
 
@@ -163,6 +166,7 @@ def clearModifyQues(quesID, tablename, mRow):
 
 def reviseQues():
     # 替换中文括号为英文括号
+    conn3, cur3 = session()
     for table_name in ["questions", "commquestions"]:
         # 替换全角括号
         for char_pair in [['（', '('], ['）', ')']]:
@@ -190,6 +194,7 @@ def getStationCNALL(flagALL=False):
     返回:
         list: 包含所有站点中文名称的列表
     """
+    _, cur3 = session()
     StationCNamePack = []
     if flagALL:
         # 如果flagALL为True，添加'全站'到列表中
@@ -236,5 +241,4 @@ def get_update_content(file_path):
     return update_type, update_content
 
 
-conn3 = get_connection()
-cur3 = conn3.cursor()
+

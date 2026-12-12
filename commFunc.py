@@ -15,8 +15,7 @@ from Crypto import Random
 from Crypto.Cipher import AES
 from openai import OpenAI
 
-from mysql_pool import get_connection
-
+from app.db import session
 from app.paths import ROOT, SALT_FILE
 
 # cSpell:ignoreRegExp /[^\s]{16,}/
@@ -127,6 +126,7 @@ def decrypt(encrypted, passphrase):
 
 def getEncryptKeys(keyname):
     # 从本地 .key.salt 读取主密钥
+    _, cur2 = session()
     key = _read_master_key()
 
     # 构建SQL查询语句，用于查询指定键名的加密数据
@@ -619,6 +619,7 @@ ABILITY_PROFILE_SCHEMA_VERSION = "ability-profile-v1"
 
 def ensureUserAbilityProfileTable():
     # 用户能力画像: 每个 userName 仅保留一条最新画像
+    conn2, cur2 = session()
     sql = """CREATE TABLE IF NOT EXISTS user_ability_profile (
                 ID INT NOT NULL AUTO_INCREMENT,
                 userName INT NOT NULL,
@@ -893,6 +894,7 @@ def renderAbilityProfileMarkdown(profile):
 
 def saveUserAbilityProfile(profile):
     # 覆盖式保存: 一个 userName 只保留一条最新画像
+    conn2, cur2 = session()
     ensureUserAbilityProfileTable()
     data = profile if isinstance(profile, dict) else {}
     data["generatedAt"] = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -926,6 +928,7 @@ def saveUserAbilityProfile(profile):
 
 
 def getUserAbilityProfile(userName):
+    _, cur2 = session()
     ensureUserAbilityProfileTable()
     sql = """SELECT userName, userCName, StationCN, overallLevel, overallScore, summary,
              analysisJson, reportMarkdown, updatedAt
@@ -1193,6 +1196,7 @@ def normalize_question_source_table(sourceTable):
 
 
 def get_question_analysis(sourceTable, sourceID):
+    _, cur2 = session()
     source = normalize_question_source_table(sourceTable)
     if not source or not sourceID:
         return ""
@@ -1202,6 +1206,7 @@ def get_question_analysis(sourceTable, sourceID):
 
 
 def save_question_analysis(sourceTable, sourceID, analysisText, modelName=""):
+    conn2, cur2 = session()
     source = normalize_question_source_table(sourceTable)
     if not source or not sourceID:
         return False
@@ -1214,6 +1219,7 @@ def save_question_analysis(sourceTable, sourceID, analysisText, modelName=""):
 
 
 def delete_question_analysis(sourceTable, sourceID):
+    conn2, cur2 = session()
     source = normalize_question_source_table(sourceTable)
     if not source or not sourceID:
         return False
@@ -1497,6 +1503,7 @@ def examEvaluateJson_AI(examText, AIModelName="通义千问"):
 
 
 def CreateExamTable(tablename, examRandom):
+    conn2, cur2 = session()
     quotedTable = quote_identifier(tablename)
     # 查询数据库中是否存在该表（MySQL）
     sql = "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s"
@@ -1593,6 +1600,7 @@ def execute_sql_and_commit(conn, cur, sql, params=None):
 
 def getParam(paramName, StationCN):
     # 构造SQL查询语句
+    _, cur2 = session()
     sql = f"SELECT param from setup_{StationCN} where paramName = '{paramName}'"
     # 执行SQL查询语句
     cur2.execute(sql)
@@ -1612,6 +1620,7 @@ def getParam(paramName, StationCN):
 
 def getChapterRatio(StationCN, qAff, examType):
     # 判断考试类型
+    _, cur2 = session()
     if examType == "training":
         # 如果是练习类型，则选择chapterRatio字段
         sql = "SELECT chapterRatio from questionAff where StationCN = '" + StationCN + "' and chapterName = '" + qAff + "'"
@@ -1739,6 +1748,7 @@ def allocateChapterQuota(total, availPack, weightPack):
 
 # noinspection DuplicatedCode
 def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examRandom, flagNewOnly, ratioPack=None):
+    conn2, cur2 = session()
     stationPart = normalize_identifier_part(StationCN)
     userNamePart = normalize_identifier_part(userName)
     examNamePart = normalize_identifier_part(examName)
@@ -1918,6 +1928,7 @@ def _rankAdaptiveRows(rows, ratioPack):
 
 def GenerAdaptiveExam(qAffPack, StationCN, userName, examName, quesType, sources, ratioPack=None):
     # 卷前自适应组卷: 按错题/未学习/普通题库比例生成练习卷, 不改动答题与判分流程
+    conn2, cur2 = session()
     stationPart = normalize_identifier_part(StationCN)
     userNamePart = normalize_identifier_part(userName)
     examNamePart = normalize_identifier_part(examName)
@@ -2036,12 +2047,14 @@ def GenerAdaptiveExam(qAffPack, StationCN, userName, examName, quesType, sources
 
 
 def updateActionUser(activeUser, actionUser, loginTime):
+    conn2, cur2 = session()
     sql = "UPDATE users SET actionUser = %s, activeTime_session = %s where userName = %s"
     params = (actionUser, int(time.time()) - loginTime, activeUser)
     execute_sql_and_commit(conn2, cur2, sql, params)
 
 
 def updatePyFileinfo():
+    conn2, cur2 = session()
     for root, dirs, files in os.walk(ROOT):
         # 当遍历到根目录时
         if Path(root) == ROOT:
@@ -2072,8 +2085,6 @@ def updatePyFileinfo():
                         execute_sql_and_commit(conn2, cur2, sql)
 
 
-conn2 = get_connection()
-cur2 = conn2.cursor()
 logging.basicConfig(level=logging.ERROR, format='%(asctime)s - %(levelname)s - %(message)s')
 
 if __name__ == "__main__":

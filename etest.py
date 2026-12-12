@@ -1,8 +1,5 @@
 # coding utf-8
-import base64
 import datetime
-import hashlib
-import hmac
 import importlib.metadata
 import json
 import os
@@ -27,7 +24,6 @@ from PIL import Image, ImageDraw, ImageFont
 from pybadges import badge
 from streamlit_extras.metric_cards import style_metric_cards
 from streamlit_folium import st_folium
-from streamlit_javascript import st_javascript
 from streamlit_timeline import st_timeline
 from xlsxwriter.workbook import Workbook
 
@@ -35,7 +31,7 @@ import db_tool
 import project_rag
 import regFunc
 import regUI
-from commFunc import (GenerAdaptiveExam, GenerExam, _read_master_key,
+from commFunc import (GenerAdaptiveExam, GenerExam,
                       aiAnalysisJson_AI, deepseek_AI, deepseek_AI_GenerQues,
                       delete_question_analysis, distributeSourceCounts,
                       ensureUserAbilityProfileTable, examEvaluateJson_AI,
@@ -55,57 +51,26 @@ from face_login import (face_login_cv, face_login_webrtc, get_file_sha256,
                         open_local_camera, read_local_frame,
                         release_local_camera, save_local_frame,
                         update_face_data)
-from gd_weather import get_city_weather
 from gen_badges import gen_badge
+
 from app.config import (APPNAME_CN, APPNAME_EN, APP_VERSION, EMOJI,
                         LOGIN_TOKEN_KEY, LOGIN_TOKEN_TTL)
-from app.state import K
+from app.db import close_session, session as db_session
 from app.paths import (CERT_IMAGES, CHANGELOG_FILE, COMPONENTS, DEMO,
                        EXAM_RESULT, FONTS, ID_PHOTOS, IMAGES, INPUT_QUES,
                        LICENSE_FILE, QUES_DOC, QUES_REFER, README_FILE,
                        ensure_dir)
-from mysql_pool import get_connection
+from app.state import K
+from app.ui.common import (aboutLicense, changelog,
+                           displaySmallClock, displaySmallTime, displayUserManual,
+                           displayVisitCounter, displayVisitCounter_static,
+                           display_weather, get_station_ad_code, highlight_max,
+                           is_valid_table_name, ls_get, ls_remove, ls_set,
+                           _make_login_token, _parse_login_token)
 
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
 # cSpell:ignoreRegExp /\b[A-Z]\b/g
-
-
-def ls_get(key):
-    return st_javascript(f"localStorage.getItem('{key}');", key=f"ls_get_{key}")
-
-
-def ls_set(key, value):
-    value = json.dumps(str(value), ensure_ascii=False)
-    return st_javascript(f"localStorage.setItem('{key}', {value});", key=f"ls_set_{key}")
-
-
-def ls_remove(key):
-    return st_javascript(f"localStorage.removeItem('{key}');", key=f"ls_remove_{key}")
-
-
-def _make_login_token(userName, loginTime, examType):
-    payload = f"{userName}|{loginTime}|{loginTime + LOGIN_TOKEN_TTL}|{examType}"
-    signature = hmac.new(_read_master_key().encode('utf-8'),
-                         payload.encode('utf-8'), hashlib.sha256).hexdigest()
-    raw = f"{payload}|{signature}".encode('utf-8')
-    return base64.urlsafe_b64encode(raw).decode('ascii')
-
-
-def _parse_login_token(token):
-    try:
-        raw = base64.urlsafe_b64decode(token.encode('ascii')).decode('utf-8')
-        userName, loginTime, expiry, examType, signature = raw.split('|')
-        payload = f"{userName}|{loginTime}|{expiry}|{examType}"
-        expected = hmac.new(_read_master_key().encode('utf-8'),
-                            payload.encode('utf-8'), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(signature, expected):
-            return None
-        if int(expiry) < int(time.time()):
-            return None
-        return int(userName), int(loginTime), examType
-    except Exception:
-        return None
 
 
 def restore_login_from_token():
@@ -198,12 +163,6 @@ def getUserCName(sUserName, sType="Digit"):
             st.error(errorInfo)
         st.session_state[K.userCName] = ""
         st.session_state[K.StationCN] = ""
-
-
-def is_valid_table_name(table_name):
-    """简单校验表名是否为合法的数据库标识符"""
-    import re
-    return bool(re.match(r'^[\w\d_]+$', table_name))
 
 
 def delOutdatedTable():
@@ -585,10 +544,9 @@ def logout():
     finally:
         # 释放本地摄像头预览
         release_local_camera(st.session_state.get(K.local_cap))
-        # 关闭游标
+        # 关闭游标并归还本会话数据库连接
         cur.close()
-        # 关闭数据库连接
-        conn.close()
+        close_session()
 
     # 清除会话状态，保留标记避免下次运行又从 token 自动登录
     for key in list(st.session_state.keys()):
@@ -646,12 +604,6 @@ def display_pypi():
     pypi[1].image(f'{IMAGES}/badges/{APPNAME_EN}-lm-badge.svg')
     pypi[2].image(f'{IMAGES}/badges/build-badge.svg')
     pypi[3].image(f'{IMAGES}/badges/github-commit-activity.svg')
-
-
-def aboutLicense():
-    st.subheader("License", divider="green")
-    st.markdown(open(f"{LICENSE_FILE}", "r", encoding="utf-8").read())
-    updateActionUser(st.session_state[K.userName], "浏览License信息", st.session_state[K.loginTime])
 
 
 def actDelTable():
@@ -4205,40 +4157,6 @@ def displayTimeCountdown(answeredCount=None, unansweredCount=None):
     style_metric_cards(border_left_color=st.session_state[K.tooltipColor])
 
 
-def displaySmallTime():
-    st.iframe(open(f"{COMPONENTS}/Clock-Small.txt", "r", encoding="utf-8").read(), height=34)
-
-
-def displaySmallClock():
-    st.iframe(open(f"{COMPONENTS}/Clock-Number.txt", "r", encoding="utf-8").read(), height=30)
-
-
-@st.fragment
-def displayVisitCounter():
-    sql = "SELECT pyLM from verinfo where pyFile = 'visitcounter'"
-    visitcount = execute_sql(cur, sql)[0][0]
-    countScript = (open(f"{COMPONENTS}/FlipNumber.txt", "r", encoding="utf-8").read()).replace("visitcount", str(visitcount))
-    st.iframe(countScript, height=40)
-
-
-@st.fragment
-def displayVisitCounter_static():
-    sql = "SELECT pyLM from verinfo where pyFile = 'visitcounter'"
-    visitcount = execute_sql(cur, sql)[0][0]
-    sql = "SELECT COUNT(*) FROM users WHERE activeUser = 1"
-    onlinecount = execute_sql(cur, sql)[0][0]
-
-    # 生成徽章样式的访问计数器与在线人数
-    visitBadge = badge(left_text='访  问  次  数', right_text=f'{visitcount}', right_color='brightgreen')
-    onlineBadge = badge(left_text='在  线  人  数', right_text=f'{onlinecount}', right_color='blue')
-    # 两个徽章横向居中并排, 在线人数在访问次数右边
-    centered_and_scaled_badges = (
-        "<div style='display: flex; justify-content: center; align-items: center; gap: 18px; transform: scale(1.3);'>"
-        f"{visitBadge}{onlineBadge}</div>"
-    )
-    st.markdown(centered_and_scaled_badges, unsafe_allow_html=True)
-
-
 _APP_VER_CACHE = None
 
 
@@ -4276,12 +4194,6 @@ def displayAppInfo_static():
     st.markdown(f"<font face='微软雅黑' size=3><center>更新时间: {time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))}</center></font>", unsafe_allow_html=True)
     update_type, update_content = get_update_content(f"{CHANGELOG_FILE}")
     st.markdown(f"<font face='微软雅黑' color=blue size=4><center>更新内容: {update_type} - {update_content}</center></font>", unsafe_allow_html=True)
-
-
-@st.fragment
-def changelog():
-    changelogInfo = open(f"{CHANGELOG_FILE}", "r", encoding="utf-8").read()
-    st.markdown(changelogInfo)
 
 
 @st.dialog("交卷")
@@ -4714,12 +4626,6 @@ def updateAIModelSetting(providerParamName, subParamName="", subParamValue=0):
     # 模型/解析模式已变更, 让会话里的参数缓存与大模型列表缓存失效
     st.session_state.pop(K.aiOptionCache, None)
     st.session_state.pop(K.paramCache, None)
-
-
-def highlight_max(x, forecolor='black', backcolor='yellow'):
-    is_max = x == x.max()
-
-    return [f'color: {forecolor}; background-color: {backcolor}' if v else '' for v in is_max]
 
 
 def queryExamAnswer(tablename):
@@ -5674,46 +5580,6 @@ def wrongBookAnalysis():
     st.markdown(savedProfile.get("reportMarkdown", ""))
 
 
-def displayUserManual():
-    pdfFile = f"{DEMO}/ETest使用手册.pdf"
-    with open(pdfFile, "rb") as f:
-        pdf_bytes = f.read()
-    st.download_button("下载使用手册", data=pdf_bytes, file_name=os.path.basename(pdfFile), mime="application/pdf")
-    st.pdf(pdf_bytes, height=1000)
-
-
-def get_station_ad_code(station):
-    sql = """
-        SELECT c.AD_code
-        FROM stations s
-        JOIN hf_cn_city c ON s.location_id = c.Location_ID
-        WHERE s.Station = %s
-    """
-    row = execute_sql(cur, sql, (station,))
-    return str(row[0][0]) if row and row[0][0] else None
-
-
-def display_weather(city_code):
-    if not city_code:
-        st.warning("当前站室未配置天气城市编码")
-        return
-    weather_info = get_city_weather(city_code)
-    if weather_info:
-        st.markdown(f"#### {weather_info['city']} - 实时天气")
-        #st.markdown(f"<div style='text-align:center; font-family:微软雅黑; color:#008080; font-size:18px;'>地区: {weather_info['city']} 天气: {weather_info['weather_icon']} 温度: {weather_info['temperature']} ℃ {weather_info['temp_icon']}</div>", unsafe_allow_html=True)
-        #st.markdown(f"<div style='text-align:center; font-family:微软雅黑; color:#008080; font-size:18px;'>风向: {weather_info['winddirection']} 风力: {weather_info['windpower']} km/h {weather_info['wind_icon']} 湿度: {weather_info['humidity']}% {weather_info['humidity_icon']}</div>", unsafe_allow_html=True)
-        wcol = st.columns(3)
-        #wcol[0].metric('地区', weather_info['city'])
-        wcol[0].metric(label='天气',value=f"{weather_info['weather']} {weather_info['weather_icon']}")
-        wcol[1].metric(label='温度', value=f"{weather_info['temperature']} ℃ {weather_info['temp_icon']}")
-        wcol[2].metric(label='湿度', value=f"{weather_info['humidity']}% {weather_info['humidity_icon']}")
-        wcol[0].metric(label='风向', value=f"{weather_info['winddirection']}风")
-        wcol[1].metric(label='风力', value=f"{weather_info['windpower']} km/s {weather_info['wind_icon']}")
-        wcol[2].metric(label='数据更新时间', value=f"{weather_info['reporttime'][5:]}")
-        # 设置度量卡片的样式
-        style_metric_cards(border_left_color="#8581d9")
-
-
 def ENCYPassword():
     st.subheader(":blue[密码加密]", divider="rainbow")
     st.markdown("**请输入要加密的密码**")
@@ -5723,8 +5589,7 @@ def ENCYPassword():
         st.markdown(f"**加密后的密码为: {enc_pwd}**")
 
 
-conn = get_connection()
-cur = conn.cursor()
+conn, cur = db_session()
 _ensure_question_audit_column(conn, cur)
 
 if st.session_state.get(K.pending_login_token):
@@ -5891,252 +5756,261 @@ if st.session_state[K.logged_in]:
         #st.caption("**请使用 :red[[登出]] 功能退出页面, 否则会影响下次登录**")
     if selected != "密码重置" and selected != "用户状态" and selected != "操作日志":
         st.session_state[K.userPwRecheck] = False
-    if selected == "主页":
-        # 版本统计已由 getAppVerInfo() 在本次重跑内统一刷新
-        #displayAppInfo(400)
-        displayAppInfo_static()
-        display_weather(get_station_ad_code(st.session_state[K.StationCN]))
-        st.divider()
-        #displayVisitCounter()
-        displayVisitCounter_static()
-    elif selected == "生成题库" or selected == "选择考试":
-        if st.session_state[K.examType] == "training":
-            #st.write("### :red[生成练习题库]")
-            #st.markdown("<font face='微软雅黑' color=blue size=20><center>**生成练习题库**</center></font>", unsafe_allow_html=True)
-            st.markdown("### <font face='微软雅黑' color=teal><center>生成练习题库</center></font>", unsafe_allow_html=True)
+
+
+def page_home():
+    # 版本统计已由 getAppVerInfo() 在本次重跑内统一刷新
+    #displayAppInfo(400)
+    displayAppInfo_static()
+    display_weather(get_station_ad_code(st.session_state[K.StationCN]))
+    st.divider()
+    #displayVisitCounter()
+    displayVisitCounter_static()
+
+
+def page_generate():
+    if st.session_state[K.examType] == "training":
+        #st.write("### :red[生成练习题库]")
+        #st.markdown("<font face='微软雅黑' color=blue size=20><center>**生成练习题库**</center></font>", unsafe_allow_html=True)
+        st.markdown("### <font face='微软雅黑' color=teal><center>生成练习题库</center></font>", unsafe_allow_html=True)
+    elif st.session_state[K.examType] == "exam":
+        #st.markdown("<font face='微软雅黑' color=red size=20><center>**选择考试**</center></font>", unsafe_allow_html=True)
+        st.markdown("### <font face='微软雅黑' color=red><center>选择考试</center></font>", unsafe_allow_html=True)
+    if not st.session_state[K.examChosen] or not st.session_state[K.calcScore]:
+        sql = "UPDATE verinfo set pyLM = 0 where pyFile = 'chapterChosenType'"
+        execute_sql_and_commit(conn, cur, sql)
+        training()
+    else:
+        st.error("你不能重复选择考试场次")
+
+
+def page_reg_learn():
+    regUI.regLearnPage(conn, cur)
+
+
+def page_reg_admin():
+    if st.session_state[K.userType] in ("admin", "supervisor"):
+        regUI.regAdminPage(conn, cur)
+    else:
+        st.error("无权访问")
+
+
+def page_exam():
+    if st.session_state[K.examType] == "exam":
+        updateActionUser(st.session_state[K.userName], "考试", st.session_state[K.loginTime])
+    elif st.session_state[K.examType] == "training":
+        updateActionUser(st.session_state[K.userName], "练习", st.session_state[K.loginTime])
+    if K.confirmSubmit not in st.session_state:
+        st.session_state[K.confirmSubmit] = False
+    if K.examFinalTable in st.session_state and K.examName in st.session_state and not st.session_state[K.confirmSubmit]:
+        sql = f"SELECT userName, examName from examresult GROUP BY userName, examName HAVING Count(examName) >= {st.session_state[K.examLimit]} and userName = {st.session_state[K.userName]} and examName = '{st.session_state[K.examName]}'"
+        if not execute_sql(cur, sql) or st.session_state[K.examType] == "training":
+            if st.session_state.pop(K.forceSubmit, False):
+                st.warning("⚠️ 考试时间已到, 系统已强制交卷")
+            if st.session_state[K.calcScore]:
+                calcScore()
+            # 交卷弹窗由主脚本打开, 避开 fragment 内 dialog
+            if st.session_state.pop(K.pendingSubmit, False):
+                submit_dialog(buildSubmitPrompt())
+            # 倒计时在主脚本渲染: 作答只重跑答题区 fragment, 不会重载计时器 iframe
+            renderExamCountdownBar()
+            renderExamArea()
         elif st.session_state[K.examType] == "exam":
-            #st.markdown("<font face='微软雅黑' color=red size=20><center>**选择考试**</center></font>", unsafe_allow_html=True)
-            st.markdown("### <font face='微软雅黑' color=red><center>选择考试</center></font>", unsafe_allow_html=True)
-        if not st.session_state[K.examChosen] or not st.session_state[K.calcScore]:
-            sql = "UPDATE verinfo set pyLM = 0 where pyFile = 'chapterChosenType'"
-            execute_sql_and_commit(conn, cur, sql)
-            training()
-        else:
-            st.error("你不能重复选择考试场次")
-    elif selected == "规章学习":
-        regUI.regLearnPage(conn, cur)
-    elif selected == "规章录入":
-        if st.session_state[K.userType] in ("admin", "supervisor"):
-            regUI.regAdminPage(conn, cur)
-        else:
-            st.error("无权访问")
-    elif selected == "一键练习":
-        smartTraining()
-    elif selected == "推荐题单":
-        recommendedQuestions()
-    elif selected == "专项练习卷":
-        specialPractice()
-    elif selected == "题库练习" or selected == "开始考试":
-        if st.session_state[K.examType] == "exam":
-            updateActionUser(st.session_state[K.userName], "考试", st.session_state[K.loginTime])
-        elif st.session_state[K.examType] == "training":
-            updateActionUser(st.session_state[K.userName], "练习", st.session_state[K.loginTime])
-        if K.confirmSubmit not in st.session_state:
-            st.session_state[K.confirmSubmit] = False
-        if K.examFinalTable in st.session_state and K.examName in st.session_state and not st.session_state[K.confirmSubmit]:
-            sql = f"SELECT userName, examName from examresult GROUP BY userName, examName HAVING Count(examName) >= {st.session_state[K.examLimit]} and userName = {st.session_state[K.userName]} and examName = '{st.session_state[K.examName]}'"
-            if not execute_sql(cur, sql) or st.session_state[K.examType] == "training":
-                if st.session_state.pop(K.forceSubmit, False):
-                    st.warning("⚠️ 考试时间已到, 系统已强制交卷")
-                if st.session_state[K.calcScore]:
-                    calcScore()
-                # 交卷弹窗由主脚本打开, 避开 fragment 内 dialog
-                if st.session_state.pop(K.pendingSubmit, False):
-                    submit_dialog(buildSubmitPrompt())
-                # 倒计时在主脚本渲染: 作答只重跑答题区 fragment, 不会重载计时器 iframe
-                renderExamCountdownBar()
-                renderExamArea()
-            elif st.session_state[K.examType] == "exam":
-                st.info("你本场考试已达到次数限制, 无法再次进行, 如有疑问请联系管理员", icon="ℹ️")
-        else:
-            if st.session_state[K.examType] == "training":
-                st.info("请先生成新的题库", icon="ℹ️")
-            elif st.session_state[K.examType] == "exam":
-                st.info("请先选择考试场次并点击开始考试", icon="ℹ️")
-    elif selected == "培训看板":
-        trainingDashboard()
-    elif selected == "数据录入":
-        st.subheader(":orange[基础数据录入]", divider="violet")
-        selectFunc = st.selectbox("请选择数据表", ["考试场次", "站室", "用户"], index=None, help="请选择数据表")
-        stationCName = getStationCNALL()
-        if selectFunc == "考试场次":
-            buttonAdd = st.button("新增")
-            if buttonAdd:
-                addExamIDD()
-        elif selectFunc == "站室":
-            buttonAdd = st.button("新增")
-            if buttonAdd:
-                addStation()
-        elif selectFunc == "用户":
-            buttonAdd = st.button("新增")
-            if buttonAdd:
-                addUser()
-        if selectFunc is not None:
-            updateActionUser(st.session_state[K.userName], f"添加{selectFunc}", st.session_state[K.loginTime])
-    elif selected == "试题审核":
-        quesModify()
-    elif selected == "数据库备份":
-        dbBackup()
-    elif selected == "文件导出":
-        dboutput()
-    elif selected == "题库功能":
-        dbfunc()
-    elif selected == "参数设置":
-        st.subheader(":green[系统参数设置]")
-        updateActionUser(st.session_state[K.userName], "设置系统参数", st.session_state[K.loginTime])
-        with st.expander("# :blue[考试参数设置]"):
-            col1, col2, col3, col4 = st.columns(4)
-            col5, col6, col7 = st.columns(3)
-            sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramType = 'exam' order by ID"
-            rows = execute_sql(cur, sql)
-            for row in rows:
-                if row[0] == "单题分值":
-                    quesScore = row[1]
-                if row[0] == "考题总数":
-                    quesTotal = row[1]
-                if row[0] == "单选题数量":
-                    col1.slider(row[0], min_value=0, max_value=100, value=row[1], key=f"dasetup_{row[2]}")
-                elif row[0] == "多选题数量":
-                    col2.slider(row[0], min_value=0, max_value=100, value=row[1], key=f"dasetup_{row[2]}")
-                elif row[0] == "判断题数量":
-                    col3.slider(row[0], min_value=0, max_value=100, value=row[1], key=f"dasetup_{row[2]}")
-                elif row[0] == "填空题数量":
-                    col4.slider(row[0], min_value=0, max_value=100, value=row[1], key=f"dasetup_{row[2]}")
-                elif row[0] == "单题分值":
-                    col5.number_input(row[0], min_value=1, max_value=5, value=row[1], key=f"dasetup_{row[2]}", help="所有题型统一分值")
-                elif row[0] == "考题总数":
-                    col6.number_input(row[0], min_value=10, max_value=120, value=row[1], key=f"dasetup_{row[2]}", help="仅对考试有效, 练习模式不受限制")
-                elif row[0] == "合格分数线":
-                    st.slider(row[0], min_value=60, max_value=100, value=row[1], step=10, key=f"dasetup_{row[2]}", help=f"建议为{int(quesScore * quesTotal * 0.8)}分")
-                elif row[0] == "同场考试次数限制":
-                    col7.number_input(row[0], min_value=1, max_value=5, value=row[1], key=f"dasetup_{row[2]}", help="最多5次")
-                elif row[0] == "考试题库每次随机生成":
-                    st.toggle(row[0], value=bool(row[1]), key=row[0])
-                    updateSwitchOption(row[0])
-                elif row[0] == "考试时间":
-                    st.slider(row[0], min_value=30, max_value=150, value=row[1], step=15, key=f"dasetup_{row[2]}", help="建议为60-90分钟")
-                elif row[0] == "使用大模型评判错误的填空题答案":
-                    st.toggle(row[0], value=bool(row[1]), key=row[0])
-                    updateSwitchOption(row[0])
-                else:
-                    st.slider(row[0], min_value=1, max_value=150, value=row[1], key=f"dasetup_{row[2]}")
-            updateDA = st.button("考试参数更新", on_click=updateDAParam, args=("考试",))
-        with st.expander("# :red[章节权重设置]"):
-            sql = "SELECT chapterName, examChapterRatio, ID from questionaff where chapterName <> '公共题库' and chapterName <> '错题集' and StationCN = '" + st.session_state[K.StationCN] + "'"
-            rows = execute_sql(cur, sql)
-            if rows:
-                sql = "SELECT chapterName, examChapterRatio, ID from questionaff where chapterName = '公共题库' and StationCN = '" + st.session_state[K.StationCN] + "'"
-                row = execute_sql(cur, sql)[0]
-                st.slider(row[0], min_value=0, max_value=10, value=row[1], key=f"crsetup_{row[2]}", help="权重越大的章节占比越高")
-                sql = "SELECT chapterName, examChapterRatio, ID from questionaff where chapterName = '错题集' and StationCN = '" + st.session_state[K.StationCN] + "'"
-                row = execute_sql(cur, sql)[0]
-                st.slider(row[0], min_value=0, max_value=10, value=row[1], key=f"crsetup_{row[2]}", help="仅在练习题库中有效")
-                for row in rows:
-                    st.slider(row[0], min_value=0, max_value=10, value=row[1], key=f"crsetup_{row[2]}", help="权重越大的章节占比越高")
-                st.button("章节权重更新", on_click=updateCRExam)
-            else:
-                st.info("该站室没有可设置章节")
-        with st.expander("# :green[题型设置]"):
-            sql = f"SELECT paramName, param from setup_{st.session_state[K.StationCN]} where paramType = 'questype' order by ID"
-            rows = execute_sql(cur, sql)
-            for row in rows:
+            st.info("你本场考试已达到次数限制, 无法再次进行, 如有疑问请联系管理员", icon="ℹ️")
+    else:
+        if st.session_state[K.examType] == "training":
+            st.info("请先生成新的题库", icon="ℹ️")
+        elif st.session_state[K.examType] == "exam":
+            st.info("请先选择考试场次并点击开始考试", icon="ℹ️")
+
+
+def page_data_entry():
+    st.subheader(":orange[基础数据录入]", divider="violet")
+    selectFunc = st.selectbox("请选择数据表", ["考试场次", "站室", "用户"], index=None, help="请选择数据表")
+    stationCName = getStationCNALL()
+    if selectFunc == "考试场次":
+        buttonAdd = st.button("新增")
+        if buttonAdd:
+            addExamIDD()
+    elif selectFunc == "站室":
+        buttonAdd = st.button("新增")
+        if buttonAdd:
+            addStation()
+    elif selectFunc == "用户":
+        buttonAdd = st.button("新增")
+        if buttonAdd:
+            addUser()
+    if selectFunc is not None:
+        updateActionUser(st.session_state[K.userName], f"添加{selectFunc}", st.session_state[K.loginTime])
+
+
+def page_settings():
+    st.subheader(":green[系统参数设置]")
+    updateActionUser(st.session_state[K.userName], "设置系统参数", st.session_state[K.loginTime])
+    with st.expander("# :blue[考试参数设置]"):
+        col1, col2, col3, col4 = st.columns(4)
+        col5, col6, col7 = st.columns(3)
+        sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramType = 'exam' order by ID"
+        rows = execute_sql(cur, sql)
+        for row in rows:
+            if row[0] == "单题分值":
+                quesScore = row[1]
+            if row[0] == "考题总数":
+                quesTotal = row[1]
+            if row[0] == "单选题数量":
+                col1.slider(row[0], min_value=0, max_value=100, value=row[1], key=f"dasetup_{row[2]}")
+            elif row[0] == "多选题数量":
+                col2.slider(row[0], min_value=0, max_value=100, value=row[1], key=f"dasetup_{row[2]}")
+            elif row[0] == "判断题数量":
+                col3.slider(row[0], min_value=0, max_value=100, value=row[1], key=f"dasetup_{row[2]}")
+            elif row[0] == "填空题数量":
+                col4.slider(row[0], min_value=0, max_value=100, value=row[1], key=f"dasetup_{row[2]}")
+            elif row[0] == "单题分值":
+                col5.number_input(row[0], min_value=1, max_value=5, value=row[1], key=f"dasetup_{row[2]}", help="所有题型统一分值")
+            elif row[0] == "考题总数":
+                col6.number_input(row[0], min_value=10, max_value=120, value=row[1], key=f"dasetup_{row[2]}", help="仅对考试有效, 练习模式不受限制")
+            elif row[0] == "合格分数线":
+                st.slider(row[0], min_value=60, max_value=100, value=row[1], step=10, key=f"dasetup_{row[2]}", help=f"建议为{int(quesScore * quesTotal * 0.8)}分")
+            elif row[0] == "同场考试次数限制":
+                col7.number_input(row[0], min_value=1, max_value=5, value=row[1], key=f"dasetup_{row[2]}", help="最多5次")
+            elif row[0] == "考试题库每次随机生成":
                 st.toggle(row[0], value=bool(row[1]), key=row[0])
                 updateSwitchOption(row[0])
-        with st.expander("# :violet[导出文件字体设置]"):
-            col20, col21, col22 = st.columns(3)
-            sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramType = 'fontsize' order by ID"
-            rows = execute_sql(cur, sql)
+            elif row[0] == "考试时间":
+                st.slider(row[0], min_value=30, max_value=150, value=row[1], step=15, key=f"dasetup_{row[2]}", help="建议为60-90分钟")
+            elif row[0] == "使用大模型评判错误的填空题答案":
+                st.toggle(row[0], value=bool(row[1]), key=row[0])
+                updateSwitchOption(row[0])
+            else:
+                st.slider(row[0], min_value=1, max_value=150, value=row[1], key=f"dasetup_{row[2]}")
+        updateDA = st.button("考试参数更新", on_click=updateDAParam, args=("考试",))
+    with st.expander("# :red[章节权重设置]"):
+        sql = "SELECT chapterName, examChapterRatio, ID from questionaff where chapterName <> '公共题库' and chapterName <> '错题集' and StationCN = '" + st.session_state[K.StationCN] + "'"
+        rows = execute_sql(cur, sql)
+        if rows:
+            sql = "SELECT chapterName, examChapterRatio, ID from questionaff where chapterName = '公共题库' and StationCN = '" + st.session_state[K.StationCN] + "'"
+            row = execute_sql(cur, sql)[0]
+            st.slider(row[0], min_value=0, max_value=10, value=row[1], key=f"crsetup_{row[2]}", help="权重越大的章节占比越高")
+            sql = "SELECT chapterName, examChapterRatio, ID from questionaff where chapterName = '错题集' and StationCN = '" + st.session_state[K.StationCN] + "'"
+            row = execute_sql(cur, sql)[0]
+            st.slider(row[0], min_value=0, max_value=10, value=row[1], key=f"crsetup_{row[2]}", help="仅在练习题库中有效")
             for row in rows:
-                if row[0] == "抬头字体大小":
-                    col20.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}", help="题库导出至Word文件中的字体大小")
-                elif row[0] == "题型字体大小":
-                    col21.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}")
-                elif row[0] == "题目字体大小":
-                    col22.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}")
-                elif row[0] == "选项字体大小":
-                    col20.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}")
-                elif row[0] == "复核信息字体大小":
-                    col21.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}")
-            updateDA = st.button("字体设置更新", on_click=updateDAParam, args=("字体设置",))
-        with st.expander("# :orange[其他设置]"):
-            sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramType = 'others' order by ID"
-            rows = execute_sql(cur, sql)
-            for row in rows:
-                if row[0] == "显示考试时间" or row[0] == "A.I.答案解析更新至题库" or row[0] == "测试模式":
-                    st.toggle(row[0], value=bool(row[1]), key=row[0])
-                    updateSwitchOption(row[0])
-                elif row[0] == "时钟样式":
-                    st.toggle(row[0], value=bool(row[1]), key=row[0], help="开启=翻牌，关闭=数字")
-                    updateSwitchOption(row[0])
-            AIModel, AIModelIndex = [], 0
-            sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramName like '%大模型' and paramType = 'others' order by ID"
-            rows = execute_sql(cur, sql)
-            for index, value in enumerate(rows):
-                AIModel.append(value[0])
-                if value[1] == 1:
-                    AIModelIndex = index
-            st.radio("选择LLM大模型", options=AIModel, index=AIModelIndex, key="AIModel", horizontal=True, on_change=updateAIModel, help="DeepSeek擅长数理逻辑推理拆解；通义千问综合均衡、多模态与业务解析能力突出；Kimi优势在于长文档内的内容解析与原文溯源。")
-        st.divider()
-        buttonReset = st.button("重置所有设置", type="primary")
-        if buttonReset:
-            buttonConfirm = st.button("确认重置", type="secondary", on_click=setupReset)
-            updateActionUser(st.session_state[K.userName], "重置所有设置", st.session_state[K.loginTime])
-    elif selected == "信息查询":
-        st.subheader(":violet[信息查询]", divider="orange")
-        selectFunc = st.selectbox("查询项目", ["考试信息", "未参加考试人员", "答题解析"], index=None)
-        if selectFunc == "考试信息":
-            queryExamResult()
-        elif selectFunc == "未参加考试人员":
-            queryExamResultUsers()
-        elif selectFunc == "答题解析":
-            queryExamName = st.selectbox("请选择考试场次", ["练习题库", "错题集"], index=0)
-            if queryExamName:
-                if queryExamName == "错题集":
-                    tablename = "morepractise"
-                else:
-                    tablename = f"exam_final_{st.session_state[K.StationCN]}_{st.session_state[K.userName]}_{queryExamName}"
-                sql = ("SELECT TABLE_NAME FROM information_schema.TABLES "
-                       "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s")
-                tempTable = execute_sql(cur, sql, (tablename,))
-                if tempTable:
-                    queryExamAnswer(tablename)
-                else:
-                    st.info("暂无数据")
-        if selectFunc is not None:
-            updateActionUser(st.session_state[K.userName], f"查询{selectFunc}", st.session_state[K.loginTime])
-    elif selected == "用户状态":
-        userStatus()
-    elif selected == "操作日志":
-        displayKeyAction()
-    elif selected == "学习信息":
-        studyinfo()
-    elif selected == "个人画像":
-        wrongBookAnalysis()
-    elif selected == "证书及榜单":
-        userRanking()
-    elif selected == "密码修改":
-        changePassword()
-    elif selected == "密码重置":
-        resetPassword()
-    elif selected == "密码加密":
-        ENCYPassword()
-    elif selected == "人脸识别数据录入":
-        get_users_portrait()
-    elif selected == "登出":
-        logout()
-    elif selected == "填空题Demo":
-        demo1()
-    elif selected == "简答题Demo":
-        demo2()
-    elif selected == "练习评测Demo":
-        demo3()
-    elif selected == "知识库Q&A Demo":
-        demo4()
-    elif selected == "Changelog":
-        changelog()
-    elif selected == "Readme":
-        aboutReadme()
-    elif selected == "使用手册":
-        displayUserManual()
-    elif selected == "关于...":
-        aboutInfo()
+                st.slider(row[0], min_value=0, max_value=10, value=row[1], key=f"crsetup_{row[2]}", help="权重越大的章节占比越高")
+            st.button("章节权重更新", on_click=updateCRExam)
+        else:
+            st.info("该站室没有可设置章节")
+    with st.expander("# :green[题型设置]"):
+        sql = f"SELECT paramName, param from setup_{st.session_state[K.StationCN]} where paramType = 'questype' order by ID"
+        rows = execute_sql(cur, sql)
+        for row in rows:
+            st.toggle(row[0], value=bool(row[1]), key=row[0])
+            updateSwitchOption(row[0])
+    with st.expander("# :violet[导出文件字体设置]"):
+        col20, col21, col22 = st.columns(3)
+        sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramType = 'fontsize' order by ID"
+        rows = execute_sql(cur, sql)
+        for row in rows:
+            if row[0] == "抬头字体大小":
+                col20.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}", help="题库导出至Word文件中的字体大小")
+            elif row[0] == "题型字体大小":
+                col21.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}")
+            elif row[0] == "题目字体大小":
+                col22.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}")
+            elif row[0] == "选项字体大小":
+                col20.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}")
+            elif row[0] == "复核信息字体大小":
+                col21.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}")
+        updateDA = st.button("字体设置更新", on_click=updateDAParam, args=("字体设置",))
+    with st.expander("# :orange[其他设置]"):
+        sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramType = 'others' order by ID"
+        rows = execute_sql(cur, sql)
+        for row in rows:
+            if row[0] == "显示考试时间" or row[0] == "A.I.答案解析更新至题库" or row[0] == "测试模式":
+                st.toggle(row[0], value=bool(row[1]), key=row[0])
+                updateSwitchOption(row[0])
+            elif row[0] == "时钟样式":
+                st.toggle(row[0], value=bool(row[1]), key=row[0], help="开启=翻牌，关闭=数字")
+                updateSwitchOption(row[0])
+        AIModel, AIModelIndex = [], 0
+        sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramName like '%大模型' and paramType = 'others' order by ID"
+        rows = execute_sql(cur, sql)
+        for index, value in enumerate(rows):
+            AIModel.append(value[0])
+            if value[1] == 1:
+                AIModelIndex = index
+        st.radio("选择LLM大模型", options=AIModel, index=AIModelIndex, key="AIModel", horizontal=True, on_change=updateAIModel, help="DeepSeek擅长数理逻辑推理拆解；通义千问综合均衡、多模态与业务解析能力突出；Kimi优势在于长文档内的内容解析与原文溯源。")
+    st.divider()
+    buttonReset = st.button("重置所有设置", type="primary")
+    if buttonReset:
+        buttonConfirm = st.button("确认重置", type="secondary", on_click=setupReset)
+        updateActionUser(st.session_state[K.userName], "重置所有设置", st.session_state[K.loginTime])
+
+
+def page_query():
+    st.subheader(":violet[信息查询]", divider="orange")
+    selectFunc = st.selectbox("查询项目", ["考试信息", "未参加考试人员", "答题解析"], index=None)
+    if selectFunc == "考试信息":
+        queryExamResult()
+    elif selectFunc == "未参加考试人员":
+        queryExamResultUsers()
+    elif selectFunc == "答题解析":
+        queryExamName = st.selectbox("请选择考试场次", ["练习题库", "错题集"], index=0)
+        if queryExamName:
+            if queryExamName == "错题集":
+                tablename = "morepractise"
+            else:
+                tablename = f"exam_final_{st.session_state[K.StationCN]}_{st.session_state[K.userName]}_{queryExamName}"
+            sql = ("SELECT TABLE_NAME FROM information_schema.TABLES "
+                   "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s")
+            tempTable = execute_sql(cur, sql, (tablename,))
+            if tempTable:
+                queryExamAnswer(tablename)
+            else:
+                st.info("暂无数据")
+    if selectFunc is not None:
+        updateActionUser(st.session_state[K.userName], f"查询{selectFunc}", st.session_state[K.loginTime])
+
+
+# 菜单项 -> 页面处理函数的映射；新增页面只需在此登记一行
+ROUTES = {
+    "主页": page_home,
+    "生成题库": page_generate,
+    "选择考试": page_generate,
+    "规章学习": page_reg_learn,
+    "规章录入": page_reg_admin,
+    "一键练习": smartTraining,
+    "推荐题单": recommendedQuestions,
+    "专项练习卷": specialPractice,
+    "题库练习": page_exam,
+    "开始考试": page_exam,
+    "培训看板": trainingDashboard,
+    "数据录入": page_data_entry,
+    "试题审核": quesModify,
+    "数据库备份": dbBackup,
+    "文件导出": dboutput,
+    "题库功能": dbfunc,
+    "参数设置": page_settings,
+    "信息查询": page_query,
+    "用户状态": userStatus,
+    "操作日志": displayKeyAction,
+    "学习信息": studyinfo,
+    "个人画像": wrongBookAnalysis,
+    "证书及榜单": userRanking,
+    "密码修改": changePassword,
+    "密码重置": resetPassword,
+    "密码加密": ENCYPassword,
+    "人脸识别数据录入": get_users_portrait,
+    "登出": logout,
+    "填空题Demo": demo1,
+    "简答题Demo": demo2,
+    "练习评测Demo": demo3,
+    "知识库Q&A Demo": demo4,
+    "Changelog": changelog,
+    "Readme": aboutReadme,
+    "使用手册": displayUserManual,
+    "关于...": aboutInfo,
+}
+
+
+if selected in ROUTES:
+    ROUTES[selected]()
