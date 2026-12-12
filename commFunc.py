@@ -1601,9 +1601,9 @@ def execute_sql_and_commit(conn, cur, sql, params=None):
 def getParam(paramName, StationCN):
     # 构造SQL查询语句
     _, cur2 = session()
-    sql = f"SELECT param from setup_{StationCN} where paramName = '{paramName}'"
+    sql = f"SELECT param from setup_{StationCN} where paramName = %s"
     # 执行SQL查询语句
-    cur2.execute(sql)
+    cur2.execute(sql, (paramName,))
     # 获取查询结果
     table = cur2.fetchone()
     # 判断查询结果是否为空
@@ -1623,12 +1623,12 @@ def getChapterRatio(StationCN, qAff, examType):
     _, cur2 = session()
     if examType == "training":
         # 如果是练习类型，则选择chapterRatio字段
-        sql = "SELECT chapterRatio from questionAff where StationCN = '" + StationCN + "' and chapterName = '" + qAff + "'"
+        sql = "SELECT chapterRatio from questionAff where StationCN = %s and chapterName = %s"
     else:
         # 如果是其他类型，则选择examChapterRatio字段
-        sql = "SELECT examChapterRatio from questionAff where StationCN = '" + StationCN + "' and chapterName = '" + qAff + "'"
+        sql = "SELECT examChapterRatio from questionAff where StationCN = %s and chapterName = %s"
     # 执行SQL查询
-    quesCRTable = execute_sql(cur2, sql)
+    quesCRTable = execute_sql(cur2, sql, (StationCN, qAff))
     # 判断查询结果是否为空
     if quesCRTable:
         # 如果不为空，获取第一个结果的第一列值
@@ -2068,21 +2068,21 @@ def updatePyFileinfo():
                     # 获取文件的最后修改时间（时间戳）
                     file_mtime = int(os.path.getmtime(pathIn))
                     # 构造SQL查询语句，从verinfo表中查询当前文件的信息
-                    sql = f"SELECT ID, pyLM from verinfo where pyFile = '{pyFile}'"
+                    sql = "SELECT ID, pyLM from verinfo where pyFile = %s"
                     # 执行SQL查询语句
-                    rows = execute_sql(cur2, sql)
+                    rows = execute_sql(cur2, sql, (pyFile,))
                     # 如果查询结果为空，表示该文件在verinfo表中没有记录
                     if not rows:
                         # 构造SQL插入语句，将文件信息插入到verinfo表中
-                        sql = f"INSERT INTO verinfo(pyFile, pyLM, pyMC) VALUES('{pyFile}', {int(time.time())}, 1)"
+                        sql = "INSERT INTO verinfo(pyFile, pyLM, pyMC) VALUES(%s, %s, 1)"
                         # 执行SQL插入语句并提交事务
-                        execute_sql_and_commit(conn2, cur2, sql)
+                        execute_sql_and_commit(conn2, cur2, sql, (pyFile, int(time.time())))
                     # 如果查询结果不为空，但文件的最后修改时间与verinfo表中记录的时间不一致
                     elif rows[0][1] != file_mtime:
                         # 构造SQL更新语句，更新verinfo表中该文件的信息
-                        sql = f"UPDATE verinfo SET pyLM = {file_mtime}, pyMC = pyMC + 1 where pyFile = '{pyFile}'"
+                        sql = "UPDATE verinfo SET pyLM = %s, pyMC = pyMC + 1 where pyFile = %s"
                         # 执行SQL更新语句并提交事务
-                        execute_sql_and_commit(conn2, cur2, sql)
+                        execute_sql_and_commit(conn2, cur2, sql, (file_mtime, pyFile))
 
 
 logging.basicConfig(level=logging.ERROR, format='%(asctime)s - %(levelname)s - %(message)s')

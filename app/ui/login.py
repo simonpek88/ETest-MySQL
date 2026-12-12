@@ -1,0 +1,423 @@
+# -*- coding: utf-8 -*-
+"""登录、会话恢复、人脸录入与登出。"""
+import datetime
+import os
+import time
+
+import streamlit as st
+import streamlit_antd_components as sac
+
+from app.config import APPNAME_CN, APPNAME_EN, APP_VERSION, LOGIN_TOKEN_KEY
+from app.db import close_session, session
+from app.paths import ID_PHOTOS, ensure_dir
+from app.state import K
+from app.ui.common import _make_login_token, _parse_login_token, is_valid_table_name, ls_get, ls_remove
+from commFunc import (execute_sql, execute_sql_and_commit, getParam,
+                      getUserEDKeys, updateActionUser, updatePyFileinfo)
+from commModules import ClearTables, getVerInfo
+from face_login import (face_login_cv, face_login_webrtc, get_file_sha256,
+                        open_local_camera, read_local_frame,
+                        release_local_camera, save_local_frame,
+                        update_face_data)
+from gen_badges import gen_badge
+
+
+def restore_login_from_token():
+    _, cur = session()
+    token = ls_get(LOGIN_TOKEN_KEY)
+    if not isinstance(token, str) or not token:
+        return False
+    parsed = _parse_login_token(token)
+    rows = execute_sql(cur,
+                       "SELECT userName, userCName, userType, StationCN FROM users WHERE userName = %s",
+                       (parsed[0],)) if parsed else []
+    if not parsed or not rows:
+        ls_remove(LOGIN_TOKEN_KEY)
+        return False
+    userName, loginTime, examType = parsed
+    row = rows[0]
+    st.session_state[K.logged_in] = True
+    st.session_state[K.userPwRecheck] = False
+    st.session_state[K.userName] = row[0]
+    st.session_state[K.userCName] = row[1]
+    st.session_state[K.userType] = row[2]
+    st.session_state[K.StationCN] = row[3]
+    st.session_state[K.examLimit] = getParam("同场考试次数限制", row[3])
+    st.session_state[K.curQues] = 0
+    st.session_state[K.examChosen] = False
+    st.session_state[K.delExam] = True
+    st.session_state[K.tooltipColor] = "#ed872d"
+    st.session_state[K.loginTime] = loginTime
+    st.session_state[K.examType] = examType
+    if examType == "training":
+        st.session_state[K.examName] = "练习题库"
+        st.session_state[K.examRandom] = True
+    else:
+        st.session_state[K.examRandom] = bool(getParam("考试题库每次随机生成", row[3]))
+    return True
+
+
+def delOutdatedTable():
+    conn, cur = session()
+    tables_to_drop = []
+    if st.session_state[K.examRandom] and K.examTable in st.session_state:
+        tables_to_drop.append(st.session_state[K.examTable])
+    if K.examFinalTable in st.session_state:
+        tables_to_drop.append(st.session_state[K.examFinalTable])
+    for table_name in tables_to_drop:
+        if is_valid_table_name(table_name):
+            execute_sql_and_commit(conn, cur, sql=f"DROP TABLE IF EXISTS {table_name}")
+        else:
+            raise ValueError(f"Invalid table name detected: {table_name}")
+
+
+@st.fragment(run_every=0.2)
+def local_camera_preview():
+    cap = st.session_state.get(K.local_cap)
+    frame = read_local_frame(cap)
+    if frame is not None:
+        st.session_state[K.portrait_current_frame] = frame
+        st.image(frame, channels="BGR", width=400)
+
+
+def get_users_portrait():
+    _, cur = session()
+    st.subheader("录入人脸数据", divider="green")
+    st.markdown(":red[仅限录入本人图像]")
+    if st.session_state[K.userType] in ('admin', 'supervisor'):
+        temp_userName, temp_userCName = [], []
+        sql = """SELECT userName, userCName from users
+                 WHERE StationCN = %s
+                 ORDER BY userCName COLLATE utf8mb4_zh_0900_as_cs, ID"""
+        rows = execute_sql(cur, sql, (st.session_state[K.StationCN],))
+        for row in rows:
+            temp_userName.append(row[0])
+            temp_userCName.append(row[1])
+        img_userCName = st.selectbox("请选择录入用户", temp_userCName)
+        img_userName = temp_userName[temp_userCName.index(img_userCName)] if img_userCName else None
+    else:
+        img_userName = st.session_state[K.userName]
+        img_userCName = st.session_state[K.userCName]
+        st.markdown(f'##### 当前用户: :blue[{img_userCName}]')
+
+    if st.session_state.get(K.portrait_user) != img_userName:
+        st.session_state[K.portrait_user] = img_userName
+        st.session_state[K.portrait_pic_file] = None
+
+    host = getattr(st.context, 'headers', {}).get('host', '')
+    client_local = str(host).startswith('localhost')
+    img_file_buffer = None
+    if client_local:
+        st.caption("当前使用本地摄像头实时预览，不需要浏览器授权")
+        cap = st.session_state.get(K.local_cap)
+        if cap is None or not hasattr(cap, 'isOpened') or not cap.isOpened():
+            cap = open_local_camera()
+            st.session_state[K.local_cap] = cap
+        if cap is None:
+            st.error("未检测到本地摄像头或摄像头被占用")
+        else:
+            local_camera_preview()
+            col1, col2 = st.columns(2)
+            with col1:
+                if st.button("拍摄照片", disabled=img_userName is None or st.session_state.get(K.portrait_current_frame) is None):
+                    pic_file = save_local_frame(st.session_state.get(K.portrait_current_frame), img_userName)
+                    if pic_file:
+                        st.session_state[K.portrait_pic_file] = pic_file
+                    else:
+                        st.error("拍摄失败，请重试")
+            with col2:
+                if st.button("停止预览"):
+                    release_local_camera(st.session_state.get(K.local_cap))
+                    st.session_state[K.local_cap] = None
+                    st.session_state[K.portrait_current_frame] = None
+                    st.rerun()
+        pic_file = st.session_state.get(K.portrait_pic_file)
+        if pic_file and os.path.exists(pic_file):
+            st.image(pic_file, width=400, caption="已拍照片")
+        btn_save_picture = st.button("生成人脸数据", disabled=not pic_file or img_userName is None)
+    else:
+        st.caption("如浏览器要求摄像头权限请允许；局域网 HTTP 访问请改用 localhost 或 HTTPS")
+        img_file_buffer = st.camera_input("获取人脸图像", width=800)
+        btn_save_picture = st.button("生成人脸数据", disabled=img_file_buffer is None or img_userName is None)
+
+    if btn_save_picture:
+        if client_local:
+            pic_file = st.session_state.get(K.portrait_pic_file)
+        else:
+            ensure_dir(ID_PHOTOS)
+            pic_file = f"{ID_PHOTOS}/{img_userName}_{int(time.time() * 1000)}.jpg"
+            with open(pic_file, "wb") as f:
+                f.write(img_file_buffer.getvalue())
+        if pic_file and os.path.exists(pic_file):
+            file_hash = get_file_sha256(pic_file)
+            update_face_data(pic_file)
+            sql = "SELECT ID from users_face_data where userName = %s and file_hash = %s"
+            if execute_sql(cur, sql, (img_userName, file_hash)):
+                st.toast(f"{img_userCName} 人脸数据录入成功")
+                updateActionUser(st.session_state[K.userName], f"录入{img_userCName}人脸数据", st.session_state[K.loginTime])
+                st.session_state[K.portrait_pic_file] = None
+            else:
+                st.toast(f"{img_userCName} 未获取到人脸数据，请重拍")
+        else:
+            st.toast(f"{img_userCName} 人脸数据获取失败!")
+
+
+def login_success(result, examType, login_area=None):
+    conn, cur = session()
+    st.toast(f"用户: {result[0][1]} 登录成功, 欢迎回来")
+    if login_area:
+        login_area.empty()
+    st.session_state[K.logged_in] = True
+    st.session_state[K.userPwRecheck] = False
+    st.session_state[K.userName] = result[0][0]
+    st.session_state[K.userCName] = result[0][1]
+    st.session_state[K.userType] = result[0][2]
+    st.session_state[K.StationCN] = result[0][3]
+    st.session_state[K.examLimit] = getParam("同场考试次数限制", st.session_state[K.StationCN])
+    st.session_state[K.debug] = bool(getParam("测试模式", st.session_state[K.StationCN]))
+    st.session_state[K.clockType] = bool(getParam("时钟样式", st.session_state[K.StationCN]))
+    st.session_state[K.curQues] = 0
+    st.session_state[K.examChosen] = False
+    st.session_state[K.delExam] = True
+    st.session_state[K.tooltipColor] = "#ed872d"
+    st.session_state[K.loginTime] = int(time.time())
+    # 两种登录方式都必须初始化 examType，否则主界面会报 AttributeError
+    if examType == "练习":
+        st.session_state[K.examType] = "training"
+        st.session_state[K.examName] = "练习题库"
+        st.session_state[K.examRandom] = True
+    elif examType == "考试":
+        st.session_state[K.examType] = "exam"
+        st.session_state[K.examRandom] = bool(getParam("考试题库每次随机生成", st.session_state[K.StationCN]))
+    # 更新登录时间
+    sql = ("UPDATE users set activeUser = 1, loginTime = %s, activeTime_session = 0, "
+           "actionUser = '空闲' where userName = %s")
+    execute_sql_and_commit(conn, cur, sql,
+                           (st.session_state[K.loginTime], st.session_state[K.userName]))
+    # 更新访问次数
+    sql = "UPDATE verinfo set pyLM = pyLM + 1 where pyFile = 'visitcounter'"
+    execute_sql_and_commit(conn, cur, sql)
+    # 更新版本信息
+    updatePyFileinfo()
+    # 生成Badge
+    verinfo, verLM, likeCM = getVerInfo()
+    app_version = f'{APP_VERSION}.{verinfo}'
+    app_lm = time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))
+    gen_badge(conn, cur, [], 'MySQL', APPNAME_EN, app_version, app_lm)
+    # 更新登录记录
+    login_record()
+    ClearTables()
+    st.session_state[K.pending_login_token] = _make_login_token(
+        st.session_state[K.userName], st.session_state[K.loginTime], st.session_state[K.examType])
+    st.set_page_config(
+        page_title="ETest",
+        page_icon=":open_book:",
+        layout="wide",
+    )
+    st.rerun()
+
+
+def render_face_capture():
+    stationCN = st.session_state.get(K.face_station)
+    examType = st.session_state.get(K.face_exam_type)
+    only_user_name = st.session_state.get(K.face_user_name)
+    st.subheader("人脸识别", divider="green")
+    st.markdown('请点击 :red[Take Photo] 获取人脸图像，识别后照片会自动销毁，请放心使用')
+    st.caption("若下方提示 This app would like to use your camera，请先在浏览器地址栏允许摄像头权限；局域网 HTTP 访问请改用 localhost 或 HTTPS 后刷新。")
+    img_file_buffer = st.camera_input("获取人脸图像", width=800, key=f"face_cam_{st.session_state.get(K.face_cam_key, 0)}")
+    if img_file_buffer is not None:
+        bytes_data = img_file_buffer.getvalue()
+        ensure_dir(ID_PHOTOS)
+        cap_file = f"{ID_PHOTOS}/snapshot_{int(time.time() * 1000)}.jpg"
+        with open(cap_file, "wb") as f:
+            f.write(bytes_data)
+        result = None
+        if os.path.exists(cap_file):
+            with st.spinner("正在识别人脸，请稍候..."):
+                result = face_login_webrtc(stationCN, cap_file, only_user_name=only_user_name)
+            os.remove(cap_file)
+        if result:
+            st.success("人脸识别通过，正在登录...")
+            st.session_state[K.face_login_pending] = False
+            login_success(result, examType, None)
+        else:
+            st.session_state[K.face_login_message] = ('error', "人脸识别失败，请重新选择用户后重试，或改用密码登录")
+            st.session_state[K.face_login_pending] = False
+            st.rerun()
+
+
+@st.fragment
+def login():
+    _, cur = session()
+    #st.set_page_config(layout="centered")
+    # 显示应用名称
+    st.markdown(f"<font face='微软雅黑' color=purple size=20><center>**{APPNAME_CN}**</center></font>", unsafe_allow_html=True)
+    if st.session_state.get(K.face_login_message):
+        msg_type, msg_text = st.session_state.pop(K.face_login_message)
+        if msg_type == 'error':
+            st.error(msg_text)
+        else:
+            st.info(msg_text)
+    # 与 GRU-PA 一致：localhost 用本地摄像头，其他地址用浏览器摄像头
+    host = getattr(st.context, 'headers', {}).get('host', '')
+    client_local = str(host).startswith('localhost')
+    if st.session_state.get(K.face_login_pending):
+        render_face_capture()
+        return
+    station_index = 2
+    # 登录表单容器
+    login = st.empty()
+    with login.container(border=True):
+        userID, userCName = [], []
+        sql = "SELECT DISTINCT(StationCN) from users order by StationCN"
+        rows = execute_sql(cur, sql)
+        station_type = st.selectbox(label="请选择站点", options=[row[0] for row in rows], index=station_index)
+        sql = """SELECT userName, userCName, StationCN from users
+                 WHERE StationCN = %s
+                 ORDER BY userCName COLLATE utf8mb4_zh_0900_as_cs, ID"""
+        rows = execute_sql(cur, sql, (station_type,))
+        for row in rows:
+            userID.append(row[0])
+            userCName.append(f'{row[1]}')
+        query_userCName = st.selectbox("请选择用户", userCName, index=None)
+        if query_userCName is not None:
+            userName = userID[userCName.index(query_userCName)]
+        else:
+            userName = None
+
+        # 只有选中用户且该用户存在人脸数据时，才允许选人脸识别
+        if userName is not None:
+            sql = "SELECT Count(ID) from users_face_data where userName = %s and StationCN = %s"
+            face_rows = execute_sql(cur, sql, (userName, station_type))
+            face_login_available = bool(face_rows and face_rows[0][0] > 0)
+        else:
+            face_login_available = False
+
+        # 用户密码输入框
+        userPassword = st.text_input("请输入密码", max_chars=8, placeholder="用户初始密码为1234", type="password", autocomplete="off")
+
+        # 登录方式：左=密码登录，右=人脸识别登录（toggle/segmented）
+        face_disabled = not face_login_available
+        segmented_args = {
+            "items": [
+                sac.SegmentedItem(label="密码登录", icon="key"),
+                sac.SegmentedItem(label="人脸识别登录", icon="camera", disabled=face_disabled),
+            ],
+            "align": "start",
+            "color": "green",
+            "key": "login_type",
+        }
+        if face_disabled:
+            segmented_args["index"] = 0
+        login_type = sac.segmented(**segmented_args)
+        if userName is not None and not face_login_available:
+            st.caption("当前用户未录入人脸数据，只能使用密码登录")
+
+        # 模式选择
+        examType = sac.segmented(
+            items=[
+                sac.SegmentedItem(label="练习", icon="pen"),
+                sac.SegmentedItem(label="考试", icon="card-list"),
+            ], align="start", color='red'
+        )
+
+        # 登录按钮
+        buttonLogin = st.button("登录")
+
+        # 如果点击了登录按钮
+        result = None
+        if buttonLogin:
+            if login_type == "密码登录":
+                # 如果用户编码和密码不为空
+                if userName and userPassword:
+                    # 验证用户密码
+                    verifyUPW = verifyUserPW(userName, userPassword)
+                    if not verifyUPW[0]:
+                        st.error("登录失败, 请检查密码, 若忘记密码请联系管理员重置")
+                    else:
+                        userPassword = verifyUPW[1]
+                        # 根据选择的模式类型执行不同的逻辑
+                        loginParams = (userName, userPassword)
+                        if examType == "练习":
+                            st.session_state[K.examType] = "training"
+                            st.session_state[K.examName] = "练习题库"
+                            sql = "SELECT userName, userCName, userType, StationCN from users where userName = %s and userPassword = %s"
+                        elif examType == "考试":
+                            st.session_state[K.examType] = "exam"
+                            sql = "SELECT userName, userCName, userType, StationCN from users where userName = %s and userPassword = %s and activeUser = 0"
+                        else:
+                            sql = ""
+                        result = execute_sql(cur, sql, loginParams) if sql else None
+                        if not result:
+                            st.error("登录失败, 用户已经在别处登录, 请联系管理员解决")
+                else:
+                    st.warning("请选择用户并输入密码")
+            elif login_type == "人脸识别登录":
+                if userName is None:
+                    st.warning("请先选择用户后再进行人脸识别")
+                elif client_local:
+                    st.info("正在启动人脸识别(local-cam), 请稍等...")
+                    result = face_login_cv(station_type, only_user_name=userName)
+                    if not result:
+                        st.error("人脸识别失败，请重新选择用户后重试，或改用密码登录")
+                else:
+                    st.info("正在启动人脸识别(web-cam), 请稍等...")
+                    st.session_state[K.face_cam_key] = st.session_state.get(K.face_cam_key, 0) + 1
+                    st.session_state[K.face_login_pending] = True
+                    st.session_state[K.face_station] = station_type
+                    st.session_state[K.face_user_name] = userName
+                    st.session_state[K.face_exam_type] = examType
+                    login.empty()
+                    st.rerun()
+        if result:
+            login_success(result, examType, login)
+
+
+def logout():
+    conn, cur = session()
+    # 清除浏览器端的持久化登录 token
+    ls_remove(LOGIN_TOKEN_KEY)
+    try:
+        # 更新用户状态为未激活，并更新会话时间
+        sql = ("UPDATE users set activeUser = 0, activeTime = activeTime + activeTime_session, "
+               "activeTime_session = 0 where userName = %s")
+        execute_sql_and_commit(conn, cur, sql, (st.session_state[K.userName],))
+        # 删除过时的表
+        delOutdatedTable()
+
+    finally:
+        # 释放本地摄像头预览
+        release_local_camera(st.session_state.get(K.local_cap))
+        # 关闭游标并归还本会话数据库连接
+        cur.close()
+        close_session()
+
+    # 清除会话状态，保留标记避免下次运行又从 token 自动登录
+    for key in list(st.session_state.keys()):
+        if key != 'skip_login_restore':
+            del st.session_state[key]
+    st.session_state[K.skip_login_restore] = True
+
+    # 重新运行当前脚本
+    st.rerun()
+
+
+def verifyUserPW(vUserName, vUserPW):
+    _, cur = session()
+    st.session_state[K.userPwRecheck] = False
+    vUserEncPW = ""
+    sql = "SELECT userPassword from users where userName = %s"
+    pwTable = execute_sql(cur, sql, (vUserName,))
+    if pwTable:
+        vUserEncPW = pwTable[0][0]
+        vUserDecPW = getUserEDKeys(vUserEncPW, "dec")
+        if vUserPW == vUserDecPW:
+            st.session_state[K.userPwRecheck] = True
+
+    return st.session_state[K.userPwRecheck], vUserEncPW
+
+
+def login_record():
+    conn, cur = session()
+    sql = "INSERT INTO login_rec (userName, userCName, StationCN, login_date) VALUES (%s, %s, %s, %s)"
+    execute_sql_and_commit(conn, cur, sql, (st.session_state[K.userName], st.session_state[K.userCName], st.session_state[K.StationCN], datetime.datetime.now()))

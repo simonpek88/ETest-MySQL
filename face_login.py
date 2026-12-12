@@ -54,8 +54,8 @@ def face_login_cv(StationCN, only_user_name=None):
     #cv2.destroyAllWindows()
 
     if userName:
-        sql = f"SELECT userName, userCName, userType, StationCN from users where userName = {userName}"
-        result = execute_sql(cur, sql)
+        sql = "SELECT userName, userCName, userType, StationCN from users where userName = %s"
+        result = execute_sql(cur, sql, (userName,))
         return result
 
     return None
@@ -110,15 +110,15 @@ def update_face_data(filename=None):
         if userName.find('_') != -1:
             userName = userName[:userName.find('_')]
         file_hash = get_file_sha256(pathIn)
-        sql = f"SELECT ID from users_face_data where userName = {userName} and file_hash = '{file_hash}'"
-        if not execute_sql(cur, sql):
+        sql = "SELECT ID from users_face_data where userName = %s and file_hash = %s"
+        if not execute_sql(cur, sql, (userName, file_hash)):
             face_image = face_recognition.load_image_file(pathIn)
             face_locations = face_recognition.face_locations(face_image)
             tmp_encodings = face_recognition.face_encodings(face_image, face_locations, num_jitters=10, model='large')
             if tmp_encodings:
                 face_data = ' '.join([str(item) for item in tmp_encodings[0].flatten()])
-                sql = f"SELECT userCName, StationCN from users where userName = {userName}"
-                cur.execute(sql)
+                sql = "SELECT userCName, StationCN from users where userName = %s"
+                cur.execute(sql, (userName,))
                 result = cur.fetchone()
                 if result:
                     sql = """
@@ -154,10 +154,12 @@ def get_file_sha256(file_path):
 def load_face_data(StationCN, only_user_name=None):
     _, cur = session()
     userName_pack, face_data_pack, file_hash_pack = [], [], []
-    sql = f"SELECT userName, face_data, file_hash FROM users_face_data where StationCN = '{StationCN}'"
+    sql = "SELECT userName, face_data, file_hash FROM users_face_data where StationCN = %s"
+    params = [StationCN]
     if only_user_name is not None:
-        sql += f" and userName = {only_user_name}"
-    rows = execute_sql(cur, sql)
+        sql += " and userName = %s"
+        params.append(only_user_name)
+    rows = execute_sql(cur, sql, tuple(params))
     for row in rows:
         userName_pack.append(row[0])
         face_data_pack.append(np.array(row[1].split(), dtype=float))
@@ -175,8 +177,8 @@ def face_login_webrtc(StationCN, frame, tolerance=0.45, only_user_name=None):
         userName = userName_Pack[result[1]]
 
     if userName:
-        sql = f"SELECT userName, userCName, userType, StationCN from users where userName = {userName}"
-        result = execute_sql(cur, sql)
+        sql = "SELECT userName, userCName, userType, StationCN from users where userName = %s"
+        result = execute_sql(cur, sql, (userName,))
         return result
 
     return None

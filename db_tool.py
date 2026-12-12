@@ -29,7 +29,8 @@ from Crypto import Random
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad, unpad
 
-from app.paths import BACKUP_DIR, MYSQL_CNF, ROOT, SALT_FILE
+from app.db import session as db_session
+from app.paths import BACKUP_DIR, ROOT, SALT_FILE
 
 # 路径常量统一由 app.paths 提供（以项目根目录为基准，不写死绝对路径）
 DB_NAME = "etest-mysql"
@@ -195,8 +196,8 @@ def _gzip_decompress_reader(fin):
 # ---------------------------------------------------------------------------
 
 def _get_db_conn():
-    import pymysql
-    return pymysql.connect(read_default_file=str(MYSQL_CNF), database=DB_NAME)
+    conn, _ = db_session()
+    return conn
 
 
 def _read_key(conn, keyname):

@@ -39,6 +39,10 @@ OYC/
 ID_Photos/
 mysql_pool.py
 
+# ===== dlib 本地模型与预编译包（体积大，不入库）=====
+dlib/*.dat
+dlib/*.whl
+
 # ===== 临时文件 =====
 *.abandoned
 ~$*.*

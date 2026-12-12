@@ -41,9 +41,9 @@ def resultExcel():
             tmp = row[0][:row[0].rfind("_")]
             tmp = tmp[tmp.rfind("_") + 1:]
             # 构造SQL查询语句，查询用户名
-            sql = "SELECT userCName from users where userName = " + str(tmp)
+            sql = "SELECT userCName from users where userName = %s"
             # 执行SQL查询，获取结果
-            tempTable = execute_sql(cur, sql)
+            tempTable = execute_sql(cur, sql, (tmp,))
             # 如果查询结果不为空
             if tempTable:
                 # 获取用户名，并替换表名中的用户信息部分，然后添加到examResultPack列表中
@@ -89,10 +89,10 @@ def examResulttoExcel():
     searchOption = []
 
     # 构造SQL查询语句
-    sql = f"SELECT ID, examName from examidd where StationCN = '{st.session_state[K.StationCN]}' order by ID"
+    sql = "SELECT ID, examName from examidd where StationCN = %s order by ID"
 
     # 执行SQL查询并获取结果
-    rows = execute_sql(cur, sql)
+    rows = execute_sql(cur, sql, (st.session_state[K.StationCN],))
 
     # 遍历查询结果，将考试名称添加到搜索选项列表中
     for row in rows:
@@ -114,7 +114,7 @@ def examResulttoExcel():
             # 如果选择了查询类型
             if options:
                 # 构造SQL查询语句
-                sql = f"SELECT ID, userName, userCName, examScore, examDate, examPass from examresult where examName = '{searchExamName}' and ("
+                sql = "SELECT ID, userName, userCName, examScore, examDate, examPass from examresult where examName = %s and ("
 
                 # 遍历查询类型，构造SQL查询条件
                 for each in options:
@@ -128,7 +128,7 @@ def examResulttoExcel():
                     sql = sql[:-4] + ") order by ID"
 
                 # 执行SQL查询并获取结果
-                rows = execute_sql(cur, sql)
+                rows = execute_sql(cur, sql, (searchExamName,))
 
                 # 构造输出文件名
                 ensure_dir(EXAM_RESULT)
@@ -249,8 +249,9 @@ def questoWord():
             st.info("请先生成题库")
             quesTable = ""
     if stationCN != "全站" and quesTable == "站室题库":
-        sql = f"SELECT chapterName from questionaff where StationCN = '{stationCN}' and chapterName <> '公共题库' and chapterName <> '错题集' and chapterName <> '关注题集' order by ID"
-        rows = execute_sql(cur, sql)
+        sql = ("SELECT chapterName from questionaff where StationCN = %s and chapterName <> '公共题库' "
+               "and chapterName <> '错题集' and chapterName <> '关注题集' order by ID")
+        rows = execute_sql(cur, sql, (stationCN,))
         for row in rows:
             chapterNamePack.append(row[0])
         outChapterName = st.multiselect("章节", chapterNamePack, default=chapterNamePack)
@@ -300,20 +301,23 @@ def questoWord():
                 textScore.font.size = Pt(optionFS)
                 textScore.font.bold = True
             for each in quesType:
+                params = [each]
                 if stationCN == "全站" or quesTable == "试卷":
-                    sql = f"SELECT Question, qOption, qAnswer, qType, ID, SourceType, qAnalysis from {tablename} where qType = '{each}' order by ID"
+                    sql = f"SELECT Question, qOption, qAnswer, qType, ID, SourceType, qAnalysis from {tablename} where qType = %s order by ID"
                 else:
                     if quesTable != "站室题库" and quesTable != "公共题库":
-                        sql = f"SELECT Question, qOption, qAnswer, qType, ID, SourceType, qAnalysis from {tablename} where qType = '{each}' and StationCN = '{stationCN}' order by ID"
+                        sql = f"SELECT Question, qOption, qAnswer, qType, ID, SourceType, qAnalysis from {tablename} where qType = %s and StationCN = %s order by ID"
+                        params.append(stationCN)
                     elif quesTable == "站室题库":
                         if outChapterName:
-                            sql = f"SELECT Question, qOption, qAnswer, qType, ID, SourceType, qAnalysis from {tablename} where qType = '{each}' and StationCN = '{stationCN}' and (chapterName = "
-                            for each5 in outChapterName:
-                                sql += f"'{each5}' or chapterName = "
-                            sql = sql[:-18] + ") order by chapterName, ID"
+                            placeholders = " or ".join(["chapterName = %s"] * len(outChapterName))
+                            sql = (f"SELECT Question, qOption, qAnswer, qType, ID, SourceType, qAnalysis from {tablename} "
+                                   f"where qType = %s and StationCN = %s and ({placeholders}) order by chapterName, ID")
+                            params.extend([stationCN, *outChapterName])
                         else:
-                            sql = f"SELECT Question, qOption, qAnswer, qType, ID, SourceType, qAnalysis from {tablename} where qType = '{each}' and StationCN = '{stationCN}' order by chapterName, ID"
-                rows = execute_sql(cur, sql)
+                            sql = f"SELECT Question, qOption, qAnswer, qType, ID, SourceType, qAnalysis from {tablename} where qType = %s and StationCN = %s order by chapterName, ID"
+                            params.append(stationCN)
+                rows = execute_sql(cur, sql, tuple(params))
                 #st.write(f"{each} 共 {len(rows)}")
                 i = 1
                 if rows:
@@ -371,15 +375,17 @@ def questoWord():
                             textAnswer.font.bold = True
                             textAnswer.font.color.rgb = RGBColor(155, 17, 30)
                             if stationCN != "全站":
-                                sql = f"SELECT chapterName from questions where Question = '{row[0]}'"
+                                sql = "SELECT chapterName from questions where Question = %s"
+                                chapterParams = (row[0],)
                             else:
-                                sql = f"SELECT chapterName from questions where Question = '{row[0]}' and StationCN = '{stationCN}'"
-                            tempTable = execute_sql(cur, sql)
+                                sql = "SELECT chapterName from questions where Question = %s and StationCN = %s"
+                                chapterParams = (row[0], stationCN)
+                            tempTable = execute_sql(cur, sql, chapterParams)
                             if tempTable:
                                 fhQT = tempTable[0][0]
                             else:
-                                sql = f"SELECT ID from commquestions where Question = '{row[0]}'"
-                                if execute_sql(cur, sql):
+                                sql = "SELECT ID from commquestions where Question = %s"
+                                if execute_sql(cur, sql, (row[0],)):
                                     fhQT = "公共题库"
                                 else:
                                     fhQT = "未知"

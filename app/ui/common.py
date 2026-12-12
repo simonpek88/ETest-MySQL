@@ -2,7 +2,8 @@
 """跨页面通用的 UI 组件与工具（不含业务逻辑）。
 
 包含：浏览器 localStorage 读写、登录令牌编解码、表名校验、
-关于/更新日志/使用手册、天气与访问计数、时钟与表格高亮样式。
+关于/更新日志/使用手册、天气与访问计数、时钟与表格高亮样式、
+答题控件状态清理与卷面缓存失效。
 """
 import base64
 import hashlib
@@ -160,3 +161,25 @@ def display_weather(city_code):
         wcol[2].metric(label='数据更新时间', value=f"{weather_info['reporttime'][5:]}")
         # 设置度量卡片的样式
         style_metric_cards(border_left_color="#8581d9")
+
+
+ANSWER_WIDGET_PREFIXES = ("moption_", "textAnswer_", "singleChosen_", "fibValue_", "radioChosen_")
+
+
+def invalidateExamPaper():
+    """换卷/重新生成题库时清空答卷缓存与待下库队列"""
+    st.session_state.pop(K.examRowsCache, None)
+    st.session_state.pop(K.paramCache, None)
+    st.session_state.pop(K.aiOptionCache, None)
+    st.session_state.pop(K.favCache, None)
+    st.session_state[K.examAnswers] = {}
+    st.session_state[K.dirtyAnswerQid] = None
+    st.session_state[K.lastStudyQid] = None
+
+
+def clearAnswerWidgetState():
+    """重新生成题库时清理全部答题控件状态, 防止跨卷残留"""
+    for key in list(st.session_state.keys()):
+        if key.startswith(ANSWER_WIDGET_PREFIXES):
+            del st.session_state[key]
+    invalidateExamPaper()
