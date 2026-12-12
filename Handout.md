@@ -69,6 +69,11 @@
 
 验收：同一题反复改选项，只有统计数字变化，顶部不塌陷、计时器连续递减、答题卡顺序不动。
 
+#### 缓存带来的两个连带修复（0.48.505）
+
+- **AI 解析「保存后切题又变回旧内容」**：`examRowsCache` 里的 `row[5]`（qAnalysis）不会随库更新。修法：新增 `updateCachedAnalysis(qid, text)`，在 `save_question_analysis` 成功后与 `delAnalysis` 后各调一次；缓存行容器必须是 `list`（`execute_sql` 返回元组，直接赋值会报 `TypeError: 'tuple' object does not support item assignment`）。
+- **AI 模型选择闪烁**：`sac.segmented` 是 iframe 自定义组件，每次 fragment 重跑都会重挂。改用原生 `st.segmented_control` + 预置 `session_state`（不传 `default`）；子模型默认写死为千问 `Max`、DeepSeek `Flash`，各厂商用独立 key 在会话内记忆，Kimi 单模式不渲染「模式」列。
+
 `commFunc.py` 的 `git diff` 里另有约 50 行改动**不是本轮产物**，是其原有未提交修改，勿回滚。
 
 ---

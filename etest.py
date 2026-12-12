@@ -3442,7 +3442,8 @@ def getExamRows(force=False):
     table = st.session_state.examFinalTable
     cache = st.session_state.get("examRowsCache")
     if force or not cache or cache.get("table") != table:
-        rows = execute_sql(cur, "SELECT * from " + table + " order by ID") or []
+        # 存成 list: 后续解析保存/删除要在缓存里原地替换某一题
+        rows = list(execute_sql(cur, "SELECT * from " + table + " order by ID") or [])
         cache = {"table": table, "rows": rows}
         st.session_state.examRowsCache = cache
         st.session_state.examAnswers = {}
@@ -3450,6 +3451,22 @@ def getExamRows(force=False):
             if each[6] not in (None, ""):
                 st.session_state.examAnswers[int(each[0])] = str(each[6])
     return cache["rows"]
+
+
+def updateCachedAnalysis(qid, analysisText):
+    """AI 解析保存/删除后同步回整卷缓存, 否则切题回来读到的还是保存前的旧解析"""
+    cache = st.session_state.get("examRowsCache")
+    if not cache:
+        return
+    rows = list(cache.get("rows") or [])
+    for index, each in enumerate(rows):
+        if int(each[0]) == int(qid):
+            merged = list(each)
+            merged[5] = "" if analysisText is None else analysisText
+            rows[index] = merged
+            break
+    cache["rows"] = rows
+    st.session_state.examRowsCache = cache
 
 
 def effectiveAnswer(row):
@@ -3841,54 +3858,49 @@ def exam(row):
 
         savedProvider = AIOption[AIOptionIndex] if AIOption else "通义千问大模型"
         savedProviderIndex = {"通义千问大模型": 0, "Kimi大模型": 1, "DeepSeek大模型": 2}.get(savedProvider, 0)
-        savedQwenMode = int(cachedParam("千问解析模式") or 0)
-        savedDeepSeekMode = int(cachedParam("DeepSeek解析模式") or 0)
 
-        def savedSubIndexFor(providerIndex):
-            if providerIndex == 0:
-                return 1 if savedQwenMode == 1 else 0
-            if providerIndex == 2:
-                return 1 if savedDeepSeekMode == 1 else 0
-            return 0
-
-        if "ai_provider_index" not in st.session_state:
-            st.session_state.ai_provider_index = savedProviderIndex
-        if "ai_sub_index" not in st.session_state:
-            st.session_state.ai_sub_index = savedSubIndexFor(savedProviderIndex)
-
+        # 用原生 st.segmented_control: sac.segmented 是 iframe 组件, 切换时整块重挂会闪一下
+        providerLabels = [item["label"] for item in providerOptions]
+        if "aiProviderChoice" not in st.session_state:
+            st.session_state.aiProviderChoice = providerLabels[savedProviderIndex]
         col1, col2 = st.columns(2)
         with col1:
-            selectedProviderIndex = sac.segmented(
-                items=[sac.SegmentedItem(label=item["label"]) for item in providerOptions],
-                label="A.I.解析模型",
-                index=st.session_state.ai_provider_index,
-                align="start", color="red", return_index=True
+            providerChoice = st.segmented_control(
+                "A.I.解析模型",
+                options=providerLabels,
+                key="aiProviderChoice",
             )
+        if not providerChoice or providerChoice not in providerLabels:
+            providerChoice = st.session_state.aiProviderChoice
+        selectedProviderIndex = providerLabels.index(providerChoice)
         selectedProvider = providerOptions[selectedProviderIndex]
 
-        appliedProviderIndex = st.session_state.get("ai_applied_provider_index", st.session_state.ai_provider_index)
-        if selectedProviderIndex != appliedProviderIndex:
-            st.session_state.ai_sub_index = savedSubIndexFor(selectedProviderIndex)
+        # 首次进入某厂商时写死默认子模型(千问=Max、DeepSeek=Flash、Kimi=默认), 之后本次会话内保留用户改动
+        appliedProviderIndex = st.session_state.get("ai_applied_provider_index", None)
 
         with col2:
-            if len(selectedProvider["subs"]) > 1:
-                selectedSubIndex = sac.segmented(
-                    items=[sac.SegmentedItem(label=item["label"]) for item in selectedProvider["subs"]],
-                    label="模式",
-                    index=st.session_state.ai_sub_index,
-                    align="start", color="blue", return_index=True
+            subLabels = [item["label"] or "默认" for item in selectedProvider["subs"]]
+            subKey = f"aiSubChoice_{selectedProvider['label']}"
+            if subKey not in st.session_state:
+                st.session_state[subKey] = subLabels[0]
+            # 只有单模式(Kimi)时不渲染该控件: 两列同行, 右侧留空不会改变行高
+            subChoice = None
+            if len(subLabels) > 1:
+                subChoice = st.segmented_control(
+                    "模式",
+                    options=subLabels,
+                    key=subKey,
                 )
-            else:
-                selectedSubIndex = 0
+        if not subChoice or subChoice not in subLabels:
+            subChoice = st.session_state[subKey]
+        selectedSubIndex = subLabels.index(subChoice)
         selectedSub = selectedProvider["subs"][selectedSubIndex]
         AIModelLabel = selectedProvider["label"] + ((" " + selectedSub["label"]) if selectedSub["label"] else "")
         AIModelFamily = selectedProvider["family"]
         AIModelValue = selectedSub["model"]
         AIModelThinking = selectedSub["thinking"]
 
-        st.session_state.ai_provider_index = selectedProviderIndex
-        st.session_state.ai_sub_index = selectedSubIndex
-        appliedSubIndex = st.session_state.get("ai_applied_sub_index", selectedSubIndex)
+        appliedSubIndex = st.session_state.get("ai_applied_sub_index", None)
         if canManageAnalysis and (
             selectedProviderIndex != appliedProviderIndex or selectedSubIndex != appliedSubIndex
         ):
@@ -3963,6 +3975,7 @@ def exam(row):
                                 f"UPDATE {st.session_state.examFinalTable} SET qAnalysis = %s WHERE ID = %s",
                                 (savedAnalysis, row[0]),
                             )
+                            updateCachedAnalysis(row[0], savedAnalysis)
                             if "deleted_analysis_keys" in st.session_state:
                                 st.session_state.deleted_analysis_keys.discard(analysisKey)
                             st.session_state.last_ai_analysis = {
@@ -4011,6 +4024,7 @@ def delAnalysis(row):
             f"UPDATE {st.session_state.examFinalTable} SET qAnalysis = '' WHERE ID = %s",
             (row[0],),
         )
+        updateCachedAnalysis(row[0], "")
         analysisKey = analysis_state_key(row)
         if "deleted_analysis_keys" not in st.session_state:
             st.session_state.deleted_analysis_keys = set()

@@ -5,6 +5,20 @@
 - A.I.试题生成大模型改为本地部署
 - 建立专用知识库
 
+### 版本 0.48.505 (2026-12-12)
+
+- ✨ 新增
+  - 练习模式 A.I. 子模型默认值写死：千问 `Max`、DeepSeek `Flash`、Kimi 默认，不再由 `setup_*` 的「千问解析模式 / DeepSeek解析模式」决定界面默认
+  - 子模型按厂商分别记忆（`aiSubChoice_千问/DeepSeek/Kimi`），本次会话内切题、切换厂商往返都保留用户选择
+
+- 🚀 优化
+  - A.I. 模型选择由 `sac.segmented`（iframe 组件，每次重跑必重挂）换成原生 `st.segmented_control`，切换时不再闪烁；改用预置 `session_state` 的方式，去掉 `default` 参数带来的属性抖动
+  - 单模式厂商（Kimi）不渲染「模式」列，保持原界面
+
+- 🐞 修复
+  - 修复「A.I.解析并保存」后切题回来仍显示旧解析：整卷缓存没有同步 `qAnalysis`，新增 `updateCachedAnalysis()` 在保存/删除后原地更新缓存
+  - 修复删除解析时报 `TypeError: 'tuple' object does not support item assignment`：缓存行容器改为 `list` 并做旧数据兼容
+
 ### 版本 0.48.504 (2026-12-12)
 
 - ✨ 新增
