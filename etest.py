@@ -32,6 +32,7 @@ from streamlit_timeline import st_timeline
 from xlsxwriter.workbook import Workbook
 
 import db_tool
+import project_rag
 import regFunc
 import regUI
 from commFunc import (GenerAdaptiveExam, GenerExam, _read_master_key,
@@ -4848,6 +4849,232 @@ def demo3():
     st.markdown(result.get("reportMarkdown"))
 
 
+def project_qa_normalize(value):
+    text = str(value or "").lower()
+    text = re.sub(r"\s+", "", text)
+    return re.sub(r"[，。？！、；：,.?!;:'“”‘’（）()《》<>【】\[\]{}]+", "", text)
+
+
+def project_qa_bigrams(text):
+    return {text[i:i + 2] for i in range(len(text) - 1)}
+
+
+def project_qa_load():
+    path = os.path.join(".", "Demo", "project_qa_kb.json")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            kb = json.load(f)
+        return kb.get("items", []), kb.get("categories", [])
+    except Exception:
+        return [], []
+
+
+def project_qa_match(question, items):
+    q = project_qa_normalize(question)
+    if not q:
+        return None, 0
+
+    qChars = set(q)
+    qBigrams = project_qa_bigrams(q)
+    bestItem, bestScore = None, 0
+
+    for item in items:
+        score = 0
+        candidates = [item.get("question", "")] + [str(x) for x in item.get("aliases", [])]
+        candidates = [project_qa_normalize(x) for x in candidates]
+        candidates = [x for x in candidates if x]
+
+        for cand in candidates:
+            if q == cand:
+                score = max(score, 120)
+            elif len(cand) >= 4 and len(q) >= 4 and (q in cand or cand in q):
+                score = max(score, 85)
+            score += len(qChars & set(cand)) * 2
+            score += len(qBigrams & project_qa_bigrams(cand)) * 3
+
+        for keyword in item.get("keywords", []):
+            keyword = project_qa_normalize(keyword)
+            if keyword and keyword in q:
+                score += 15
+
+        if score > bestScore:
+            bestItem, bestScore = item, score
+
+    return bestItem, bestScore
+
+
+def project_qa_answer(question, items):
+    item, score = project_qa_match(question, items)
+    if item is None or score < 20:
+        answer = ("我暂时没有把这个问题整理进演示知识库。\n\n"
+                  "可以从上方推荐问题中选择，或换个说法，例如“项目亮点”“技术栈”“智能练习”“安全机制”。")
+        return answer, [], None
+
+    sources = [str(x) for x in item.get("sources", []) if x]
+    answer = str(item.get("answer", "")).strip()
+    return answer, sources, item.get("question", "")
+
+
+def demo4():
+    st.subheader(":orange[项目知识库 Q&A]", divider="rainbow")
+    st.caption("支持稳定问答和 Qwen RAG 在线问答两种模式；RAG 使用 text-embedding-v4 检索、qwen-plus 生成。")
+    st.markdown("""
+    <style>
+    div[data-testid="stChatMessage"] p,
+    div[data-testid="stChatMessage"] li,
+    div[data-testid="stChatMessage"] td,
+    div[data-testid="stChatMessage"] th {
+        font-size: 1.12rem !important;
+        line-height: 1.8 !important;
+    }
+    div[data-testid="stChatMessage"] h1,
+    div[data-testid="stChatMessage"] h2,
+    div[data-testid="stChatMessage"] h3,
+    div[data-testid="stChatMessage"] h4 {
+        font-size: 1.18rem !important;
+        line-height: 1.6 !important;
+    }
+    div[data-testid="stChatMessage"] div[data-testid="stCaptionContainer"] {
+        font-size: 0.95rem !important;
+        line-height: 1.6 !important;
+    }
+    </style>
+    """, unsafe_allow_html=True)
+
+    items, categories = project_qa_load()
+    if not items:
+        st.error("未找到 Demo/project_qa_kb.json，请检查知识库数据文件。")
+        return
+
+    if "project_qa_mode" not in st.session_state:
+        st.session_state.project_qa_mode = "稳定问答"
+    if "project_qa_messages" not in st.session_state:
+        st.session_state.project_qa_messages = []
+    if "project_rag_messages" not in st.session_state:
+        st.session_state.project_rag_messages = []
+
+    def submit_project_qa(question):
+        question = str(question or "").strip()
+        if not question:
+            return
+        answer, sources, matched = project_qa_answer(question, items)
+        st.session_state.project_qa_messages.append({"role": "user", "content": question})
+        st.session_state.project_qa_messages.append({
+            "role": "assistant",
+            "content": answer,
+            "sources": sources,
+            "matched": matched,
+        })
+        st.rerun()
+
+    def submit_project_rag(question):
+        question = str(question or "").strip()
+        if not question:
+            return
+        with st.spinner("正在检索项目资料并调用 Qwen 生成回答..."):
+            result = project_rag.rag_answer(question)
+        st.session_state.project_rag_messages.append({"role": "user", "content": question})
+        st.session_state.project_rag_messages.append({
+            "role": "assistant",
+            "content": result.get("answer", ""),
+            "references": result.get("references", []),
+            "error": result.get("error", False),
+        })
+        st.rerun()
+
+    mode = st.radio("演示模式", ("稳定问答", "Qwen RAG 问答"),
+                    horizontal=True, key="project_qa_mode")
+
+    if mode == "稳定问答":
+        metricCols = st.columns(4)
+        metricCols[0].metric("知识条目", len(items))
+        metricCols[1].metric("知识分类", len(categories))
+        metricCols[2].metric("覆盖来源", len({s for item in items for s in item.get("sources", [])}))
+        metricCols[3].metric("演示模式", "离线可运行")
+    else:
+        status = project_rag.index_status()
+        metricCols = st.columns(4)
+        metricCols[0].metric("索引切片", status.get("chunks", 0))
+        metricCols[1].metric("向量维度", status.get("dimension", 0))
+        metricCols[2].metric("生成模型", project_rag.CHAT_MODEL)
+        metricCols[3].metric("状态", "已建立" if status.get("exists") else "未建立")
+        if not status.get("exists"):
+            st.warning("尚未找到 RAG 索引，请重建知识索引后再提问。")
+        if st.session_state.get("userType") == "admin":
+            if st.button("重建知识索引", key="project_rag_rebuild"):
+                try:
+                    with st.spinner("正在读取文档并生成向量索引..."):
+                        count = project_rag.build_index()
+                    st.success(f"知识索引重建完成，共 {count} 条切片。")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"索引重建失败：{type(e).__name__}: {str(e)[:200]}")
+    style_metric_cards(border_left_color="#FF8C00")
+
+    filterCol, clearCol = st.columns([5, 1])
+    with filterCol:
+        selectedCategory = st.radio("按主题筛选", ["全部"] + categories,
+                                    horizontal=True, key="project_qa_category")
+    with clearCol:
+        if st.button("清空对话", key=f"project_qa_clear_{mode}"):
+            if mode == "稳定问答":
+                st.session_state.project_qa_messages = []
+            else:
+                st.session_state.project_rag_messages = []
+            st.rerun()
+
+    filteredItems = items if selectedCategory == "全部" else [
+        item for item in items if item.get("category") == selectedCategory
+    ]
+    st.markdown("##### 推荐问题")
+    quickCols = st.columns(3)
+    for idx, item in enumerate(filteredItems[:6]):
+        with quickCols[idx % 3]:
+            question = item.get("question", "")
+            key = f"project_qa_quick_{mode}_{item.get('id', idx)}"
+            if st.button(question, key=key, use_container_width=True):
+                if mode == "稳定问答":
+                    submit_project_qa(question)
+                else:
+                    submit_project_rag(question)
+
+    st.divider()
+    messages = st.session_state.project_qa_messages if mode == "稳定问答" else st.session_state.project_rag_messages
+    if not messages:
+        with st.chat_message("assistant"):
+            if mode == "稳定问答":
+                st.markdown("您好，我是 E-Test 项目知识库助手。您可以问我项目定位、功能模块、技术架构、AI 能力、安全机制等问题。")
+            else:
+                st.markdown("您好，当前是 Qwen RAG 模式。我会先从项目文档中检索相关片段，再由 Qwen 生成答案，并展示引用依据。")
+            st.caption("点击上方推荐问题，或直接在下方输入问题。")
+
+    for msg in messages:
+        with st.chat_message(msg.get("role", "assistant")):
+            st.markdown(msg.get("content", ""))
+            if msg.get("matched"):
+                st.caption(f"匹配条目：{msg['matched']}")
+            if msg.get("sources"):
+                st.caption("来源：" + "；".join(f"`{s}`" for s in msg["sources"]))
+            if msg.get("references"):
+                with st.expander(f"召回依据（{len(msg['references'])}）", expanded=False):
+                    for ref in msg["references"]:
+                        st.markdown(
+                            f"**[{ref['rank']}] {ref['source']} / {ref['section']}** "
+                            f"（相似度 {ref['score']:.3f}）"
+                        )
+                        text = ref["text"]
+                        st.caption(text[:600] + ("..." if len(text) > 600 else ""))
+            if msg.get("error"):
+                st.caption("本次回答未能正常完成，可切换“稳定问答”模式继续演示。")
+
+    userQuestion = st.chat_input("请输入问题，例如：项目有哪些亮点？")
+    if userQuestion:
+        if mode == "稳定问答":
+            submit_project_qa(userQuestion)
+        else:
+            submit_project_rag(userQuestion)
+
+
 def wrongBookAnalysis():
     st.subheader(":orange[A.I. 个人能力画像]", divider="rainbow")
     st.caption("数据来源: 错题集为主, 融合学习记录、题型设置、积分和考试辅助数据; 画像按员工唯一编号覆盖保存, 不保留历史画像")
@@ -5096,6 +5323,7 @@ if st.session_state.logged_in:
                 ]),
                 sac.MenuItem('关于', icon='layout-wtf', children=[
                     #sac.MenuItem('Readme', icon='github'),
+                    sac.MenuItem('知识库Q&A Demo', icon='robot'),
                     sac.MenuItem('使用手册', icon='question-diamond'),
                     sac.MenuItem('关于...', icon='link-45deg'),
                 ]),
@@ -5146,10 +5374,12 @@ if st.session_state.logged_in:
                         sac.MenuItem('填空题Demo', icon='text-wrap'),
                         sac.MenuItem('简答题Demo', icon='chat-left-text'),
                         sac.MenuItem('练习评测Demo', icon='clipboard-check'),
+                        sac.MenuItem('知识库Q&A Demo', icon='robot'),
                     ]),
                     sac.MenuItem('关于', icon='layout-wtf', children=[
                         sac.MenuItem('Changelog', icon='view-list'),
                         sac.MenuItem('Readme', icon='github'),
+                        sac.MenuItem('知识库Q&A Demo', icon='robot'),
                         sac.MenuItem('使用手册', icon='question-diamond'),
                         sac.MenuItem('关于...', icon='link-45deg'),
                     ]),
@@ -5179,6 +5409,7 @@ if st.session_state.logged_in:
                     sac.MenuItem('关于', icon='layout-wtf', children=[
                         sac.MenuItem('Changelog', icon='view-list'),
                         sac.MenuItem('Readme', icon='github'),
+                        sac.MenuItem('知识库Q&A Demo', icon='robot'),
                         sac.MenuItem('使用手册', icon='question-diamond'),
                         sac.MenuItem('关于...', icon='link-45deg'),
                     ]),
@@ -5525,6 +5756,8 @@ if st.session_state.logged_in:
         demo2()
     elif selected == "练习评测Demo":
         demo3()
+    elif selected == "知识库Q&A Demo":
+        demo4()
     elif selected == "Changelog":
         changelog()
     elif selected == "Readme":

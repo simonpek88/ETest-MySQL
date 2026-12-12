@@ -1,0 +1,233 @@
+{
+  "meta": {
+    "name": "E-Test 项目自述知识库",
+    "version": "demo-1.0",
+    "description": "用于汇报演示的项目问答知识库，内容整理自 README、CHANGELOG、requirements、代码结构和系统菜单。",
+    "updated": "2026-12-12"
+  },
+  "categories": [
+    "项目概况",
+    "功能与场景",
+    "架构与技术",
+    "数据与安全",
+    "汇报演示"
+  ],
+  "items": [
+    {
+      "id": "overview",
+      "category": "项目概况",
+      "question": "这个项目是做什么的？",
+      "aliases": ["项目定位", "系统简介", "E-Test是什么", "一句话介绍项目"],
+      "keywords": ["项目", "定位", "简介", "做什么", "E-Test", "一句话"],
+      "answer": "**一句话概括**：E-Test 是一套面向调控中心安全生产业务的考培系统，把考试、练习、题库管理、AI 出题、AI 解析、规章学习和能力画像整合在一个 Web 应用里。\n\n它的目标不是单纯“在线考试”，而是形成一个**学习—练习—考试—分析—再学习**的闭环，用于提升员工专业技能并辅助培训管理。",
+      "sources": ["README.md:9-11"]
+    },
+    {
+      "id": "value",
+      "category": "项目概况",
+      "question": "这个项目的核心亮点是什么？",
+      "aliases": ["亮点", "优势", "特色", "为什么做这个项目"],
+      "keywords": ["亮点", "优势", "特色", "价值", "核心"],
+      "answer": "核心亮点有五个：\n\n1. **AI 出题**：根据参考资料自动生成试题和解析，减少人工出题工作量。\n2. **智能练习**：基于个人能力画像生成个性化练习卷，而不是所有人做同一套题。\n3. **规章学习**：支持上传 Word 规章，自动提炼知识点和练习题，且与正式考试隔离。\n4. **安全与审计**：AES-256 加密、人脸登录、敏感操作二次验证、操作日志。\n5. **管理可视化**：培训看板、排行榜、热力图、时间线和证书奖牌。",
+      "sources": ["README.md:127-136", "CHANGELOG.md:68-78"]
+    },
+    {
+      "id": "tech",
+      "category": "架构与技术",
+      "question": "系统用了哪些技术？",
+      "aliases": ["技术栈", "架构", "开发技术", "用了什么框架"],
+      "keywords": ["技术栈", "架构", "Streamlit", "Python", "MySQL", "框架"],
+      "answer": "系统采用轻量级单机 Web 架构：\n\n- **前端/UI**：Streamlit 1.68，配合 streamlit-antd-components、streamlit-extras、streamlit-pdf。\n- **后端**：Python 3.11–3.15，业务逻辑集中在 Python 模块中。\n- **数据库**：MySQL 8.4.9，通过 PyMySQL + dbutils 连接池访问。\n- **AI**：兼容 OpenAI 接口，可切换 DeepSeek、通义千问、Kimi。\n- **数据处理**：Pandas、Plotly、openpyxl、python-docx、XlsxWriter。\n- **安全与可视化**：pycryptodome、folium、pydeck。",
+      "sources": ["README.md:23-51", "requirements.txt", "commFunc.py"]
+    },
+    {
+      "id": "deploy",
+      "category": "架构与技术",
+      "question": "系统怎么部署和启动？",
+      "aliases": ["部署", "启动", "运行方式", "安装步骤", "访问地址"],
+      "keywords": ["部署", "启动", "运行", "安装", "8501", "streamlit run"],
+      "answer": "部署步骤比较简洁：\n\n1. 安装 Python 3.11–3.15 和 MySQL 8.4.9。\n2. 安装依赖：`pip install -r requirements.txt`。\n3. 配置本地数据库连接配置。\n4. 在项目目录执行：\n\n```bash\nstreamlit run etest.py --server.port 8501\n```\n\n5. 浏览器访问 `http://localhost:8501`；部署在服务器时访问 `http://域名:8501`。",
+      "sources": ["README.md:23-59", ".streamlit/config.toml"]
+    },
+    {
+      "id": "roles",
+      "category": "功能与场景",
+      "question": "系统有哪些用户角色和使用模式？",
+      "aliases": ["角色", "用户类型", "权限", "admin", "supervisor", "user", "考试模式", "练习模式"],
+      "keywords": ["角色", "权限", "admin", "supervisor", "user", "模式", "考试", "练习"],
+      "answer": "系统主要有三类用户：\n\n- **admin**：管理员，拥有数据录入、试题审核、系统参数、备份等完整管理权限。\n- **supervisor**：监督/管理角色，可按站室查看和切换管理范围。\n- **user**：普通员工，主要使用练习、考试、查询、画像等功能。\n\n使用模式分为**练习模式**和**考试模式**。练习模式开放智能练习、规章学习等能力；考试模式聚焦正式考试流程。",
+      "sources": ["etest.py:5065-5203", "README.md:84-125"]
+    },
+    {
+      "id": "menu",
+      "category": "功能与场景",
+      "question": "系统的菜单结构是什么样的？",
+      "aliases": ["菜单", "导航", "一级菜单", "功能模块"],
+      "keywords": ["菜单", "导航", "主页", "功能", "演示", "关于"],
+      "answer": "练习模式下侧边栏主要包括：\n\n- **主页**\n- **功能**：生成题库、题库练习、规章学习\n- **智能练习**：个人画像、一键练习、推荐题单、专项练习卷\n- **管理**：培训看板、数据录入、试题审核、文件导出、题库功能、参数设置、数据库备份、规章录入\n- **信息**：学习信息、证书及榜单\n- **查询**：信息查询、用户状态、操作日志\n- **账户**：密码修改、密码重置、密码加密、人脸识别数据录入、登出\n- **演示**：填空题 Demo、简答题 Demo、练习评测 Demo、项目知识库 Q&A Demo\n- **关于**：Changelog、Readme、使用手册、关于",
+      "sources": ["etest.py:5104-5156", "etest.py:5522-5535"]
+    },
+    {
+      "id": "exam",
+      "category": "功能与场景",
+      "question": "考试模块支持哪些能力？",
+      "aliases": ["考试功能", "在线考试", "自动评分", "题型"],
+      "keywords": ["考试", "题型", "倒计时", "评分", "交卷", "答案解析"],
+      "answer": "考试模块支持单选、多选、判断、填空等题型，具备倒计时、交卷、自动评分和结果查询能力。\n\n填空题支持人工判分；考试结果与答案解析可以查询和导出。考试和练习只允许使用**已审核**的题目，确保正式场景的题目质量。",
+      "sources": ["README.md:89-92", "CHANGELOG.md:53-63"]
+    },
+    {
+      "id": "practice",
+      "category": "功能与场景",
+      "question": "智能练习是怎么工作的？",
+      "aliases": ["一键练习", "推荐题单", "专项练习卷", "个性化练习"],
+      "keywords": ["智能练习", "一键练习", "推荐题单", "专项练习", "个性化"],
+      "answer": "智能练习会根据个人能力画像自动安排章节范围、题型、题量和题源比例，生成个性化练习卷。\n\n具体包括：\n\n- **一键练习**：按画像自动配置练习内容。\n- **推荐题单**：展示适合练习的题目和推荐理由，只作建议，不直接答题。\n- **专项练习卷**：按指定章节和题型训练。\n- **培训看板**：用学习记录和错题收敛情况展示培训效果。",
+      "sources": ["README.md:94-98", "CHANGELOG.md:91-100"]
+    },
+    {
+      "id": "ability",
+      "category": "功能与场景",
+      "question": "个人能力画像是怎么生成的？",
+      "aliases": ["能力画像", "用户画像", "画像依据"],
+      "keywords": ["画像", "错题", "学习记录", "题型", "积分"],
+      "answer": "个人能力画像以错题集为主要依据，融合学习记录、题型设置、积分和考试辅助数据，由 AI 生成结构化总结。\n\n画像按员工唯一编号覆盖保存，用于一键练习和推荐题单，帮助系统判断“该练什么”。",
+      "sources": ["README.md:94-98", "etest.py:4851-4858", "CHANGELOG.md:91-98"]
+    },
+    {
+      "id": "questionbank",
+      "category": "功能与场景",
+      "question": "题库管理支持什么？",
+      "aliases": ["题库功能", "题目管理", "导入导出", "试题审核"],
+      "keywords": ["题库", "题目", "增删改查", "导入", "导出", "审核"],
+      "answer": "题库管理支持题目增删改查、AI 自动生成试题与解析、Excel/Word 批量导入导出。\n\n题目新增后默认未审核，审核通过后才能进入考试和练习；修改题目后会自动清除旧解析，避免解析与题目不匹配。",
+      "sources": ["README.md:100-103", "CHANGELOG.md:53-63"]
+    },
+    {
+      "id": "regulation",
+      "category": "功能与场景",
+      "question": "规章学习模块和其他题库有什么区别？",
+      "aliases": ["规章学习", "规章制度", "Word上传", "知识点"],
+      "keywords": ["规章", "知识点", "Word", "学习", "不考试", "留痕"],
+      "answer": "规章学习是**独立学习空间**，与站室题库和考试体系隔离：不考试、不留痕、不评分。\n\n管理员上传规章 Word 后，系统自动抽取知识点并生成练习题；学员可按分类和关键词查找规章、学习知识点、做 20 题练习，答完立即显示答案和解析。",
+      "sources": ["README.md:109-112", "CHANGELOG.md:68-78"]
+    },
+    {
+      "id": "aigen",
+      "category": "架构与技术",
+      "question": "AI 出题是怎么实现的？",
+      "aliases": ["AI生成试题", "自动出题", "试题生成", "大模型出题"],
+      "keywords": ["AI", "出题", "生成试题", "参考资料", "DeepSeek"],
+      "answer": "AI 出题流程是：管理员提供参考资料，系统调用大模型按指定格式生成题目、选项、答案和解析。\n\n当前要求模型只能依据给定资料出题、答案唯一、格式统一；默认使用 DeepSeek，也支持手动切换通义千问或 Kimi。",
+      "sources": ["README.md:129-130", "CHANGELOG.md:59-61", "commFunc.py"]
+    },
+    {
+      "id": "aianalyze",
+      "category": "架构与技术",
+      "question": "AI 答案解析有什么价值？",
+      "aliases": ["答案解析", "AI解析", "答案推理", "条例引用"],
+      "keywords": ["解析", "推理", "法律", "条例", "答案"],
+      "answer": "AI 不只是给出对错，而是描述答案的推理过程，并引用相关法律和条例，帮助员工理解背后的依据。\n\n规章学习中的题目还可以保存出题时的原文片段，支持让 AI 重新生成解析，保证解析与资料上下文对应。",
+      "sources": ["README.md:130", "CHANGELOG.md:55-57"]
+    },
+    {
+      "id": "demos",
+      "category": "汇报演示",
+      "question": "系统里已经有哪些 Demo？",
+      "aliases": ["现有Demo", "演示功能", "填空题Demo", "简答题Demo", "练习评测Demo"],
+      "keywords": ["Demo", "演示", "填空题", "简答题", "评测"],
+      "answer": "原有“演示”菜单包含三个 Demo：\n\n1. **A.I. 填空题答案判断**：按整体语义判断填空答案。\n2. **A.I. 简答题答案判断**：核对关键点覆盖情况。\n3. **A.I. 练习评测**：基于一整份练习卷生成强项和弱项报告。\n\n本次新增的是第四个：**项目知识库 Q&A Demo**，用于汇报时回答项目自身相关问题。",
+      "sources": ["etest.py:4661-4713", "etest.py:4752-4848", "CHANGELOG.md:113-118"]
+    },
+    {
+      "id": "security",
+      "category": "数据与安全",
+      "question": "系统有哪些安全机制？",
+      "aliases": ["安全", "加密", "登录安全", "人脸登录", "审计"],
+      "keywords": ["安全", "AES", "加密", "人脸", "token", "日志", "二次验证"],
+      "answer": "系统采用多层安全机制：\n\n- **密码与关键数据**：AES-256 加密。\n- **登录**：账号密码登录 + 人脸登录。\n- **会话**：8 小时签名 token，刷新页面可保持登录状态。\n- **敏感操作**：二次身份验证。\n- **审计**：关键操作写入操作日志。\n- **备份**：支持在线备份、下载备份文件和查看历史备份。",
+      "sources": ["README.md:84-87", "README.md:133-134", "CHANGELOG.md:10-12", "CHANGELOG.md:83-86"]
+    },
+    {
+      "id": "audit",
+      "category": "数据与安全",
+      "question": "为什么要增加试题审核机制？",
+      "aliases": ["审核", "试题审核", "未审核", "题目质量"],
+      "keywords": ["审核", "题目质量", "未审核", "考试", "练习"],
+      "answer": "AI 生成或人工录入的题目质量需要人工把关。增加审核机制后：\n\n- 新题默认未审核，审核通过后才能用于考试和练习。\n- 管理员可以逐题查看、修改、通过或删除。\n- 站室考题可以移动到公共题库。\n- 规章知识点和规章题目也有独立审核页面。\n\n这让 AI 提效和题目质量可控之间取得平衡。",
+      "sources": ["CHANGELOG.md:50-63"]
+    },
+    {
+      "id": "database",
+      "category": "数据与安全",
+      "question": "数据库主要有哪些数据表？",
+      "aliases": ["数据库表", "表结构", "数据表", "schema"],
+      "keywords": ["数据库", "表", "users", "questions", "examresult", "reg_"],
+      "answer": "数据库按业务可分为几组：\n\n- **用户与权限**：`users`、`users_face_data`、`login_rec`、`keyactionlog`。\n- **题库与考试**：`questions`、`examresult`、`favques`、`morepractise`、`exam_*` 临时表。\n- **学习过程**：`studyinfo`、`user_ability_profile`、`练习评测样本`。\n- **规章学习**：`regulations`、`reg_points`、`reg_questions` 等 `reg_*` 表。\n- **参数与站室**：`stations`、`setup_*`、`package_info`、`verinfo`。\n\n项目还提供 `etest-tables.drawio` 数据库结构图，便于汇报时展示。",
+      "sources": ["Demo/etest-tables.drawio", "mysql 数据表清单", "regFunc.py"]
+    },
+    {
+      "id": "dataflow",
+      "category": "数据与安全",
+      "question": "这个项目的数据闭环是什么？",
+      "aliases": ["业务闭环", "数据流", "学习闭环", "全流程"],
+      "keywords": ["闭环", "数据流", "学习", "练习", "考试", "画像"],
+      "answer": "项目的数据闭环是：\n\n1. **资料入库**：题库 Excel/Word、规章 Word、站室配置进入系统。\n2. **内容生成**：AI 生成题目、知识点和解析，经审核后发布。\n3. **学习练习**：员工练习、错题、关注题和学习记录被沉淀。\n4. **能力画像**：AI 分析错题和学习行为，形成个人画像。\n5. **智能推荐**：画像反向驱动一键练习和推荐题单。\n6. **正式考试**：审核题库支撑考试、评分、证书和排行榜。\n\n这个闭环把“考完之后就结束”变成“持续提升”。",
+      "sources": ["README.md:82-136", "CHANGELOG.md:91-100"]
+    },
+    {
+      "id": "visual",
+      "category": "功能与场景",
+      "question": "可视化和统计能力有哪些？",
+      "aliases": ["可视化", "看板", "排行榜", "热力图", "时间线"],
+      "keywords": ["可视化", "看板", "排行榜", "热力图", "时间线", "证书"],
+      "answer": "系统提供培训看板、学习热力图、学习时间线、个人和站室排行榜，以及考试证书和成就奖牌。\n\n这些功能让培训管理者不仅能看到“考了多少分”，还能看到“谁在学、学了什么、哪里薄弱、趋势如何”。",
+      "sources": ["README.md:105-123", "README.md:131-132"]
+    },
+    {
+      "id": "manual",
+      "category": "汇报演示",
+      "question": "使用手册在哪里？",
+      "aliases": ["手册", "帮助文档", "使用说明", "PDF"],
+      "keywords": ["使用手册", "PDF", "下载", "帮助"],
+      "answer": "系统“关于”菜单里提供**使用手册**，页面内直接显示 PDF 并保留下载按钮。\n\n项目路径为 `Demo/ETest使用手册.pdf`，同时保留了 `Demo/ETest使用手册.docx` 便于后续修订。",
+      "sources": ["etest.py:4992-4997", "Demo/ETest使用手册.pdf"]
+    },
+    {
+      "id": "files",
+      "category": "架构与技术",
+      "question": "关键代码文件分别负责什么？",
+      "aliases": ["代码结构", "项目结构", "文件职责", "模块划分"],
+      "keywords": ["文件", "模块", "etest.py", "commFunc.py", "regFunc.py", "regUI.py"],
+      "answer": "主要文件职责如下：\n\n- `etest.py`：入口和主程序，All in one，承载页面、菜单和主流程。\n- `commFunc.py`：AES 加密、AI 调用、组卷、能力画像、通用 SQL 工具。\n- `commModules.py`：版本信息、表维护等公共模块。\n- `regFunc.py` / `regUI.py`：规章学习后端与界面。\n- `face_login.py`：人脸登录和人脸数据管理。\n- `gd_weather.py` / `hf_weather.py`：天气能力。\n- `db_tool.py`：数据库备份、恢复和密钥相关处理。",
+      "sources": ["README.md:61-80", "etest.py:34-57"]
+    },
+    {
+      "id": "todo",
+      "category": "汇报演示",
+      "question": "项目后续规划是什么？",
+      "aliases": ["后续计划", "Todo", "下一步", "未来规划"],
+      "keywords": ["规划", "Todo", "本地部署", "知识库", "下一步"],
+      "answer": "CHANGELOG 的 Todo 中明确列出两项：\n\n1. **A.I. 试题生成大模型改为本地部署**：降低外部依赖，增强数据可控性。\n2. **建立专用知识库**：把项目资料、题库、规章和问答沉淀为可检索、可复用的知识体系。\n\n本次 Q&A Demo 可以作为“专用知识库”的轻量汇报原型。",
+      "sources": ["CHANGELOG.md:3-6"]
+    },
+    {
+      "id": "qa_scope",
+      "category": "汇报演示",
+      "question": "这个 Q&A Demo 的知识来自哪里？",
+      "aliases": ["Q&A知识来源", "问答依据", "知识库范围", "回答依据"],
+      "keywords": ["Q&A", "知识库", "来源", "依据", "范围"],
+      "answer": "本 Demo 的回答来自项目自述资料，不索引敏感配置。\n\n知识来源包括：`README.md`、`CHANGELOG.md`、`requirements.txt`、代码目录结构、系统菜单和 `Demo/ETest使用手册.pdf`。\n\n 明确不纳入 `.mysql.cnf`、`.key.salt`、`mysql_pool.py`、数据库备份文件和密钥信息，保证汇报演示边界清晰。",
+      "sources": ["README.md", "CHANGELOG.md", "requirements.txt", "etest.py"]
+    },
+    {
+      "id": "qa_extend",
+      "category": "汇报演示",
+      "question": "这个 Q&A Demo 后续怎么扩展？",
+      "aliases": ["扩展", "RAG", "向量检索", "知识库演进"],
+      "keywords": ["扩展", "RAG", "向量", "检索", "演进"],
+      "answer": "当前 Demo 采用**受控问答**方式，保证汇报现场稳定。后续可以平滑扩展为：\n\n1. 将 README、CHANGELOG、手册、数据库结构图整理成切片。\n2. 建立 `kb_document` / `kb_chunk` / `kb_embedding` 索引。\n3. 引入本地 Embedding 和向量检索。\n4. 召回相关片段后交给大模型生成答案。\n\n这样可以从“固定问答 Demo”演进为“可问答、可追溯、可持续更新”的项目知识库。",
+      "sources": ["CHANGELOG.md:3-6", "Demo/project_qa_kb.json"]
+    }
+  ]
+}

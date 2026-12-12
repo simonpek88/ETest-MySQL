@@ -5,6 +5,19 @@
 - A.I.试题生成大模型改为本地部署
 - 建立专用知识库
 
+### 版本 0.48.501 (2026-12-12)
+
+- ✨ 新增
+  - 新增“知识库Q&A Demo”：支持“稳定问答”和“Qwen RAG 问答”双模式，保留离线问答作为汇报兜底
+  - 新增 `project_rag.py`，使用 `text-embedding-v4` 生成向量、`qwen-plus` 生成答案，基于 `numpy` 做相似度检索并展示召回依据
+  - 新增 `Demo/project_qa_kb.json`、`Demo/rag_chunks.json`、`Demo/rag_vectors.npy`，作为问答语料、文档切片和向量索引
+  - 管理员可在 RAG 模式下重建知识索引
+
+- 🚀 优化
+  - Q&A 页面正文、列表和来源说明字体放大并调整行距，提升汇报观看体验
+  - RAG 调用增加重试与客户端自动关闭，降低 Windows 下 `ConnectionResetError` 出现的概率
+  - Embedding 批量大小适配 DashScope 单次最多 10 条的限制
+
 ### 版本 0.48.500 (2026-12-12)
 
 - ✨ 新增
