@@ -23,10 +23,11 @@ from app.paths import CERT_IMAGES, FONTS, IMAGES, ensure_dir
 from app.state import K
 from app.ui.demo import demo3_format_answer
 from app.ui.training import buildProfileDataSourceText
-from commFunc import (execute_sql, execute_sql_and_commit,
-                      getUserAbilityProfile, normalizeAbilityProfile,
-                      saveUserAbilityProfile, updateActionUser,
-                      wrongBookProfileEvaluateJson_AI)
+from app.services.ai_judge import wrongBookProfileEvaluateJson_AI
+from app.services.ability_profile import (getUserAbilityProfile,
+                                          normalizeAbilityProfile,
+                                          saveUserAbilityProfile)
+from commFunc import (execute_sql, execute_sql_and_commit, updateActionUser)
 
 
 def ClearMP():

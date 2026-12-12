@@ -13,8 +13,9 @@ from streamlit_extras.metric_cards import style_metric_cards
 import project_rag
 from app.db import session
 from app.state import K
-from commFunc import (examEvaluateJson_AI, execute_sql, fibJudgeJson_AI,
-                      shortAnswerJudgeJson_AI)
+from app.services.ai_judge import (examEvaluateJson_AI, fibJudgeJson_AI,
+                                   shortAnswerJudgeJson_AI)
+from commFunc import execute_sql
 
 
 def demo1():

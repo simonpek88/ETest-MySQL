@@ -1,0 +1,575 @@
+# coding utf-8
+"""A.I. 判分、解析与模型 JSON 调用。
+
+从 commFunc.py 拆出的内聚簇：对外暴露 JSON 判分入口、解析持久化和
+答案一致性判断；内部复用 commFunc 的 SQL helper 与密钥读取。
+"""
+import json
+import logging
+import re
+import time
+
+from openai import OpenAI
+
+from app.db import session
+from app.services.ability_profile import _normalizeInsightItems
+from commFunc import (_clamp, _normalizeEnum, _toNumber, _toText,
+                      execute_sql, execute_sql_and_commit, getEncryptKeys)
+
+
+AI_ANALYSIS_PROMPT = (
+    "你是考试题库解析助手。题库标准答案是唯一权威答案，你的任务是把标准答案讲清楚，而不是重新判题。\n"
+    "题干、题型、选项和标准答案本身就是解析依据；即使没有额外背景材料，也必须基于这些信息写出实质性解析。\n"
+    "判断题：标准答案为“正确”时，说明题干表述被题库认定为正确，并提炼该表述的核心要求；标准答案为“错误”时，说明题干表述与题库认定不符之处。\n"
+    "选择题：说明正确选项对应题干中的哪类要求，可简要说明其他选项为什么不符合。\n"
+    "填空题：说明答案对应题干中的哪个空或关键要求。\n"
+    "禁止把缺少外部背景材料作为质疑理由；禁止输出“资料未提供明确依据”“无法确定”“无法判断”“没有依据”。\n"
+    "禁止输出【答案存疑】，除非题干中存在与标准答案直接字面矛盾的信息。\n"
+    "解析至少包含一句实质性说明，不要只复述“以题库标准答案为准”。\n"
+    "尽量使用客观表述，避免使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
+    "只输出一个合法 JSON 对象，不要输出 Markdown 代码块或额外解释。\n"
+    "JSON 结构固定如下：\n"
+    "{\n"
+    "  \"answerCheck\": \"一致\",\n"
+    "  \"conclusionAnswer\": \"标准答案对应的答案\",\n"
+    "  \"analysisMarkdown\": \"解析正文\",\n"
+    "  \"hasEvidence\": true\n"
+    "}\n"
+    "answerCheck 只能是：一致 / 不一致 / 存疑；conclusionAnswer 只用于核对标准答案；hasEvidence 表示是否基于题干、选项和标准答案完成了实质解释。"
+)
+
+
+QUESTION_SOURCE_TABLES = ("questions", "commquestions", "morepractise", "favques")
+
+
+AI_ANALYSIS_FORBIDDEN_WORDS = ("完全", "无任何", "严格遵循", "确保")
+
+
+def extractJsonObject(text):
+    content = "" if text is None else str(text).strip()
+    if content.startswith("```"):
+        lines = content.splitlines()
+        if lines and lines[0].strip().startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        content = "\n".join(lines).strip()
+    start = content.find("{")
+    end = content.rfind("}")
+    if start == -1 or end <= start:
+        raise ValueError("A.I. 返回内容中未找到 JSON 对象")
+    return json.loads(content[start:end + 1])
+
+
+def _normalize_answer_value(value):
+    text = _toText(value).upper()
+    text = text.replace("；", ";").replace("，", ",").replace("、", ",")
+    text = re.sub(r"\s+", "", text)
+    return text.strip("。.;,，")
+
+
+def _answer_parts(value):
+    text = _normalize_answer_value(value)
+    return sorted([part for part in re.split(r"[;,]", text) if part])
+
+
+def _extract_option_letters(value):
+    text = _normalize_answer_value(value)
+    return sorted(set(re.findall(r"(?<![A-Z])[A-H](?![A-Z])", text)))
+
+
+def _normalize_judgment(value):
+    text = _toText(value)
+    if "不正确" in text or "错误" in text or "错" in text or _normalize_answer_value(text) in ("B", "F", "FALSE", "0"):
+        return "错误"
+    if "正确" in text or "对" in text or _normalize_answer_value(text) in ("A", "T", "TRUE", "1"):
+        return "正确"
+    return ""
+
+
+def is_answer_consistent(conclusionAnswer, standardAnswer, qType):
+    conclusion = _toText(conclusionAnswer)
+    standard = _toText(standardAnswer)
+    qType = _toText(qType)
+    if not conclusion or not standard:
+        return False
+
+    if "判断" in qType:
+        left = _normalize_judgment(conclusion)
+        right = _normalize_judgment(standard)
+        return bool(left) and left == right
+
+    if "多选" in qType or "单选" in qType or "选择" in qType:
+        left = _extract_option_letters(conclusion)
+        right = _extract_option_letters(standard)
+        if left and right:
+            return left == right
+        return _answer_parts(conclusion) == _answer_parts(standard)
+
+    if "填空" in qType:
+        return _normalize_answer_value(conclusion) == _normalize_answer_value(standard)
+
+    return False
+
+
+def build_ai_analysis_content(question, options, qType, standardAnswer, qid="", chapter="", existingAnalysis="", context=""):
+    lines = [
+        f"【题号】{_toText(qid, '未知')}",
+        f"【题型】{_toText(qType, '未知')}",
+        f"【章节】{_toText(chapter, '未提供')}",
+        f"【题目】{_toText(question)}",
+        f"【选项】{_toText(options, '无')}",
+        f"【题库标准答案】{_toText(standardAnswer, '未提供')}",
+        f"【已有解析】{_toText(existingAnalysis, '无')}",
+        f"【背景材料或题库依据】{_toText(context, '未提供')}",
+    ]
+    return "\n".join(lines)
+
+
+def aiAnalysisJson_AI(question, options, qType, standardAnswer, qid="", chapter="", existingAnalysis="",
+                      context="", AIModelName="通义千问", useModel="", thinking=False):
+    content = build_ai_analysis_content(
+        question, options, qType, standardAnswer, qid, chapter, existingAnalysis, context
+    )
+    raw = _callAIModelJson(
+        AIModelName,
+        AI_ANALYSIS_PROMPT,
+        content,
+        "答案解析",
+        useModel=useModel or None,
+        thinking=thinking,
+    )
+    if raw.get("_error"):
+        return raw
+
+    return {
+        "answerCheck": _normalizeEnum(
+            raw.get("answerCheck"), ("一致", "不一致", "存疑"), "存疑", "答案一致性"
+        ),
+        "conclusionAnswer": _toText(raw.get("conclusionAnswer")),
+        "analysisMarkdown": _toText(raw.get("analysisMarkdown")),
+        "hasEvidence": bool(raw.get("hasEvidence", False)),
+        "_model": _toText(raw.get("_model"), AIModelName),
+    }
+
+
+def normalize_question_source_table(sourceTable):
+    source = _toText(sourceTable)
+    return source if source in QUESTION_SOURCE_TABLES else ""
+
+
+def get_question_analysis(sourceTable, sourceID):
+    _, cur2 = session()
+    source = normalize_question_source_table(sourceTable)
+    if not source or not sourceID:
+        return ""
+    sql = f"SELECT qAnalysis FROM {source} WHERE ID = %s"
+    rows = execute_sql(cur2, sql, (sourceID,))
+    return _toText(rows[0][0]) if rows else ""
+
+
+def save_question_analysis(sourceTable, sourceID, analysisText, modelName=""):
+    conn2, cur2 = session()
+    source = normalize_question_source_table(sourceTable)
+    if not source or not sourceID:
+        return False
+    if "【人工解析】" in get_question_analysis(source, sourceID):
+        return False
+    marker = f"【AI解析｜{_toText(modelName, 'AI')}｜{time.strftime('%Y-%m-%d %H:%M')}】"
+    content = marker + "\n" + _toText(analysisText)
+    sql = f"UPDATE {source} SET qAnalysis = %s WHERE ID = %s"
+    return execute_sql_and_commit(conn2, cur2, sql, (content, sourceID))
+
+
+def delete_question_analysis(sourceTable, sourceID):
+    conn2, cur2 = session()
+    source = normalize_question_source_table(sourceTable)
+    if not source or not sourceID:
+        return False
+    sql = f"UPDATE {source} SET qAnalysis = '' WHERE ID = %s"
+    return execute_sql_and_commit(conn2, cur2, sql, (sourceID,))
+
+
+def renderFibJudgeMarkdown(data):
+    result = data if isinstance(data, dict) else {}
+    details = result.get("details") if isinstance(result.get("details"), list) else []
+    lines = [
+        "### 判断结果",
+        "",
+        f"**判断结果**：{_toText(result.get('result'), '未判断')}",
+        "",
+        _toText(result.get("summary"), "暂无判断说明。"),
+        "",
+        "### 逐空判断",
+        "",
+    ]
+    if details:
+        for index, item in enumerate(details, 1):
+            if not isinstance(item, dict):
+                continue
+            lines.append(
+                f"- **第 {_toText(item.get('blank'), _toText(item.get('index'), index))} 空**："
+                f"{_toText(item.get('result'), '未判断')}"
+            )
+            standardAnswer = _toText(item.get("standardAnswer") or item.get("standard_answer"))
+            userAnswer = _toText(item.get("userAnswer") or item.get("user_answer"))
+            reason = _toText(item.get("reason"))
+            if standardAnswer:
+                lines.append(f"  - 标准答案：{standardAnswer}")
+            if userAnswer:
+                lines.append(f"  - 用户答案：{userAnswer}")
+            if reason:
+                lines.append(f"  - 判断依据：{reason}")
+    else:
+        lines.append("- A.I. 未返回逐空判断明细。")
+
+    suggestion = _toText(result.get("suggestion"))
+    if suggestion:
+        lines.extend(["", "### 改进建议", "", suggestion])
+    return "\n".join(lines)
+
+
+def fibJudgeJson_AI(ques, stdAnswer, userAnswer, AIModelName="通义千问"):
+    # 填空题 JSON 判断: 返回结构化结果, 再由 renderFibJudgeMarkdown 渲染展示
+    prompt = (
+        "你是一名填空题批改专家。我会依次提供：<挖空题干>、<标准答案>、<用户答案>。\n"
+        "请从整句语义判断是否等价，允许同义词、等价表述和单位换算，不要逐字比较。\n"
+        "每个判断都要引用题干、标准答案或用户答案中的具体内容作为锚点；资料不足时明确说明，不要推断。\n"
+        "禁止使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
+        "只输出一个合法 JSON 对象，不要输出 Markdown，不要输出额外解释。\n"
+        "JSON 结构固定如下：\n"
+        "{\n"
+        "  \"result\": \"正确\",\n"
+        "  \"summary\": \"整体判断说明\",\n"
+        "  \"details\": [\n"
+        "    {\"blank\": 1, \"standardAnswer\": \"标准答案\", \"userAnswer\": \"用户答案\", \"result\": \"正确\", \"reason\": \"判断依据\"}\n"
+        "  ],\n"
+        "  \"suggestion\": \"改进建议\"\n"
+        "}\n"
+        "result 只能是：正确 / 错误；details 必须逐个空给出。"
+    )
+    content = f"<挖空题干>:\n{ques}\n\n<标准答案>:\n{stdAnswer}\n\n<用户答案>:\n{userAnswer}"
+    raw = _callAIModelJson(AIModelName, prompt, content, "填空题判断")
+    if raw.get("_error"):
+        return raw
+    result = {
+        "schemaVersion": "fib-judge-v1",
+        "result": _normalizeEnum(raw.get("result"), ("正确", "错误"), "未判断", "填空判断结果"),
+        "summary": _toText(raw.get("summary"), "暂无判断说明。"),
+        "details": [],
+        "suggestion": _toText(raw.get("suggestion")),
+        "modelName": _toText(raw.get("_model")),
+    }
+    details = raw.get("details") if isinstance(raw.get("details"), list) else []
+    for item in details:
+        if not isinstance(item, dict):
+            continue
+        result["details"].append({
+            "blank": _toText(item.get("blank") or item.get("index"), len(result["details"]) + 1),
+            "standardAnswer": _toText(item.get("standardAnswer") or item.get("standard_answer")),
+            "userAnswer": _toText(item.get("userAnswer") or item.get("user_answer")),
+            "result": _normalizeEnum(item.get("result"), ("正确", "错误"), "未判断", "填空逐空结果"),
+            "reason": _toText(item.get("reason")),
+        })
+    result["reportMarkdown"] = renderFibJudgeMarkdown(result)
+    return result
+
+
+def renderShortAnswerJudgeMarkdown(data):
+    result = data if isinstance(data, dict) else {}
+    keyPoints = result.get("keyPoints") if isinstance(result.get("keyPoints"), list) else []
+    lines = [
+        "### 判断结果",
+        "",
+        f"**判断结果**：{_toText(result.get('result'), '未判断')}",
+        "",
+        _toText(result.get("summary"), "暂无判断说明。"),
+        "",
+        "### 关键点覆盖情况",
+        "",
+    ]
+    if keyPoints:
+        for item in keyPoints:
+            if not isinstance(item, dict):
+                continue
+            lines.append(
+                f"- **{_toText(item.get('point') or item.get('name'), '关键点')}**："
+                f"{_toText(item.get('coverage') or item.get('result'), '未判断')}"
+            )
+            reason = _toText(item.get("reason"))
+            if reason:
+                lines.append(f"  - 依据：{reason}")
+    else:
+        lines.append("- A.I. 未返回关键点覆盖明细。")
+
+    process = _toText(result.get("process"))
+    if process:
+        lines.extend(["", "### 判断过程", "", process])
+    suggestion = _toText(result.get("suggestion"))
+    if suggestion:
+        lines.extend(["", "### 改进建议", "", suggestion])
+    return "\n".join(lines)
+
+
+def shortAnswerJudgeJson_AI(ques, refAnswer, userAnswer, AIModelName="通义千问"):
+    # 简答题 JSON 判断: 返回结构化关键点覆盖情况, 再由 renderShortAnswerJudgeMarkdown 渲染展示
+    prompt = (
+        "你是一名简答题批改专家。我会依次提供：<题目>、<参考答案>、<用户回答>。\n"
+        "请从整体语义判断，允许等价表述和同义替换，逐条核对参考答案中的关键要点。\n"
+        "每个覆盖判断都要引用题干、参考答案或用户回答中的具体内容作为锚点；资料不足时明确说明，不要推断。\n"
+        "禁止使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
+        "只输出一个合法 JSON 对象，不要输出 Markdown，不要输出额外解释。\n"
+        "JSON 结构固定如下：\n"
+        "{\n"
+        "  \"result\": \"部分正确\",\n"
+        "  \"summary\": \"整体判断说明\",\n"
+        "  \"keyPoints\": [\n"
+        "    {\"point\": \"关键要点\", \"coverage\": \"已覆盖\", \"reason\": \"覆盖情况说明\"}\n"
+        "  ],\n"
+        "  \"process\": \"整体判断过程\",\n"
+        "  \"suggestion\": \"改进建议\"\n"
+        "}\n"
+        "result 只能是：正确 / 部分正确 / 错误；coverage 只能是：已覆盖 / 部分覆盖 / 未覆盖。"
+    )
+    content = f"<题目>:\n{ques}\n\n<参考答案>:\n{refAnswer}\n\n<用户回答>:\n{userAnswer}"
+    raw = _callAIModelJson(AIModelName, prompt, content, "简答题判断")
+    if raw.get("_error"):
+        return raw
+    result = {
+        "schemaVersion": "short-answer-judge-v1",
+        "result": _normalizeEnum(
+            raw.get("result"), ("正确", "部分正确", "错误"), "未判断", "简答判断结果"
+        ),
+        "summary": _toText(raw.get("summary"), "暂无判断说明。"),
+        "keyPoints": [],
+        "process": _toText(raw.get("process")),
+        "suggestion": _toText(raw.get("suggestion")),
+        "modelName": _toText(raw.get("_model")),
+    }
+    keyPoints = raw.get("keyPoints") if isinstance(raw.get("keyPoints"), list) else []
+    for item in keyPoints:
+        if not isinstance(item, dict):
+            continue
+        result["keyPoints"].append({
+            "point": _toText(item.get("point") or item.get("name"), "关键点"),
+            "coverage": _normalizeEnum(
+                item.get("coverage") or item.get("result"),
+                ("已覆盖", "部分覆盖", "未覆盖"),
+                "未判断",
+                "关键点覆盖情况",
+            ),
+            "reason": _toText(item.get("reason")),
+        })
+    result["reportMarkdown"] = renderShortAnswerJudgeMarkdown(result)
+    return result
+
+
+def renderExamEvaluateMarkdown(data):
+    result = data if isinstance(data, dict) else {}
+    strengths = result.get("strengths") if isinstance(result.get("strengths"), list) else []
+    weakPoints = result.get("weakPoints") if isinstance(result.get("weakPoints"), list) else []
+    advices = result.get("advices") if isinstance(result.get("advices"), list) else []
+    lines = [
+        "### 总体评价",
+        "",
+        f"**综合等级**：{_toText(result.get('overallLevel'), '未评估')}",
+        f"**综合得分**：{_toText(result.get('overallScore'), '0')}",
+        "",
+        _toText(result.get("summary"), "暂无总体评价。"),
+        "",
+        "### 强项",
+        "",
+    ]
+    if strengths:
+        for item in strengths:
+            if not isinstance(item, dict):
+                continue
+            lines.append(f"- **{_toText(item.get('name'), '未命名')}**：{_toText(item.get('evidence'), '暂无依据')}")
+            suggestion = _toText(item.get("suggestion"))
+            if suggestion:
+                lines.append(f"  - 建议：{suggestion}")
+    else:
+        lines.append("- 暂无明确强项。")
+
+    lines.extend(["", "### 弱项", ""])
+    if weakPoints:
+        for item in weakPoints:
+            if not isinstance(item, dict):
+                continue
+            score = _toText(item.get("score"), "0")
+            level = _toText(item.get("level"), "未评估")
+            lines.append(f"- **{_toText(item.get('name'), '未命名')}**（{level}，{score}分）")
+            evidence = _toText(item.get("evidence"))
+            if evidence:
+                lines.append(f"  - 依据：{evidence}")
+            suggestion = _toText(item.get("suggestion"))
+            if suggestion:
+                lines.append(f"  - 建议：{suggestion}")
+    else:
+        lines.append("- 暂无明确弱项。")
+
+    lines.extend(["", "### 加强建议", ""])
+    if advices:
+        for item in advices:
+            if not isinstance(item, dict):
+                continue
+            lines.append(f"- **{_toText(item.get('name'), '建议')}**：{_toText(item.get('detail'), '暂无说明')}")
+    else:
+        lines.append("- 暂无明确加强建议。")
+    return "\n".join(lines)
+
+
+def examEvaluateJson_AI(examText, AIModelName="通义千问"):
+    # 练习评测 JSON 模块: 返回结构化强项/弱项/建议, 再由 renderExamEvaluateMarkdown 渲染展示
+    prompt = (
+        "你是一名有经验的培训辅导老师。我会提供一份完整练习卷：题型、题干、选项、标准答案、用户答案、系统判定结果和已有解析。\n"
+        "系统判定已经按 qAnswer 得出，请以此为准；每个判断都要能在给定数据里找到依据，不臆造题目中未出现的知识点。\n"
+        "每个强项、弱项和建议都要引用具体题号或题干关键词作为锚点；资料不足时明确说明，不要推断。\n"
+        "禁止使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
+        "只输出一个合法 JSON 对象，不要输出 Markdown，不要输出额外解释。\n"
+        "JSON 结构固定如下：\n"
+        "{\n"
+        "  \"overallLevel\": \"合格\",\n"
+        "  \"overallScore\": 70,\n"
+        "  \"summary\": \"总体评价\",\n"
+        "  \"strengths\": [{\"name\": \"题型或知识点\", \"evidence\": \"依据\", \"suggestion\": \"建议\"}],\n"
+        "  \"weakPoints\": [{\"name\": \"题型或知识点\", \"level\": \"薄弱\", \"score\": 50, \"evidence\": \"依据\", \"suggestion\": \"建议\"}],\n"
+        "  \"advices\": [{\"name\": \"建议主题\", \"detail\": \"具体建议\"}]\n"
+        "}\n"
+        "overallLevel 只能是：优秀 / 良好 / 合格 / 需加强；overallScore 为 0-100 的数字。"
+    )
+    raw = _callAIModelJson(AIModelName, prompt, examText, "练习评测")
+    if raw.get("_error"):
+        return raw
+    result = {
+        "schemaVersion": "exam-evaluate-v1",
+        "overallLevel": _normalizeEnum(
+            raw.get("overallLevel"), ("优秀", "良好", "合格", "需加强"), "未评估", "练习综合等级"
+        ),
+        "overallScore": round(_clamp(_toNumber(raw.get("overallScore"), 0), 0, 100), 1),
+        "summary": _toText(raw.get("summary"), "暂无总体评价。"),
+        "strengths": _normalizeInsightItems(raw.get("strengths")),
+        "weakPoints": _normalizeInsightItems(raw.get("weakPoints"), withScore=True),
+        "advices": [],
+        "modelName": _toText(raw.get("_model")),
+    }
+    advices = raw.get("advices") if isinstance(raw.get("advices"), list) else []
+    for item in advices:
+        if not isinstance(item, dict):
+            continue
+        result["advices"].append({
+            "name": _toText(item.get("name"), "建议"),
+            "detail": _toText(item.get("detail") or item.get("suggestion")),
+        })
+    result["reportMarkdown"] = renderExamEvaluateMarkdown(result)
+    return result
+
+
+def wrongBookProfileEvaluateJson_AI(analysisText, AIModelName="通义千问"):
+    # 错题集能力画像模块: 接收错题汇总文本, 返回严格 JSON 结构化画像
+    # AIModelName 可选: 通义千问(默认) / Kimi / DeepSeek
+    try:
+        modelConf = {
+            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
+            "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
+            "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
+        }
+        conf = modelConf.get(AIModelName)
+        if not conf:
+            return {"_error": f"不支持的模型: {AIModelName}"}
+        prompt = (
+            "你是一名有经验的培训辅导老师。我会提供某位学员的多源学习数据，可能包括：错题汇总、学习记录、个人题型设置、积分和考试辅助数据。\n"
+            "请以错题和学习行为为主，考试数据仅作辅助参考；基于给定数据生成个人能力画像，用于后续设置练习范围。\n\n"
+            "输出要求：\n"
+            "- 只输出一个合法 JSON 对象，不要输出 Markdown，不要输出额外解释\n"
+            "- 所有字符串使用中文，判断必须能在给定数据中找到依据，不臆造未出现的内容\n"
+            "- 禁止使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语\n"
+            "- overallLevel 只能是：优秀 / 良好 / 合格 / 需加强\n"
+            "- overallScore 为 0-100 的数字\n"
+            "- chapters 和 questionTypes 必须是对象数组，每个对象都要包含 name/weight/priority/reason，不能只输出字符串数组\n"
+            "- chapters 的 name 从输入数据中出现过的章节里选择，questionTypes 的 name 从输入数据的题型分布里选择，不要创造新名称\n"
+            "- weight 为 1-10 的数字，priority 为 1-10 的数字，数值越大越优先\n"
+            "- sources 中 wrong/unlearned/normal 为 0-1 的小数，分别代表错题巩固、未学习题、普通题库比例\n"
+            "- suggestedCount 为 1-100 的整数\n\n"
+            "JSON 结构固定如下：\n"
+            "{\n"
+            "  \"overallLevel\": \"合格\",\n"
+            "  \"overallScore\": 70,\n"
+            "  \"summary\": \"总体评价\",\n"
+            "  \"strengths\": [{\"name\": \"题型或章节\", \"evidence\": \"依据\", \"suggestion\": \"建议\"}],\n"
+            "  \"weakPoints\": [{\"name\": \"题型或章节\", \"level\": \"薄弱\", \"score\": 50, \"evidence\": \"依据\", \"suggestion\": \"建议\"}],\n"
+            "  \"trainingScope\": {\n"
+            "    \"chapters\": [{\"name\": \"章节\", \"weight\": 8, \"priority\": 1, \"reason\": \"原因\"}],\n"
+            "    \"questionTypes\": [{\"name\": \"题型\", \"weight\": 8, \"priority\": 1, \"reason\": \"原因\"}],\n"
+            "    \"sources\": {\"wrong\": 0.4, \"unlearned\": 0.2, \"normal\": 0.4},\n"
+            "    \"suggestedCount\": 20\n"
+            "  }\n"
+            "}"
+        )
+        profile = _callAIModelJson(AIModelName, prompt, analysisText, "能力画像")
+        if profile.get("_error"):
+            return profile
+        profile["_model"] = AIModelName
+        return profile
+    except Exception as e:
+        logging.error(f"An error occurred while generating ability profile JSON with {AIModelName}: {e}")
+        return {"_error": f"【错误】{AIModelName} 能力画像生成失败: {e}"}
+
+
+def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel="", thinking=False):
+    modelConf = {
+        "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
+        "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
+        "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
+    }
+    conf = modelConf.get(AIModelName)
+    if not conf:
+        return {"_error": f"不支持的模型: {AIModelName}"}
+
+    client = None
+    try:
+        aikey = getEncryptKeys(conf["key"])
+        client = OpenAI(api_key=aikey, base_url=conf["base_url"])
+        requestArgs = {
+            "model": _toText(useModel, conf["model"]),
+            "messages": [
+                {"role": "system", "content": systemPrompt},
+                {"role": "user", "content": content},
+            ],
+            "temperature": 1 if AIModelName == "Kimi" else 0.1,
+            "stream": False,
+        }
+        if AIModelName == "通义千问":
+            requestArgs["response_format"] = {"type": "json_object"}
+            if thinking:
+                requestArgs["extra_body"] = {"enable_thinking": True}
+        if AIModelName == "DeepSeek":
+            requestArgs["extra_body"] = {
+                "thinking": {"type": "enabled" if thinking else "disabled"},
+                "reasoning_effort": "high" if thinking else "none",
+            }
+
+        lastError = None
+        for attempt in range(2):
+            try:
+                response = client.chat.completions.create(**requestArgs)
+                data = extractJsonObject(response.choices[0].message.content)
+                if not isinstance(data, dict):
+                    raise ValueError("A.I. 返回的 JSON 顶层不是对象")
+                data["_model"] = AIModelName
+                return data
+            except Exception as e:
+                lastError = e
+                logging.warning("第 %d 次生成 %s JSON 失败: %s", attempt + 1, errorLabel, e)
+                if attempt == 0:
+                    time.sleep(0.5)
+        raise lastError
+    except Exception as e:
+        logging.error(f"An error occurred while generating {errorLabel} JSON with {AIModelName}: {e}")
+        return {"_error": f"【错误】{AIModelName} {errorLabel}生成失败: {e}"}
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass

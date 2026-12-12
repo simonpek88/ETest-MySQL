@@ -7,12 +7,13 @@ import streamlit_antd_components as sac
 from streamlit_extras.metric_cards import style_metric_cards
 
 import regUI
-from commFunc import (aiAnalysisJson_AI, delete_question_analysis, execute_sql,
-                      execute_sql_and_commit, getParam, get_question_analysis,
-                      is_answer_consistent, save_question_analysis,
+from commFunc import (execute_sql, execute_sql_and_commit, getParam,
                       tongyi_AI_fib, updateActionUser)
 from commModules import reviseQues
 
+from app.services.ai_judge import (aiAnalysisJson_AI, delete_question_analysis,
+                                   get_question_analysis, is_answer_consistent,
+                                   save_question_analysis)
 from app.config import APP_VERSION, LOGIN_TOKEN_KEY
 from app.db import session
 from app.paths import COMPONENTS, IMAGES

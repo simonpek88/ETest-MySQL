@@ -8,11 +8,12 @@ import streamlit as st
 import streamlit_antd_components as sac
 
 from app.db import session
+from app.services.ability_profile import (ensureUserAbilityProfileTable,
+                                          getUserAbilityProfile)
 from app.state import K
 from app.ui.common import clearAnswerWidgetState
 from commFunc import (GenerAdaptiveExam, GenerExam, distributeSourceCounts,
-                      ensureUserAbilityProfileTable, execute_sql,
-                      execute_sql_and_commit, getParam, getUserAbilityProfile,
+                      execute_sql, execute_sql_and_commit, getParam,
                       normalizeSourceRatios, quote_identifier, updateActionUser)
 from commModules import getStationCNALL, reviseQues
 
