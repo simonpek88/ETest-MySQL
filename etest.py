@@ -1017,7 +1017,7 @@ def dboutput():
 
 def dbBackup():
     st.subheader(":orange[数据库加密备份]", divider="violet")
-    st.caption("备份数据库并加密保存到程序目录，备份密码加密存储于 aikeys 表")
+    st.caption("备份数据库并加密保存到程序目录，备份密码加密存储于 aikeys 表，主密钥保存在本地 .key.salt")
     updateActionUser(st.session_state.userName, "数据库备份", st.session_state.loginTime)
 
     if st.button("立即备份", type="primary", icon=":material/download:"):

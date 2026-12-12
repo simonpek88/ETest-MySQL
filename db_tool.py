@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parent
 MYSQL_CNF = ROOT / ".mysql.cnf"          # MySQL 登录配置（供 pymysql 读取）
 BACKUP_DIR = ROOT / "DB" / "MySQL_Backup"  # 备份输出目录
 DB_NAME = "etest-mysql"
-KEY_TEXT = "key_text"                    # 主密钥 keyname
+KEY_SALT_FILE = ROOT / ".key.salt"       # 主密钥文件（不纳入版本控制）
 BKEY = "bskey"                           # 备份密码 keyname
 CHUNK = 1024 * 1024                      # 流式加解密分块大小（1MB）
 GZIP_LEVEL = 6                           # gzip 压缩级别（6 已接近 9 的压缩率且更快）
@@ -210,17 +210,24 @@ def _read_key(conn, keyname):
         return row[0] if row else None
 
 
+def _read_master_key():
+    """从项目根目录的 .key.salt 读取主密钥（仅去掉行尾换行）。"""
+    if not KEY_SALT_FILE.exists():
+        raise RuntimeError(f"未找到主密钥文件：{KEY_SALT_FILE}")
+    key = KEY_SALT_FILE.read_text(encoding="utf-8").rstrip("\r\n")
+    if not key:
+        raise RuntimeError(f"主密钥文件为空：{KEY_SALT_FILE}")
+    return key
+
+
 def _read_backup_password():
-    """从 aikeys 表读取 bskey，并用主密钥解密得到备份密码。"""
+    """从 aikeys 表读取 bskey，并用 .key.salt 中的主密钥解密得到备份密码。"""
     conn = _get_db_conn()
     try:
-        key_text = _read_key(conn, KEY_TEXT)
-        if not key_text:
-            raise RuntimeError("aikeys 表缺少 key_text 主密钥")
         bskey_enc = _read_key(conn, BKEY)
         if not bskey_enc:
             raise RuntimeError("aikeys 表缺少 bskey，请先运行 `python db_tool.py init`")
-        return decrypt_str(bskey_enc, key_text).decode("utf-8")
+        return decrypt_str(bskey_enc, _read_master_key()).decode("utf-8")
     finally:
         conn.close()
 
@@ -239,10 +246,7 @@ def cmd_init():
 
     conn = _get_db_conn()
     try:
-        key_text = _read_key(conn, KEY_TEXT)
-        if not key_text:
-            raise RuntimeError("aikeys 表缺少 key_text 主密钥")
-        enc = encrypt_str(password, key_text)
+        enc = encrypt_str(password, _read_master_key())
         with conn.cursor() as cur:
             cur.execute("DELETE FROM aikeys WHERE keyname = %s", (BKEY,))
             cur.execute("INSERT INTO aikeys (keyname, aikey) VALUES (%s, %s)", (BKEY, enc))
@@ -265,18 +269,20 @@ def do_backup():
     tmp_path = enc_path.with_name(enc_name + ".tmp")
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 
+    err_file = tempfile.TemporaryFile()
     proc = subprocess.Popen(
         ["mysqldump", "--defaults-file=.mysql.cnf", "--databases", DB_NAME],
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=err_file,
         cwd=str(ROOT),
     )
     try:
         with open(tmp_path, "wb") as fout:
             encrypt_stream(_gzip_compress_reader(proc.stdout), fout, password)
 
-        stderr = proc.stderr.read().decode("utf-8", "ignore")
         ret = proc.wait()
+        err_file.seek(0)
+        stderr = err_file.read().decode("utf-8", "ignore")
         if ret != 0:
             raise RuntimeError(f"mysqldump 失败：{stderr.strip()}")
 
@@ -285,11 +291,12 @@ def do_backup():
     except Exception:
         if proc.poll() is None:
             proc.kill()
+        proc.wait()
         tmp_path.unlink(missing_ok=True)
         raise
     finally:
         proc.stdout.close()
-        proc.stderr.close()
+        err_file.close()
 
 
 def cmd_backup():
@@ -304,13 +311,15 @@ def cmd_restore(timestamp):
     if not enc_path.exists():
         raise RuntimeError(f"未找到备份文件：{enc_path}")
 
+    err_file = tempfile.TemporaryFile()
     proc = subprocess.Popen(
         ["mysql", "--defaults-file=.mysql.cnf"],
         stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=err_file,
         cwd=str(ROOT),
     )
+    broken_pipe = False
     try:
         with open(enc_path, "rb") as fin, \
                 tempfile.SpooledTemporaryFile(max_size=64 * CHUNK) as plain:
@@ -319,31 +328,42 @@ def cmd_restore(timestamp):
             magic = plain.read(2)
             plain.seek(0)
 
-            if magic == GZIP_MAGIC:
-                try:
-                    shutil.copyfileobj(_gzip_decompress_reader(plain), proc.stdin, CHUNK)
-                except zlib.error as exc:
-                    raise RuntimeError(f"备份解压失败，文件可能损坏：{exc}") from exc
-            else:
-                head = plain.read(64)
-                plain.seek(0)
-                if not (head.startswith(b"--") or head.startswith(b"/*")
-                        or head.startswith(b"CREATE") or head.startswith(b"DROP")):
-                    raise RuntimeError("解密后的数据既不是 gzip 也不是 SQL，密码可能不正确")
-                shutil.copyfileobj(plain, proc.stdin, CHUNK)
+            try:
+                if magic == GZIP_MAGIC:
+                    try:
+                        shutil.copyfileobj(_gzip_decompress_reader(plain), proc.stdin, CHUNK)
+                    except zlib.error as exc:
+                        raise RuntimeError(f"备份解压失败，文件可能损坏：{exc}") from exc
+                else:
+                    head = plain.read(64)
+                    plain.seek(0)
+                    if not (head.startswith(b"--") or head.startswith(b"/*")
+                            or head.startswith(b"CREATE") or head.startswith(b"DROP")):
+                        raise RuntimeError("解密后的数据既不是 gzip 也不是 SQL，密码可能不正确")
+                    shutil.copyfileobj(plain, proc.stdin, CHUNK)
+            except BrokenPipeError:
+                broken_pipe = True
 
-        stderr = proc.stderr.read().decode("utf-8", "ignore")
+        try:
+            proc.stdin.close()
+        except BrokenPipeError:
+            broken_pipe = True
         ret = proc.wait()
-        if ret != 0:
-            raise RuntimeError(f"mysql 导入失败：{stderr.strip()}")
+        err_file.seek(0)
+        stderr = err_file.read().decode("utf-8", "ignore")
+        if ret != 0 or broken_pipe:
+            raise RuntimeError(f"mysql 导入失败：{stderr.strip() or '进程提前退出'}")
     except Exception:
         if proc.poll() is None:
             proc.kill()
+        proc.wait()
         raise
     finally:
-        proc.stdin.close()
-        proc.stdout.close()
-        proc.stderr.close()
+        try:
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
+        err_file.close()
 
     print(f"恢复完成：{enc_name}")
 

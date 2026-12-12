@@ -8,6 +8,7 @@ import random
 import re
 import time
 from hashlib import md5, sha256
+from pathlib import Path
 
 import requests
 from Crypto import Random
@@ -19,6 +20,19 @@ from mysql_pool import get_connection
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
 # cSpell:ignoreRegExp /\b[A-Z]\b/g
+
+ROOT = Path(__file__).resolve().parent
+KEY_SALT_FILE = ROOT / ".key.salt"
+
+
+def _read_master_key():
+    # 从项目根目录的 .key.salt 读取主密钥（仅去掉行尾换行）
+    if not KEY_SALT_FILE.exists():
+        raise RuntimeError(f"未找到主密钥文件：{KEY_SALT_FILE}")
+    key = KEY_SALT_FILE.read_text(encoding="utf-8").rstrip("\r\n")
+    if not key:
+        raise RuntimeError(f"主密钥文件为空：{KEY_SALT_FILE}")
+    return key
 
 
 def normalize_identifier_part(value):
@@ -113,15 +127,13 @@ def decrypt(encrypted, passphrase):
 
 
 def getEncryptKeys(keyname):
-    # 从数据库中查询键名为'key_text'的加密密钥
-    sql = "SELECT aikey from aikeys where keyname = 'key_text'"
-    # 执行SQL查询并获取结果中的第一个值作为密钥
-    key = execute_sql(cur2, sql)[0][0]
+    # 从本地 .key.salt 读取主密钥
+    key = _read_master_key()
 
     # 构建SQL查询语句，用于查询指定键名的加密数据
-    sql = f"SELECT aikey from aikeys where keyname = '{keyname}'"
+    sql = "SELECT aikey FROM aikeys WHERE keyname = %s"
     # 执行SQL查询并获取结果中的第一个值作为加密数据
-    encrypt_data = execute_sql(cur2, sql)[0][0]
+    encrypt_data = execute_sql(cur2, sql, (keyname,))[0][0]
 
     # 使用密钥对加密数据进行解密
     #encrypt_data = encrypt(data, key).decode("utf-8")
@@ -135,10 +147,8 @@ def getEncryptKeys(keyname):
 def getUserEDKeys(userStr, edType):
     # 初始化加密后的字符串为空
     strED = ""
-    # 构建SQL查询语句，从数据库中获取密钥
-    sql = "SELECT aikey from aikeys where keyname = 'key_text'"
-    # 执行SQL查询语句，获取密钥
-    key = execute_sql(cur2, sql)[0][0]
+    # 从本地 .key.salt 读取主密钥
+    key = _read_master_key()
     # 判断加密类型是否为"enc"（加密）
     if edType == "enc":
         # 对用户输入字符串进行加密，并将加密后的字符串解码为UTF-8格式
