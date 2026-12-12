@@ -1,6 +1,8 @@
 # coding utf-8
 import base64
 import datetime
+import hashlib
+import hmac
 import importlib.metadata
 import json
 import os
@@ -32,16 +34,17 @@ from xlsxwriter.workbook import Workbook
 import db_tool
 import regFunc
 import regUI
-from commFunc import (GenerAdaptiveExam, GenerExam, deepseek_AI,
-                      deepseek_AI_GenerQues, distributeSourceCounts,
-                      ensureUserAbilityProfileTable, examEvaluateJson_AI,
-                      execute_sql, execute_sql_and_commit, fibJudgeJson_AI,
-                      getParam, getUserAbilityProfile, getUserEDKeys, kimi_AI,
-                      kimi_AI_GenerQues, normalize_identifier_part,
-                      normalizeAbilityProfile, normalizeSourceRatios,
-                      quote_identifier, saveUserAbilityProfile,
-                      shortAnswerJudgeJson_AI, tongyi_AI, tongyi_AI_fib,
-                      tongyi_AI_GenerQues, updateActionUser, updatePyFileinfo,
+from commFunc import (GenerAdaptiveExam, GenerExam, _read_master_key,
+                      deepseek_AI, deepseek_AI_GenerQues,
+                      distributeSourceCounts, ensureUserAbilityProfileTable,
+                      examEvaluateJson_AI, execute_sql, execute_sql_and_commit,
+                      fibJudgeJson_AI, getParam, getUserAbilityProfile,
+                      getUserEDKeys, kimi_AI, kimi_AI_GenerQues,
+                      normalize_identifier_part, normalizeAbilityProfile,
+                      normalizeSourceRatios, quote_identifier,
+                      saveUserAbilityProfile, shortAnswerJudgeJson_AI,
+                      tongyi_AI, tongyi_AI_fib, tongyi_AI_GenerQues,
+                      updateActionUser, updatePyFileinfo,
                       wrongBookProfileEvaluateJson_AI)
 from commModules import (ClearTables, clearModifyQues, get_update_content,
                          getStationCNALL, getVerInfo, reviseQues)
@@ -53,9 +56,83 @@ from gd_weather import get_city_weather
 from gen_badges import gen_badge
 from mysql_pool import get_connection
 
+LOGIN_TOKEN_KEY = 'etest_login_token'
+LOGIN_TOKEN_TTL = 8 * 60 * 60
+
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
 # cSpell:ignoreRegExp /\b[A-Z]\b/g
+
+
+def ls_get(key):
+    return st_javascript(f"localStorage.getItem('{key}');", key=f"ls_get_{key}")
+
+
+def ls_set(key, value):
+    value = json.dumps(str(value), ensure_ascii=False)
+    return st_javascript(f"localStorage.setItem('{key}', {value});", key=f"ls_set_{key}")
+
+
+def ls_remove(key):
+    return st_javascript(f"localStorage.removeItem('{key}');", key=f"ls_remove_{key}")
+
+
+def _make_login_token(userName, loginTime, examType):
+    payload = f"{userName}|{loginTime}|{loginTime + LOGIN_TOKEN_TTL}|{examType}"
+    signature = hmac.new(_read_master_key().encode('utf-8'),
+                         payload.encode('utf-8'), hashlib.sha256).hexdigest()
+    raw = f"{payload}|{signature}".encode('utf-8')
+    return base64.urlsafe_b64encode(raw).decode('ascii')
+
+
+def _parse_login_token(token):
+    try:
+        raw = base64.urlsafe_b64decode(token.encode('ascii')).decode('utf-8')
+        userName, loginTime, expiry, examType, signature = raw.split('|')
+        payload = f"{userName}|{loginTime}|{expiry}|{examType}"
+        expected = hmac.new(_read_master_key().encode('utf-8'),
+                            payload.encode('utf-8'), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected):
+            return None
+        if int(expiry) < int(time.time()):
+            return None
+        return int(userName), int(loginTime), examType
+    except Exception:
+        return None
+
+
+def restore_login_from_token():
+    token = ls_get(LOGIN_TOKEN_KEY)
+    if not isinstance(token, str) or not token:
+        return False
+    parsed = _parse_login_token(token)
+    rows = execute_sql(cur,
+                       "SELECT userName, userCName, userType, StationCN FROM users WHERE userName = %s",
+                       (parsed[0],)) if parsed else []
+    if not parsed or not rows:
+        ls_remove(LOGIN_TOKEN_KEY)
+        return False
+    userName, loginTime, examType = parsed
+    row = rows[0]
+    st.session_state.logged_in = True
+    st.session_state.userPwRecheck = False
+    st.session_state.userName = row[0]
+    st.session_state.userCName = row[1]
+    st.session_state.userType = row[2]
+    st.session_state.StationCN = row[3]
+    st.session_state.examLimit = getParam("同场考试次数限制", row[3])
+    st.session_state.curQues = 0
+    st.session_state.examChosen = False
+    st.session_state.delExam = True
+    st.session_state.tooltipColor = "#ed872d"
+    st.session_state.loginTime = loginTime
+    st.session_state.examType = examType
+    if examType == "training":
+        st.session_state.examName = "练习题库"
+        st.session_state.examRandom = True
+    else:
+        st.session_state.examRandom = bool(getParam("考试题库每次随机生成", row[3]))
+    return True
 
 
 @st.fragment
@@ -206,8 +283,10 @@ def get_users_portrait():
     st.markdown(":red[仅限录入本人图像]")
     if st.session_state.userType in ('admin', 'supervisor'):
         temp_userName, temp_userCName = [], []
-        sql = f"SELECT userName, userCName from users where StationCN = '{st.session_state.StationCN}' order by userCName"
-        rows = execute_sql(cur, sql)
+        sql = """SELECT userName, userCName from users
+                 WHERE StationCN = %s
+                 ORDER BY userCName COLLATE utf8mb4_zh_0900_as_cs, ID"""
+        rows = execute_sql(cur, sql, (st.session_state.StationCN,))
         for row in rows:
             temp_userName.append(row[0])
             temp_userCName.append(row[1])
@@ -321,6 +400,8 @@ def login_success(result, examType, login_area=None):
     # 更新登录记录
     login_record()
     ClearTables()
+    st.session_state.pending_login_token = _make_login_token(
+        st.session_state.userName, st.session_state.loginTime, st.session_state.examType)
     st.set_page_config(
         page_title="ETest",
         page_icon=":open_book:",
@@ -382,8 +463,10 @@ def login():
         sql = "SELECT DISTINCT(StationCN) from users order by StationCN"
         rows = execute_sql(cur, sql)
         station_type = st.selectbox(label="请选择站点", options=[row[0] for row in rows], index=station_index)
-        sql = f"SELECT userName, userCName, StationCN from users where StationCN = '{station_type}' order by StationCN, userCName"
-        rows = execute_sql(cur, sql)
+        sql = """SELECT userName, userCName, StationCN from users
+                 WHERE StationCN = %s
+                 ORDER BY userCName COLLATE utf8mb4_zh_0900_as_cs, ID"""
+        rows = execute_sql(cur, sql, (station_type,))
         for row in rows:
             userID.append(row[0])
             userCName.append(f'{row[1]}')
@@ -481,6 +564,8 @@ def login():
 
 
 def logout():
+    # 清除浏览器端的持久化登录 token
+    ls_remove(LOGIN_TOKEN_KEY)
     try:
         # 更新用户状态为未激活，并更新会话时间
         sql = f"UPDATE users set activeUser = 0, activeTime = activeTime + activeTime_session, activeTime_session = 0 where userName = {st.session_state.userName}"
@@ -496,9 +581,11 @@ def logout():
         # 关闭数据库连接
         conn.close()
 
-    # 清除会话状态中的所有键值对
-    for key in st.session_state.keys():
-        del st.session_state[key]
+    # 清除会话状态，保留标记避免下次运行又从 token 自动登录
+    for key in list(st.session_state.keys()):
+        if key != 'skip_login_restore':
+            del st.session_state[key]
+    st.session_state.skip_login_restore = True
 
     # 重新运行当前脚本
     st.rerun()
@@ -4436,7 +4523,9 @@ def resetPassword():
         rCol1, rCol2 = st.columns(2)
 
         userID, userCName = [], []
-        sql = "SELECT userName, userCName, StationCN from users order by StationCN, userCName"
+        sql = """SELECT userName, userCName, StationCN from users
+                 ORDER BY StationCN COLLATE utf8mb4_zh_0900_as_cs,
+                          userCName COLLATE utf8mb4_zh_0900_as_cs, ID"""
         rows = execute_sql(cur, sql)
         for row in rows:
             userID.append(row[0])
@@ -4555,17 +4644,6 @@ def displayKeyAction():
             else:
                 # 密码验证失败，显示错误信息
                 st.error("密码错误, 请重新输入")
-
-
-def ls_get(key):
-
-    return st_javascript(f"localStorage.getItem('{key}');")
-
-
-def ls_set(key, value):
-    value = json.dumps(value, ensure_ascii=False)
-
-    return st_javascript(f"localStorage.setItem('{key}', JSON.stringify('{value}');")
 
 
 def getAllStations():
@@ -4915,10 +4993,8 @@ def displayUserManual():
     pdfFile = "./Demo/ETest使用手册.pdf"
     with open(pdfFile, "rb") as f:
         pdf_bytes = f.read()
-    base64_pdf = base64.b64encode(pdf_bytes).decode('utf-8')
     st.download_button("下载使用手册", data=pdf_bytes, file_name=os.path.basename(pdfFile), mime="application/pdf")
-    pdf_display = f'<embed src="data:application/pdf;base64,{base64_pdf}" width="800" height="1000" type="application/pdf">'
-    st.markdown(pdf_display, unsafe_allow_html=True)
+    st.pdf(pdf_bytes, height=1000)
 
 
 def get_station_ad_code(station):
@@ -4967,9 +5043,12 @@ conn = get_connection()
 cur = conn.cursor()
 _ensure_question_audit_column(conn, cur)
 
-st.logo("./Images/etest-logo2.png", icon_image="./Images/exam2.png", size="medium")
+if st.session_state.get('pending_login_token'):
+    ls_set(LOGIN_TOKEN_KEY, st.session_state.pop('pending_login_token'))
 
-APPNAME_CN = "调控中心安全生产业务考试系统"
+st.logo("./Images/etest-logo.png", icon_image="./Images/exam2.png", size="medium")
+
+APPNAME_CN = "调控中心安全生产业务考培系统"
 APPNAME_EN = 'E-Test'
 EMOJI = [["🥺", "very sad!"], ["😣", "bad!"], ["😋", "not bad!"], ["😊", "happy!"], ["🥳", "fab, thank u so much!"]]
 
@@ -4977,7 +5056,11 @@ selected = None
 if "logged_in" not in st.session_state:
     st.session_state.logged_in = False
 if not st.session_state.logged_in:
-    login()
+    if st.session_state.pop('skip_login_restore', False):
+        ls_remove(LOGIN_TOKEN_KEY)
+        login()
+    elif not restore_login_from_token():
+        login()
 
 if st.session_state.logged_in:
     st.session_state.clockType = bool(getParam("时钟样式", st.session_state.StationCN))
@@ -5119,7 +5202,7 @@ if st.session_state.logged_in:
                 st.session_state.examType = "exam"
                 st.session_state.examRandom = bool(getParam("考试题库每次随机生成", st.session_state.StationCN))
         st.write(f"### 姓名: :orange[{st.session_state.userCName}] 站室: :orange[{st.session_state.StationCN}]")
-        st.caption("📢:red[**不要刷新页面, 否则会登出**]")
+        st.caption("📢:red[**考试时请不要刷新页面！**]")
         verinfo, verLM, likeCM = getVerInfo()
         st.caption(f"Ver.{int(verinfo / 10000)}.{int((verinfo % 10000) / 100)}.{int(verinfo / 10)}")
         #st.caption("**请使用 :red[[登出]] 功能退出页面, 否则会影响下次登录**")
