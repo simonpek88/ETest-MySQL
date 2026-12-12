@@ -69,9 +69,7 @@ E-Test 考培系统是一个前端基于 Streamlit、后端基于 Python 数据�
 - gd_weather.py / hf_weather.py # 天气（高德 / 和风）
 - gen_badges.py # 徽章生成
 - mysql_pool.py # 数据库连接池（本地配置，不入库）
-- MyComponentsScript/ # 自定义前端组件脚本
-- CSS/ # 样式文件
-- JS/ # 脚本文件
+- MyComponentsScript/ # 自定义前端组件（自包含 HTML：时钟、倒计时、访客计数等）
 - Images/ # 图片资源
 - DB/ # 数据库备份目录
 - README.md # 项目说明文件（本文件）

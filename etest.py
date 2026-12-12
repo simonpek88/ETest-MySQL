@@ -4195,22 +4195,12 @@ def displayTimeCountdown(answeredCount=None, unansweredCount=None):
     style_metric_cards(border_left_color=st.session_state.tooltipColor)
 
 
-@st.fragment
-def displayBigTime():
-    st.iframe(open("./MyComponentsScript/Clock-Big.txt", "r", encoding="utf-8").read(), height=140)
-
-
 def displaySmallTime():
     st.iframe(open("./MyComponentsScript/Clock-Small.txt", "r", encoding="utf-8").read(), height=34)
 
 
 def displaySmallClock():
     st.iframe(open("./MyComponentsScript/Clock-Number.txt", "r", encoding="utf-8").read(), height=30)
-
-
-@st.fragment
-def displayBigTimeCircle():
-    st.iframe(open("./MyComponentsScript/Clock-Big-Circle.txt", "r", encoding="utf-8").read(), height=260)
 
 
 @st.fragment
@@ -5898,7 +5888,6 @@ if st.session_state.logged_in:
     if selected != "密码重置" and selected != "用户状态" and selected != "操作日志":
         st.session_state.userPwRecheck = False
     if selected == "主页":
-        #displayBigTimeCircle()
         # 版本统计已由 getAppVerInfo() 在本次重跑内统一刷新
         #displayAppInfo(400)
         displayAppInfo_static()
