@@ -1,4 +1,5 @@
 acol
+AIBIF
 AIFIB
 AIGM
 aikey
@@ -19,6 +20,7 @@ clearex
 clocktype
 Cmder
 CNALL
+codebuddy
 commquestions
 createtextfile
 crsetup
@@ -38,6 +40,7 @@ delUserFiles_
 dmysql
 dyna
 emsp
+EPERM
 etest
 examidd
 examresult

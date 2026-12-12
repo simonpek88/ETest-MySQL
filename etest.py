@@ -40,7 +40,8 @@ from commFunc import (GenerAdaptiveExam, GenerExam, _read_master_key,
                       delete_question_analysis, distributeSourceCounts,
                       ensureUserAbilityProfileTable, examEvaluateJson_AI,
                       execute_sql, execute_sql_and_commit, fibJudgeJson_AI,
-                      getParam, getUserAbilityProfile, getUserEDKeys,
+                      getParam, get_question_analysis, getUserAbilityProfile,
+                      getUserEDKeys,
                       is_answer_consistent, kimi_AI, kimi_AI_GenerQues,
                       normalize_identifier_part, normalizeAbilityProfile,
                       normalizeSourceRatios, quote_identifier,
@@ -2846,6 +2847,7 @@ def training():
                 st.session_state.examStartTime = int(time.time())
                 st.session_state.confirmSubmit = False
                 st.session_state.flagCompleted = False
+                clearAnswerWidgetState()
                 st.session_state.goto = False
                 st.session_state.radioCompleted = False
                 st.session_state.calcScore = False
@@ -3010,6 +3012,7 @@ def applyGeneratedExamSession(genResult, actionName):
     st.session_state.examStartTime = int(time.time())
     st.session_state.confirmSubmit = False
     st.session_state.flagCompleted = False
+    clearAnswerWidgetState()
     st.session_state.goto = False
     st.session_state.radioCompleted = False
     st.session_state.calcScore = False
@@ -3393,10 +3396,10 @@ def updateCRExam():
     updateKeyAction("考试章节权重更新")
 
 
-@st.fragment
 def updateAnswer(userQuesID):
-    sql = f"UPDATE {st.session_state.examFinalTable} set userAnswer = '{st.session_state.answer}', userName = {st.session_state.userName} where ID = {userQuesID}"
-    execute_sql_and_commit(conn, cur, sql)
+    # 注意: 不能用 @st.fragment 装饰, fragment 回调会延后到主脚本之后执行, 导致统计慢一拍
+    sql = f"UPDATE {st.session_state.examFinalTable} set userAnswer = %s, userName = {st.session_state.userName} where ID = {userQuesID}"
+    execute_sql_and_commit(conn, cur, sql, (str(st.session_state.answer),))
     sql = f"SELECT Question, qAnswer, qType, userAnswer, userName, qOption, qAnalysis, SourceType from {st.session_state.examFinalTable} where ID = {userQuesID}"
     judTable = execute_sql(cur, sql)[0]
     if judTable[1] == judTable[3]:
@@ -3448,7 +3451,7 @@ def score_dialog(userScore, passScore, correctCount, wrongCount):
         if st.session_state.examType == "exam" and st.session_state.calcScore:
             logout()
         else:
-            st.rerun()
+            st.rerun(scope="app")
 
 
 def calcScore():
@@ -3521,7 +3524,6 @@ def calcScore():
         score_dialog(userScore, passScore, correctCount, wrongCount)
 
 
-@st.fragment
 def updateOptionAnswer(chosenID, chosen, option):
     for index, value in enumerate(option):
         if chosen == value:
@@ -3529,7 +3531,18 @@ def updateOptionAnswer(chosenID, chosen, option):
     updateAnswer(chosenID)
 
 
-@st.fragment
+def updateSingleAnswer(chosenID, option, widgetKey):
+    """单选题作答回调: 仅在用户改变选择时写库, 避免每次 rerun 重复累加错题次数"""
+    chosen = st.session_state.get(widgetKey)
+    if chosen is None:
+        return
+    for index, value in enumerate(option):
+        if chosen == value:
+            st.session_state.answer = index
+            updateAnswer(chosenID)
+            break
+
+
 def updateRadioAnswer(chosenID, radio_num):
     if st.session_state[radio_num] is not None:
         if "正确" in st.session_state[radio_num]:
@@ -3540,19 +3553,17 @@ def updateRadioAnswer(chosenID, radio_num):
         updateAnswer(chosenID)
 
 
-@st.fragment
 def updateMOptionAnswer(row):
+    """多选题作答回调: 只收集当前题目的勾选状态, 避免跨题串答案"""
+    prefix = f"moption_{row[0]}_"
     mpAnswerPack = []
-    for key in st.session_state.keys():
-        if key.startswith("moption_"):
-            if st.session_state[key]:
-                mpAnswerPack.append(int(key.replace("moption_", "")))
+    for key in list(st.session_state.keys()):
+        if key.startswith(prefix) and st.session_state[key]:
+            indexText = key[len(prefix):]
+            if indexText.isdigit():
+                mpAnswerPack.append(int(indexText))
     mpAnswerPack.sort()
-    st.session_state.answer = ""
-    for each in mpAnswerPack:
-        st.session_state.answer = st.session_state.answer + str(each) + ";"
-    if st.session_state.answer.endswith(";"):
-        st.session_state.answer = st.session_state.answer[:-1]
+    st.session_state.answer = ";".join(str(each) for each in mpAnswerPack)
     updateAnswer(row[0])
 
 
@@ -3564,7 +3575,6 @@ def delQuestion(delQuesRow):
     updateKeyAction(f"删除试题: {delQuesRow[1]}")
 
 
-@st.fragment
 def updateStudyInfo(studyRow):
     # 遍历题目和公共题目
     for each in ["questions", "commquestions"]:
@@ -3594,14 +3604,12 @@ def updateStudyInfo(studyRow):
                 execute_sql_and_commit(conn, cur, sql)
 
 
-@st.fragment
 def delFavQues(favRow):
     sql = f"DELETE from favques where Question = '{favRow[1]}' and userName = {st.session_state.userName} and qType = '{favRow[4]}' and StationCN = '{st.session_state.StationCN}'"
     execute_sql_and_commit(conn, cur, sql)
     st.toast("已从关注题集中删除")
 
 
-@st.fragment
 def addFavQues(favRow):
     sql = f"SELECT ID from favques where Question = '{favRow[1]}' and userName = {st.session_state.userName} and StationCN = '{st.session_state.StationCN}'"
     if not execute_sql(cur, sql):
@@ -3610,11 +3618,12 @@ def addFavQues(favRow):
         st.toast("已添加到关注题集")
 
 
-@st.fragment
 def exam(row):
+    # 注意: 不能加 @st.fragment。fragment 只会重跑题目区, 外层的答题统计/答题卡不会刷新
     option, AIModelName, AIOption, AIOptionIndex = [], "", [], 0
     AIModel, AIModelThinking = "", False
     st.session_state.answer = ""
+    cleanStaleAnswerKeys(row[0])
     flagAIUpdate = bool(getParam("A.I.答案解析更新至题库", st.session_state.StationCN))
     sql = f"SELECT paramName, param from setup_{st.session_state.StationCN} where paramType = 'others' and paramName like '%大模型' order by ID"
     tempTable = execute_sql(cur, sql)
@@ -3649,13 +3658,11 @@ def exam(row):
         for index, value in enumerate(row[2].replace("；", ";").split(";")):
             value = value.replace("\n", "").replace("\t", "").strip()
             option.append(f"{chr(65 + index)}. {value}")
-        if row[6] == "" or row[6] is None:
-            chosen = st.radio(" ", option, index=None, label_visibility="collapsed", horizontal=True)
-        else:
-            chosen = st.radio(" ", option, index=int(row[6]), label_visibility="collapsed", horizontal=True)
-            #st.write(f":red[你已选择: ] :blue[{option[int(row[6])]}]")
-        if chosen is not None:
-            updateOptionAnswer(row[0], chosen, option)
+        savedAnswer = "" if row[6] is None else str(row[6]).strip()
+        singleKey = f"singleChosen_{row[0]}"
+        st.radio(" ", option, index=int(savedAnswer) if savedAnswer != "" else None, key=singleKey,
+                 on_change=updateSingleAnswer, args=(row[0], option, singleKey,),
+                 label_visibility="collapsed", horizontal=True)
     elif row[4] == '多选题':
         for index, value in enumerate(row[2].replace("；", ";").split(";")):
             value = value.replace("\n", "").replace("\t", "").strip()
@@ -3665,10 +3672,8 @@ def exam(row):
         else:
             orgOption = []
         for index, value in enumerate(option):
-            if str(index) in orgOption:
-                st.checkbox(f"{value}", value=True, key=f"moption_{index}", on_change=updateMOptionAnswer, args=(row,))
-            else:
-                st.checkbox(f"{value}", value=False, key=f"moption_{index}", on_change=updateMOptionAnswer, args=(row,))
+            st.checkbox(f"{value}", value=str(index) in orgOption, key=f"moption_{row[0]}_{index}",
+                        on_change=updateMOptionAnswer, args=(row,))
     elif row[4] == '判断题':
         option = ["A. 正确", "B. 错误"]
         if row[6] != "" and row[6] is not None:
@@ -3676,23 +3681,47 @@ def exam(row):
         else:
             st.radio(" ", option, index=None, key=f"radioChosen_{row[0]}_1", on_change=updateRadioAnswer, args=(row[0], f"radioChosen_{row[0]}_1",), label_visibility="collapsed", horizontal=True)
     elif row[4] == '填空题':
-        orgOption = row[6].replace("；", ";").split(";")
-        textAnswerArea = st.empty()
-        with textAnswerArea.container():
-            for i in range(row[1].count("()")):
-                if row[6] == "":
-                    st.text_input(label=" ", key=f"textAnswer_{i}", placeholder=f"请输入第{i + 1}个括号内的内容", label_visibility="collapsed")
-                else:
-                    st.text_input(label=" ", value=orgOption[i], key=f"textAnswer_{i}", placeholder=f"请输入第{i + 1}个括号内的内容", label_visibility="collapsed")
-            buttonTA = st.button("确定")
-            if buttonTA:
-                updateTA()
-                textAnswerArea.empty()
-                st.toast(f"第{row[0]}题答案已更新, 请点击上方按钮继续答题或交卷")
+        savedText = "" if row[6] is None else row[6]
+        orgOption = savedText.replace("；", ";").split(";") if savedText != "" else []
+        blankCount = row[1].count("()")
+        if blankCount <= 1:
+            # 单空: 失焦即保存, 不会打断输入
+            st.text_input(
+                label=" ",
+                value=orgOption[0] if orgOption else "",
+                key=f"textAnswer_{row[0]}_0",
+                placeholder="请输入括号内的内容",
+                label_visibility="collapsed",
+                on_change=updateTA,
+                args=(row[0],),
+            )
+        else:
+            # 多空: 用 form 一次性保存。逐个 on_change 会在切换焦点时触发 rerun 重建输入框, 丢失正在输入的内容
+            with st.form(key=f"fibForm_{row[0]}"):
+                blankValues = []
+                for i in range(blankCount):
+                    blankValues.append(
+                        st.text_input(
+                            label=" ",
+                            value=orgOption[i] if i < len(orgOption) else "",
+                            key=f"fibValue_{row[0]}_{i}",
+                            placeholder=f"请输入第{i + 1}个括号内的内容",
+                            label_visibility="collapsed",
+                        )
+                    )
+                formSaved = st.form_submit_button("保存本题答案")
+            if formSaved:
+                st.session_state.answer = ";".join(str(v).strip() for v in blankValues)
+                updateAnswer(row[0])
+                st.toast(f"第{row[0]}题答案已保存")
     if st.session_state.examType == "training":
         canManageAnalysis = st.session_state.userType in ("admin", "supervisor")
         sourceTable = str(row[9]).strip() if len(row) > 9 else ""
         sourceID = row[10] if len(row) > 10 else 0
+        analysisKey = analysis_state_key(row)
+        if "deleted_analysis_keys" not in st.session_state:
+            st.session_state.deleted_analysis_keys = set()
+        existingAnalysis = "" if analysisKey in st.session_state.deleted_analysis_keys else row[5]
         ensureAIModelSubParams()
         providerOptions = [
             {"label": "千问", "family": "通义千问", "provider": "通义千问大模型", "subParam": "千问解析模式", "subs": [
@@ -3770,29 +3799,46 @@ def exam(row):
             st.session_state.ai_applied_sub_index = selectedSubIndex
 
         with col1:
-            if row[5]:
+            if existingAnalysis:
                 buttonAnalysis = st.button("显示答案解析")
             else:
                 buttonAnalysis = st.button("A.I.解析并保存" if canManageAnalysis else "A.I.临时解析")
         with col2:
             buttonDelAnalysis = st.button("删除本题答案解析") if canManageAnalysis else False
 
-        if buttonAnalysis and row[5]:
-            st.subheader(f":orange[解析 标准答案: :green[[{standardAnswer}]]]\n{row[5]}", divider="gray")
+        lastAnalysis = st.session_state.get("last_ai_analysis")
+        if (
+            lastAnalysis
+            and str(lastAnalysis.get("qid", "")) == str(row[0])
+            and lastAnalysis.get("sourceID") == sourceID
+        ):
+            st.info("以下为刚才生成的 AI 解析。")
+            st.subheader(
+                f"标准答案：{lastAnalysis.get('standardAnswer', standardAnswer)}　｜　"
+                f"A.I.解析答案：{lastAnalysis.get('aiAnswer', '未提供')}",
+                divider="gray",
+            )
+            st.markdown(lastAnalysis.get("analysis", ""))
+            if st.button("收起本次解析"):
+                st.session_state.pop("last_ai_analysis", None)
+                st.rerun(scope="fragment")
+
+        if buttonAnalysis and existingAnalysis:
+            st.subheader(f"标准答案：{standardAnswer}", divider="gray")
+            st.markdown(existingAnalysis)
         elif buttonAnalysis and AIModelFamily:
             with st.spinner(f"正在使用 {AIModelLabel} 生成解析..."):
                 analysisResult = aiAnalysisJson_AI(
                     row[1], option, row[4], standardAnswer,
-                    qid=row[0], existingAnalysis=row[5],
+                    qid=row[0], existingAnalysis=existingAnalysis,
                     AIModelName=AIModelFamily, useModel=AIModelValue, thinking=AIModelThinking,
                 )
             if analysisResult.get("_error"):
                 st.error(analysisResult["_error"])
             else:
                 analysisText = analysisResult.get("analysisMarkdown", "")
-                answerOk = is_answer_consistent(
-                    analysisResult.get("conclusionAnswer"), standardAnswer, row[4]
-                )
+                aiAnswer = analysisResult.get("conclusionAnswer", "")
+                answerOk = is_answer_consistent(aiAnswer, standardAnswer, row[4])
                 if not canManageAnalysis:
                     st.info("以下内容由 AI 临时生成，仅供学习参考，不会保存到题库。")
                 if not answerOk:
@@ -3800,14 +3846,32 @@ def exam(row):
                 elif "【答案存疑】" in analysisText or analysisResult.get("answerCheck") == "存疑":
                     st.info("AI 对题库答案提出了疑问，但本次结论答案与题库标准答案一致，按规则可保存。")
 
-                st.subheader(f":orange[解析 标准答案: :green[[{standardAnswer}]]]", divider="gray")
+                st.subheader(
+                    f"标准答案：{standardAnswer}　｜　A.I.解析答案：{aiAnswer}",
+                    divider="gray",
+                )
                 st.markdown(analysisText)
 
                 if canManageAnalysis and flagAIUpdate and answerOk and row[4] != "简答题":
                     if sourceTable and sourceID:
                         if save_question_analysis(sourceTable, sourceID, analysisText, AIModelLabel):
+                            savedAnalysis = get_question_analysis(sourceTable, sourceID)
+                            execute_sql_and_commit(
+                                conn, cur,
+                                f"UPDATE {st.session_state.examFinalTable} SET qAnalysis = %s WHERE ID = %s",
+                                (savedAnalysis, row[0]),
+                            )
+                            if "deleted_analysis_keys" in st.session_state:
+                                st.session_state.deleted_analysis_keys.discard(analysisKey)
+                            st.session_state.last_ai_analysis = {
+                                "qid": row[0],
+                                "sourceID": sourceID,
+                                "standardAnswer": standardAnswer,
+                                "aiAnswer": aiAnswer,
+                                "analysis": savedAnalysis,
+                                "model": AIModelLabel,
+                            }
                             st.toast("A.I.答案解析内容已更新至题库")
-                            st.rerun()
                         else:
                             st.warning("题库中已有人工解析，AI 解析未覆盖。")
                     else:
@@ -3816,10 +3880,20 @@ def exam(row):
                     st.info("简答题不自动入库，如需保存请由管理员人工确认。")
         if buttonDelAnalysis:
             delAnalysis(row)
+        lastAnalysis = st.session_state.get("last_ai_analysis")
+        if lastAnalysis and str(lastAnalysis.get("qid", "")) != str(row[0]):
+            st.session_state.pop("last_ai_analysis", None)
     st.session_state.curQues = row[0]
 
 
-@st.fragment
+def analysis_state_key(row):
+    sourceTable = str(row[9]).strip() if len(row) > 9 else ""
+    sourceID = row[10] if len(row) > 10 else 0
+    if sourceTable and sourceID:
+        return f"{sourceTable}:{sourceID}"
+    return f"qid:{row[0]}"
+
+
 def delAnalysis(row):
     if st.session_state.userType not in ("admin", "supervisor"):
         st.warning("普通用户不能删除题库解析")
@@ -3830,11 +3904,21 @@ def delAnalysis(row):
         st.warning("当前题目缺少来源信息，无法删除解析")
         return
     if delete_question_analysis(sourceTable, sourceID):
+        execute_sql_and_commit(
+            conn, cur,
+            f"UPDATE {st.session_state.examFinalTable} SET qAnalysis = '' WHERE ID = %s",
+            (row[0],),
+        )
+        analysisKey = analysis_state_key(row)
+        if "deleted_analysis_keys" not in st.session_state:
+            st.session_state.deleted_analysis_keys = set()
+        st.session_state.deleted_analysis_keys.add(analysisKey)
+        lastAnalysis = st.session_state.get("last_ai_analysis")
+        if lastAnalysis and str(lastAnalysis.get("qid", "")) == str(row[0]):
+            st.session_state.pop("last_ai_analysis", None)
         st.info("本题解析已删除")
-        st.rerun()
 
 
-@st.fragment
 def manualFIB(rowID):
     fibAI = ""
     sql = f"SELECT Question, qAnswer, userAnswer from {st.session_state.examFinalTable} where ID = {rowID}"
@@ -3852,7 +3936,6 @@ def manualFIB(rowID):
     return fibAI
 
 
-@st.fragment
 def getStandardAnswer(qRow):
     radioOption, standardAnswer = ["A", "B", "C", "D", "E", "F", "G", "H"], ""
     if qRow[4] == "单选题" or qRow[4] == "多选题":
@@ -3872,19 +3955,36 @@ def getStandardAnswer(qRow):
     return standardAnswer
 
 
-@st.fragment
-def updateTA():
+def updateTA(qid):
+    """填空题作答回调: 只收集当前题目的输入内容, 并用题目 ID 写库"""
+    prefix = f"textAnswer_{qid}_"
     textAnswerPack = []
-    for key in st.session_state.keys():
-        if "textAnswer_" in key:
-            textAnswerPack.append([int(key.replace("textAnswer_", "")), st.session_state[key]])
+    for key in list(st.session_state.keys()):
+        if key.startswith(prefix):
+            indexText = key[len(prefix):]
+            if indexText.isdigit():
+                textAnswerPack.append([int(indexText), st.session_state[key]])
     textAnswerPack.sort()
-    st.session_state.answer = ""
-    for each in textAnswerPack:
-        st.session_state.answer += each[1] + ";"
-    if st.session_state.answer.endswith(";"):
-        st.session_state.answer = st.session_state.answer[:-1]
-    updateAnswer(st.session_state.curQues)
+    st.session_state.answer = ";".join(str(each[1]) for each in textAnswerPack)
+    updateAnswer(qid)
+
+
+def clearAnswerWidgetState():
+    """重新生成题库时清理全部答题控件状态, 防止跨卷残留"""
+    for key in list(st.session_state.keys()):
+        if key.startswith(("moption_", "textAnswer_", "singleChosen_", "fibValue_")):
+            del st.session_state[key]
+
+
+def cleanStaleAnswerKeys(qid):
+    """只保留当前题目的答题控件状态, 其余在切题渲染时释放, 避免跨题串答案"""
+    currentQid = str(qid)
+    for key in list(st.session_state.keys()):
+        if not key.startswith(("moption_", "textAnswer_", "singleChosen_", "fibValue_")):
+            continue
+        if f"_{currentQid}_" in key or key.endswith(f"_{currentQid}"):
+            continue
+        del st.session_state[key]
 
 
 def changeCurQues(step, cQuesCount):
@@ -3895,16 +3995,22 @@ def changeCurQues(step, cQuesCount):
         st.session_state.curQues = cQuesCount
 
 
-@st.fragment
 def quesGoto():
-    if st.session_state.chosenID is not None:
-        st.session_state.goto = True
-        cop = re.compile('[^0-9^.]')
-        st.session_state.curQues = int(cop.sub('', st.session_state.chosenID))
+    chosen = st.session_state.get("chosenID")
+    if chosen is None:
+        return
+    qid = chosen
+    if isinstance(qid, str):
+        digits = re.sub(r"[^0-9]", "", qid)
+        qid = int(digits) if digits else None
+    if qid is None:
+        return
+    st.session_state.goto = True
+    st.session_state.curQues = int(qid)
 
 
-@st.fragment
-def displayTimeCountdown():
+def displayTimeCountdown(answeredCount=None, unansweredCount=None):
+    """答题区顶部: 倒计时 + 答题统计. 由调用方传入统计值, 避免统计滞后一拍"""
     countdownType = "Circle"
     if countdownType == "Flip":
         remindTimeText = open("./MyComponentsScript/Countdown-NoFlip.txt", "r", encoding="utf-8").read()
@@ -3935,9 +4041,10 @@ def displayTimeCountdown():
             remainingTime = examTimeLimit - (int(time.time() - st.session_state.examStartTime))
             if remainingTime < 0:
                 if st.session_state.examType == "exam":
-                    st.warning("⚠️ 考试已结束, 将强制交卷!")
+                    # 不能在这里直接 calcScore(): 本函数运行在答题区 fragment 内, 会在 fragment 内打开成绩弹窗
                     st.session_state.calcScore = True
-                    calcScore()
+                    st.session_state.forceSubmit = True
+                    st.rerun(scope="app")
                 else:
                     st.session_state.examStartTime = int(time.time())
             elif remainingTime < 900:
@@ -3945,10 +4052,12 @@ def displayTimeCountdown():
             with info1:
                 if remindTimeText != "":
                     st.iframe(remindTimeText, height=94)
-        sql = f"SELECT count(ID) from {st.session_state.examFinalTable} where userAnswer <> ''"
-        acAnswer1 = execute_sql(cur, sql)[0][0]
-        sql = f"SELECT count(ID) from {st.session_state.examFinalTable} where userAnswer = ''"
-        acAnswer2 = execute_sql(cur, sql)[0][0]
+        if answeredCount is None or unansweredCount is None:
+            sql = f"SELECT count(ID) from {st.session_state.examFinalTable} where userAnswer <> ''"
+            answeredCount = execute_sql(cur, sql)[0][0]
+            sql = f"SELECT count(ID) from {st.session_state.examFinalTable} where userAnswer = ''"
+            unansweredCount = execute_sql(cur, sql)[0][0]
+        acAnswer1, acAnswer2 = answeredCount, unansweredCount
         if flagTime:
             info2.metric(label="已答题", value=acAnswer1)
             info3.metric(label="未答题", value=acAnswer2)
@@ -4034,10 +4143,122 @@ def submit_dialog(prompt):
     buttonCancel = st.button("取消")
     if buttonSubmit:
         st.session_state.calcScore = True
-        st.rerun()
+        st.rerun(scope="app")
     elif buttonCancel:
         st.session_state.calcScore = False
-        st.rerun()
+        st.rerun(scope="app")
+
+
+def buildSubmitPrompt():
+    """交卷提示: 列出未作答的题号"""
+    sql = f"SELECT ID from {st.session_state.examFinalTable} where userAnswer = '' order by ID"
+    rows2 = execute_sql(cur, sql)
+    if not rows2:
+        return "你的所有题目均已作答, 确认交卷吗?"
+    unanswered = ", ".join(str(r[0]) for r in rows2)
+    return f"你没有作答的题为:第{unanswered}题, 请检查或直接交卷!"
+
+
+@st.fragment
+def renderExamArea():
+    """答题区(统计/按钮/答题卡/题目)整体渲染: 作答只重绘本区, 不再触发整页 rerun"""
+    headerSlot = st.empty()
+    qcol1, qcol2, qcol3, qcol4 = st.columns(4)
+    sql = "SELECT * from " + st.session_state.examFinalTable + " order by ID"
+    rows = execute_sql(cur, sql)
+    quesCount = len(rows)
+    preButton, nextButton, submitButton = False, False, False
+    #st.write(f"Cur:{st.session_state.curQues} Comp:{st.session_state.flagCompleted}")
+    if st.session_state.flagCompleted:
+        if st.session_state.curQues == 1:
+            preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
+        else:
+            preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
+        if st.session_state.curQues == quesCount:
+            nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
+        else:
+            nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
+        submitButton = qcol1.button("交卷", icon=":material/publish:")
+    elif st.session_state.confirmSubmit:
+        preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
+        nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
+        submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
+    elif st.session_state.curQues == 0:
+        preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
+        nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
+        submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
+    elif st.session_state.curQues == 1:
+        preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
+        nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
+        submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
+    elif st.session_state.curQues == quesCount:
+        preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
+        nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
+        submitButton = qcol1.button("交卷", icon=":material/publish:")
+        st.session_state.flagCompleted = True
+    elif 1 < st.session_state.curQues < quesCount:
+        preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
+        nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
+        submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
+    cardSlot = st.empty()
+    st.divider()
+    if not st.session_state.confirmSubmit:
+        if st.session_state.curQues == 0:
+            currentRow = rows[0]
+        else:
+            sql = f"SELECT * from {st.session_state.examFinalTable} where ID = %s"
+            foundRows = execute_sql(cur, sql, (st.session_state.curQues,))
+            currentRow = foundRows[0] if foundRows else None
+        if currentRow is not None:
+            if st.session_state.goto:
+                st.session_state.goto = False
+                st.write("#### :blue[跳转到指定题号: ]")
+            exam(currentRow)
+        if submitButton:
+            # dialog 由主脚本打开: 在 fragment 内打开 dialog 可能导致弹窗不显示
+            st.session_state.pendingSubmit = True
+            st.rerun(scope="app")
+        preButton, nextButton, submitButton = False, False, False
+    pendingRows = execute_sql(cur, f"SELECT ID, qType from {st.session_state.examFinalTable} where userAnswer = '' order by ID")
+    doneRows = execute_sql(cur, f"SELECT ID, qType from {st.session_state.examFinalTable} where userAnswer <> '' order by ID")
+
+    with headerSlot.container():
+        displayTimeCountdown(len(doneRows), len(pendingRows))
+    with cardSlot.container():
+        iCol1, iCol2 = st.columns(2)
+        typeMap, unansweredIDs, cardIDs, doneIDs = {}, [], [], set()
+        for cardRow in pendingRows:
+            typeMap[cardRow[0]] = cardRow[1]
+            cardIDs.append(cardRow[0])
+            unansweredIDs.append(str(cardRow[0]))
+        for cardRow in doneRows:
+            typeMap[cardRow[0]] = cardRow[1]
+            cardIDs.append(cardRow[0])
+            doneIDs.add(cardRow[0])
+        # 跳转目标一旦作答, 立即清空下拉选中, 避免显示"未作答"这类过期状态
+        chosenCard = st.session_state.get("chosenID")
+        if chosenCard not in cardIDs or chosenCard in doneIDs:
+            st.session_state.chosenID = None
+        cpCount = len(doneRows)
+        if cpCount == quesCount:
+            iCol1.caption(":orange[作答提示: 全部题目已作答]")
+        elif quesCount - cpCount > 40:
+            iCol1.caption(f":blue[作答提示:] :red[你还有{quesCount - cpCount}道题未作答, 请尽快完成]")
+        elif quesCount - cpCount > 0:
+            unansweredText = "、".join(unansweredIDs)
+            iCol1.caption(f":blue[作答提示:] :red[还有{quesCount - cpCount}题未作答(第{unansweredText}题), 可以在👉右侧下拉列表中跳转]")
+        else:
+            iCol1.caption(":red[你还未开始答题]")
+        iCol2.selectbox(
+            ":green[答题卡] :red[[未答题前置排序]]",
+            options=cardIDs,
+            index=None,
+            placeholder="选择题目跳转",
+            format_func=lambda cid: f"第{cid}题 [{typeMap.get(cid, '')}] {'已作答' if cid in doneIDs else '未作答'}",
+            on_change=quesGoto,
+            key="chosenID",
+        )
+
 
 
 @st.fragment
@@ -5573,93 +5794,14 @@ if st.session_state.logged_in:
         if "examFinalTable" in st.session_state and "examName" in st.session_state and not st.session_state.confirmSubmit:
             sql = f"SELECT userName, examName from examresult GROUP BY userName, examName HAVING Count(examName) >= {st.session_state.examLimit} and userName = {st.session_state.userName} and examName = '{st.session_state.examName}'"
             if not execute_sql(cur, sql) or st.session_state.examType == "training":
+                if st.session_state.pop("forceSubmit", False):
+                    st.warning("⚠️ 考试时间已到, 系统已强制交卷")
                 if st.session_state.calcScore:
                     calcScore()
-                for key in st.session_state.keys():
-                    if key.startswith("moption_") or key.startswith("textAnswer_"):
-                        del st.session_state[key]
-                displayTimeCountdown()
-                qcol1, qcol2, qcol3, qcol4 = st.columns(4)
-                sql = "SELECT * from " + st.session_state.examFinalTable + " order by ID"
-                rows = execute_sql(cur, sql)
-                quesCount = len(rows)
-                preButton, nextButton, submitButton = False, False, False
-                #st.write(f"Cur:{st.session_state.curQues} Comp:{st.session_state.flagCompleted}")
-                if st.session_state.flagCompleted:
-                    if st.session_state.curQues == 1:
-                        preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
-                    else:
-                        preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
-                    if st.session_state.curQues == quesCount:
-                        nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
-                    else:
-                        nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
-                    submitButton = qcol1.button("交卷", icon=":material/publish:")
-                elif st.session_state.confirmSubmit:
-                    preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
-                    nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
-                    submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
-                elif st.session_state.curQues == 0:
-                    preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
-                    nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
-                    submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
-                    exam(rows[0])
-                elif st.session_state.curQues == 1:
-                    preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
-                    nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
-                    submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
-                elif st.session_state.curQues == quesCount:
-                    preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
-                    nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
-                    submitButton = qcol1.button("交卷", icon=":material/publish:")
-                    st.session_state.flagCompleted = True
-                elif 1 < st.session_state.curQues < quesCount:
-                    preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
-                    nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
-                    submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
-                iCol1, iCol2 = st.columns(2)
-                completedPack, unansweredIDs, cpCount = [], [], 0
-                sql = f"SELECT ID, qType from {st.session_state.examFinalTable} where userAnswer = '' order by ID"
-                rows3 = execute_sql(cur, sql)
-                for row3 in rows3:
-                    completedPack.append(f"第{row3[0]}题 [{row3[1]}] 未作答")
-                    unansweredIDs.append(str(row3[0]))
-                sql = f"SELECT ID, qType from {st.session_state.examFinalTable} where userAnswer <> '' order by ID"
-                rows3 = execute_sql(cur, sql)
-                for row3 in rows3:
-                    completedPack.append(f"第{row3[0]}题 [{row3[1]}] 已作答")
-                cpCount = len(rows3)
-                if cpCount == quesCount:
-                    iCol1.caption(":orange[作答提示: 全部题目已作答]")
-                elif quesCount - cpCount > 40:
-                    iCol1.caption(f":blue[作答提示:] :red[你还有{quesCount - cpCount}道题未作答, 请尽快完成]")
-                elif quesCount - cpCount > 0:
-                    unansweredText = "、".join(unansweredIDs)
-                    iCol1.caption(f":blue[作答提示:] :red[还有{quesCount - cpCount}题未作答(第{unansweredText}题), 可以在👉右侧下拉列表中跳转]")
-                else:
-                    iCol1.caption(":red[你还未开始答题]")
-                iCol2.selectbox(":green[答题卡] :red[[未答题前置排序]]", completedPack, index=None, placeholder="选择题目跳转", on_change=quesGoto, key="chosenID")
-                st.divider()
-                if (preButton or nextButton or submitButton or st.session_state.goto or st.session_state.flagCompleted) and not st.session_state.confirmSubmit:
-                    sql = f"SELECT * from {st.session_state.examFinalTable} where ID = {st.session_state.curQues}"
-                    row = execute_sql(cur, sql)[0]
-                    if preButton or nextButton or st.session_state.goto or st.session_state.flagCompleted:
-                        if st.session_state.goto:
-                            st.session_state.goto = False
-                            st.write("#### :blue[跳转到指定题号: ]")
-                        exam(row)
-                    if submitButton:
-                        emptyAnswer = "你没有作答的题为:第"
-                        sql = f"SELECT ID from {st.session_state.examFinalTable} where userAnswer = '' order by ID"
-                        rows2 = execute_sql(cur, sql)
-                        for row2 in rows2:
-                            emptyAnswer = emptyAnswer + str(row2[0]) + ", "
-                        if emptyAnswer.endswith(", "):
-                            emptyAnswer = emptyAnswer[:-2] + "题, 请检查或直接交卷!"
-                        else:
-                            emptyAnswer = "你的所有题目均已作答, 确认交卷吗?"
-                        submit_dialog(emptyAnswer)
-                    preButton, nextButton, submitButton = False, False, False
+                # 交卷弹窗由主脚本打开, 避开 fragment 内 dialog
+                if st.session_state.pop("pendingSubmit", False):
+                    submit_dialog(buildSubmitPrompt())
+                renderExamArea()
             elif st.session_state.examType == "exam":
                 st.info("你本场考试已达到次数限制, 无法再次进行, 如有疑问请联系管理员", icon="ℹ️")
         else:

@@ -719,6 +719,8 @@ def _normalizeScopeItems(rawItems, sourceText=""):
     if not isinstance(rawItems, list):
         return result
     for raw in rawItems:
+        if isinstance(raw, str):
+            raw = {"name": raw}
         if not isinstance(raw, dict):
             continue
         name = _toText(raw.get("name"))
@@ -728,7 +730,7 @@ def _normalizeScopeItems(rawItems, sourceText=""):
             "name": name,
             "weight": int(_clamp(_toNumber(raw.get("weight"), 5), 1, 10)),
             "priority": int(_clamp(_toNumber(raw.get("priority"), 3), 1, 10)),
-            "reason": _toText(raw.get("reason")),
+            "reason": _toText(raw.get("reason"), "根据错题频次和错误表现建议重点练习"),
         })
     return result[:10]
 
@@ -770,6 +772,33 @@ def normalizeAbilityProfile(rawProfile, userName, userCName, stationCN, sourceTe
             "suggestedCount": int(_clamp(_toNumber(trainingScope.get("suggestedCount"), 20), 1, 100)),
         },
     }
+
+    if not profile["trainingScope"]["chapters"]:
+        for weak in profile["weakPoints"]:
+            name = _toText(weak.get("name"))
+            if name and _nameInSource(name, sourceText):
+                profile["trainingScope"]["chapters"].append({
+                    "name": name,
+                    "weight": 8,
+                    "priority": 1,
+                    "reason": "错题频次较高，建议重点巩固",
+                })
+
+    if not profile["trainingScope"]["questionTypes"]:
+        fallbackTypes = []
+        for line in re.findall(r"题型分布[:：]\s*([^\n]+)", sourceText):
+            for token in re.split(r"[、,，;；]", line):
+                name = re.sub(r"\d+\s*题\s*$", "", token.strip()).strip()
+                if name and name not in fallbackTypes:
+                    fallbackTypes.append(name)
+        for name in fallbackTypes[:10]:
+            profile["trainingScope"]["questionTypes"].append({
+                "name": name,
+                "weight": 6,
+                "priority": 2,
+                "reason": "来自错题题型分布",
+            })
+
     profile["generatedAt"] = time.strftime("%Y-%m-%d %H:%M:%S")
     profile["reportMarkdown"] = renderAbilityProfileMarkdown(profile)
     return profile
@@ -948,7 +977,8 @@ def wrongBookProfileEvaluateJson_AI(analysisText, AIModelName="通义千问"):
             "- 禁止使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语\n"
             "- overallLevel 只能是：优秀 / 良好 / 合格 / 需加强\n"
             "- overallScore 为 0-100 的数字\n"
-            "- chapters 和 questionTypes 的 name 必须从输入数据中出现过的章节或题型里选择，不要创造新名称\n"
+            "- chapters 和 questionTypes 必须是对象数组，每个对象都要包含 name/weight/priority/reason，不能只输出字符串数组\n"
+            "- chapters 的 name 从输入数据中出现过的章节里选择，questionTypes 的 name 从输入数据的题型分布里选择，不要创造新名称\n"
             "- weight 为 1-10 的数字，priority 为 1-10 的数字，数值越大越优先\n"
             "- sources 中 wrong/unlearned/normal 为 0-1 的小数，分别代表错题巩固、未学习题、普通题库比例\n"
             "- suggestedCount 为 1-100 的整数\n\n"
@@ -1037,13 +1067,15 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
 
 
 AI_ANALYSIS_PROMPT = (
-    "你是考试题库解析助手。题库中已经保存了标准答案，你的任务是解释标准答案，而不是重新判题。\n"
-    "只能依据输入中提供的题干、题型、选项、标准答案、已有解析和背景材料作答。\n"
-    "题干、选项和题库标准答案本身就是解析依据；没有额外背景材料时，不要写“资料未提供明确依据”。\n"
-    "如果输入提供了背景材料或题库依据，应优先引用其中的具体表述；不要引用未提供的法规、国家标准或条款号。\n"
+    "你是考试题库解析助手。题库标准答案是唯一权威答案，你的任务是把标准答案讲清楚，而不是重新判题。\n"
+    "题干、题型、选项和标准答案本身就是解析依据；即使没有额外背景材料，也必须基于这些信息写出实质性解析。\n"
+    "判断题：标准答案为“正确”时，说明题干表述被题库认定为正确，并提炼该表述的核心要求；标准答案为“错误”时，说明题干表述与题库认定不符之处。\n"
+    "选择题：说明正确选项对应题干中的哪类要求，可简要说明其他选项为什么不符合。\n"
+    "填空题：说明答案对应题干中的哪个空或关键要求。\n"
+    "禁止把缺少外部背景材料作为质疑理由；禁止输出“资料未提供明确依据”“无法确定”“无法判断”“没有依据”。\n"
+    "禁止输出【答案存疑】，除非题干中存在与标准答案直接字面矛盾的信息。\n"
+    "解析至少包含一句实质性说明，不要只复述“以题库标准答案为准”。\n"
     "尽量使用客观表述，避免使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
-    "每个判断都要绑定题号或题干关键词，不要输出与输入无关的知识点。\n"
-    "如果认为标准答案可能有误，不要修改答案，只需将 answerCheck 设为“存疑”，并在解析开头写【答案存疑】。\n"
     "只输出一个合法 JSON 对象，不要输出 Markdown 代码块或额外解释。\n"
     "JSON 结构固定如下：\n"
     "{\n"
@@ -1052,7 +1084,7 @@ AI_ANALYSIS_PROMPT = (
     "  \"analysisMarkdown\": \"解析正文\",\n"
     "  \"hasEvidence\": true\n"
     "}\n"
-    "answerCheck 只能是：一致 / 不一致 / 存疑；conclusionAnswer 只用于核对标准答案，不得作为新答案写入题库；hasEvidence 为布尔值。"
+    "answerCheck 只能是：一致 / 不一致 / 存疑；conclusionAnswer 只用于核对标准答案；hasEvidence 表示是否基于题干、选项和标准答案完成了实质解释。"
 )
 
 QUESTION_SOURCE_TABLES = ("questions", "commquestions", "morepractise", "favques")
@@ -1608,6 +1640,104 @@ def getEffectiveChapterRatio(StationCN, qAff, examType, ratioPack=None):
     return getChapterRatio(StationCN, qAff, examType)
 
 
+def _safeChapterRatio(value, default=5):
+    # 章节权重归一: 非法值回退默认, 负数按 0 处理
+    try:
+        ratio = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    if ratio != ratio:  # NaN
+        return float(default)
+    return ratio if ratio > 0 else 0.0
+
+
+def allocateChapterQuota(total, availPack, weightPack):
+    """按章节权重把题量分摊到各章节, 返回 {章节: 题量}, 合计不超过 total 且不超过各章可用题量。
+
+    规则:
+    - 权重视为倍率: 每轮份额 = 权重 * 该章剩余可抽题量, 因此"权重全相同"时退化为按题量比例随机
+    - 某个章节题量不够时, 溢出份额自动流入其他章节(注水法), 不会浪费名额
+    - 权重为 0 的章节只在其他章节都抽满时兜底(与旧的 randomID 末档语义一致)
+    """
+    total = max(int(total or 0), 0)
+    avail = {}
+    for name, count in (availPack or {}).items():
+        if not name:
+            continue
+        count = int(count or 0)
+        if count > 0:
+            avail[name] = count
+    result = {name: 0 for name in avail}
+    if total <= 0 or not avail:
+        return result
+
+    weight = {name: _safeChapterRatio((weightPack or {}).get(name), 5) for name in avail}
+    positive = [weight[n] for n in avail if weight[n] > 0]
+    minWeight = min(positive) if positive else 0.0
+    left = total
+    guard = total + len(avail) + 8
+
+    # 阶段一: 只有"权重高于最低档"的章节才享受抽满保护
+    # 目的: 重要但题量少的章节(如某预案只有 2 题)不被 w*avail 稀释;
+    #       权重全相同时不触发, 退化为纯按题量比例
+    while left > 0 and guard > 0:
+        guard -= 1
+        pool = [n for n in avail if weight[n] > minWeight + 1e-9 and avail[n] > result[n]]
+        if not pool:
+            break
+        wsum = sum(weight[n] if weight[n] > 0 else 1.0 for n in pool)
+        if wsum <= 0:
+            break
+        capped = False
+        for name in sorted(pool, key=lambda x: (-weight[x], x)):
+            single = weight[name] if weight[name] > 0 else 1.0
+            if avail[name] - result[name] <= left * single / wsum:
+                take = avail[name] - result[name]
+                result[name] += take
+                left -= take
+                capped = True
+                break
+        if not capped:
+            break
+
+    # 阶段二: 剩余名额按 权重*剩余题量 分配, 权重全相同时等价于按题量比例随机
+    while left > 0 and guard > 0:
+        guard -= 1
+        normal = [n for n in avail if weight[n] > 0 and avail[n] > result[n]]
+        pool = normal or [n for n in avail if avail[n] > result[n]]
+        if not pool:
+            break
+        shares = {n: (weight[n] if weight[n] > 0 else 1.0) * (avail[n] - result[n]) for n in pool}
+        base = sum(shares.values())
+        if base <= 0:
+            break
+        taken = 0
+        remainders = {}
+        for name in pool:
+            raw = left * shares[name] / base
+            take = min(int(raw), avail[name] - result[name])
+            remainders[name] = raw - int(raw)
+            result[name] += take
+            taken += take
+        left -= taken
+        if left > 0:
+            # 最大余数法补齐, 保证不因取整丢名额
+            for name in sorted(pool, key=lambda n: (-remainders.get(n, 0), n)):
+                if left <= 0:
+                    break
+                if avail[name] - result[name] > 0:
+                    result[name] += 1
+                    left -= 1
+        if taken == 0 and left > 0:
+            # 兜底: 本轮未能分出任何名额, 直接给第一个还有余量的章节
+            for name in pool:
+                if avail[name] - result[name] > 0:
+                    result[name] += 1
+                    left -= 1
+                    break
+    return result
+
+
 # noinspection DuplicatedCode
 def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examRandom, flagNewOnly, ratioPack=None):
     stationPart = normalize_identifier_part(StationCN)
@@ -1687,11 +1817,50 @@ def GenerExam(qAffPack, StationCN, userName, examName, examType, quesType, examR
                         sql = f"INSERT INTO {quotedExamTable}(Question, qOption, qAnswer, qType, qAnalysis, randomID, SourceType, SourceTable, SourceID) VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s)"
                         execute_sql_and_commit(conn2, cur2, sql, (row[0], row[1], row[2], row[3], row[4], randomID, row[5], "commquestions", row[6]))
     CreateExamTable(examFinalTable, examRandom)
+    # 章节名 -> 题源表(非 questions 来源按虚拟章节处理)
+    sourceChapter = {"公共题库": "commquestions", "错题集": "morepractise", "关注题集": "favques"}
+    chapterExpr = ("CASE e.SourceTable "
+                   "WHEN 'commquestions' THEN '公共题库' "
+                   "WHEN 'morepractise' THEN '错题集' "
+                   "WHEN 'favques' THEN '关注题集' "
+                   "ELSE COALESCE(NULLIF(q.chapterName, ''), '未分类') END")
+    weightCache = {}
     for k in quesType:
-        sql = (f"INSERT INTO {quotedExamFinalTable}(Question, qOption, qAnswer, qType, qAnalysis, SourceType, SourceTable, SourceID) "
-               f"SELECT Question, qOption, qAnswer, qType, qAnalysis, SourceType, SourceTable, SourceID from {quotedExamTable} "
-               "where qType = %s order by randomID limit 0, %s")
-        execute_sql_and_commit(conn2, cur2, sql, (k[0], k[1]))
+        qTypeName = k[0]
+        quota = int(k[1] or 0)
+        if quota <= 0:
+            continue
+        # 先统计该题型各章节的可抽题量, 再按权重分摊名额
+        availSql = (f"SELECT {chapterExpr} AS chapterName, COUNT(*) "
+                    f"FROM {quotedExamTable} e "
+                    "LEFT JOIN questions q ON q.ID = e.SourceID AND e.SourceTable = 'questions' "
+                    f"WHERE e.qType = %s GROUP BY {chapterExpr}")
+        availRows = execute_sql(cur2, availSql, (qTypeName,))
+        availPack = {row[0]: int(row[1] or 0) for row in availRows if row[0]}
+        if not availPack:
+            continue
+        weightPack = {}
+        for chapterName in availPack:
+            if chapterName not in weightCache:
+                weightCache[chapterName] = getEffectiveChapterRatio(StationCN, chapterName, examType, ratioPack)
+            weightPack[chapterName] = weightCache[chapterName]
+        allocPack = allocateChapterQuota(quota, availPack, weightPack)
+        for chapterName, chapterQuota in allocPack.items():
+            if chapterQuota <= 0:
+                continue
+            if chapterName in sourceChapter:
+                condSql, condParams = "e.SourceTable = %s", [sourceChapter[chapterName]]
+            elif chapterName == "未分类":
+                condSql = "(e.SourceTable = 'questions' AND (q.chapterName IS NULL OR q.chapterName = ''))"
+                condParams = []
+            else:
+                condSql, condParams = "q.chapterName = %s", [chapterName]
+            sql = (f"INSERT INTO {quotedExamFinalTable}(Question, qOption, qAnswer, qType, qAnalysis, SourceType, SourceTable, SourceID) "
+                   f"SELECT e.Question, e.qOption, e.qAnswer, e.qType, e.qAnalysis, e.SourceType, e.SourceTable, e.SourceID "
+                   f"FROM {quotedExamTable} e "
+                   "LEFT JOIN questions q ON q.ID = e.SourceID AND e.SourceTable = 'questions' "
+                   f"WHERE e.qType = %s AND {condSql} ORDER BY e.randomID LIMIT %s")
+            execute_sql_and_commit(conn2, cur2, sql, tuple([qTypeName] + condParams + [chapterQuota]))
         sql = f"SELECT MAX(id) from {quotedExamFinalTable}"
         auto_id = execute_sql(cur2, sql)[0][0] or 0
         execute_sql_and_commit(conn2, cur2, f"ALTER TABLE {quotedExamFinalTable} AUTO_INCREMENT = {auto_id + 1}")
