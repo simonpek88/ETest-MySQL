@@ -397,7 +397,7 @@ def login_success(result, examType, login_area=None):
     updatePyFileinfo()
     # 生成Badge
     verinfo, verLM, likeCM = getVerInfo()
-    app_version = f'{int(verinfo / 10000)}.{int((verinfo % 10000) / 100)}.{verinfo}'
+    app_version = f'{APP_VERSION}.{verinfo}'
     app_lm = time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))
     gen_badge(conn, cur, [], 'MySQL', APPNAME_EN, app_version, app_lm)
     # 更新登录记录
@@ -627,8 +627,8 @@ def display_pypi():
     cols_limit = 5
     pypi = st.columns(cols_limit)
     badge_pack = ['streamlit', 'pandas', 'folium', 'python-docx', 'openpyxl', 'Pybadges']
-    verinfo, verLM, likeCM = getVerInfo()
-    app_version = f'{int(verinfo / 10000)}.{int((verinfo % 10000) / 100)}.{verinfo}'
+    verinfo, verLM, likeCM = getAppVerInfo()
+    app_version = f'{APP_VERSION}.{verinfo}'
     app_lm = time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))
     gen_badge(conn, cur, badge_pack, db_type, APPNAME_EN, app_version, app_lm)
     badge_pack = ['Python', db_type] + badge_pack
@@ -2695,8 +2695,8 @@ def aboutReadme():
     with open('./README.md', 'r', encoding='utf-8') as file:
         lines = file.readlines()
 
-    verinfo, verLM, likeCM = getVerInfo()
-    app_version = f'{int(verinfo / 10000)}.{int((verinfo % 10000) / 100)}.{verinfo}'
+    verinfo, verLM, likeCM = getAppVerInfo()
+    app_version = f'{APP_VERSION}.{verinfo}'
     app_lm = time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))
     for line in lines:
         if line.startswith("    ![E-Test ver]"):
@@ -4225,20 +4225,42 @@ def displayVisitCounter():
 def displayVisitCounter_static():
     sql = "SELECT pyLM from verinfo where pyFile = 'visitcounter'"
     visitcount = execute_sql(cur, sql)[0][0]
+    sql = "SELECT COUNT(*) FROM users WHERE activeUser = 1"
+    onlinecount = execute_sql(cur, sql)[0][0]
 
-    # 生成徽章样式的访问计数器
-    badge_svg = badge(left_text='访  问  次  数', right_text=f'{visitcount}', right_color='brightgreen')
-    # 将badge_svg包裹在具有居中和缩放样式的<div>标签中
-    centered_and_scaled_badge = f"<div style='display: flex; justify-content: center; transform: scale(1.3);'>{badge_svg}</div>"
-    st.markdown(centered_and_scaled_badge, unsafe_allow_html=True)
+    # 生成徽章样式的访问计数器与在线人数
+    visitBadge = badge(left_text='访  问  次  数', right_text=f'{visitcount}', right_color='brightgreen')
+    onlineBadge = badge(left_text='在  线  人  数', right_text=f'{onlinecount}', right_color='blue')
+    # 两个徽章横向居中并排, 在线人数在访问次数右边
+    centered_and_scaled_badges = (
+        "<div style='display: flex; justify-content: center; align-items: center; gap: 18px; transform: scale(1.3);'>"
+        f"{visitBadge}{onlineBadge}</div>"
+    )
+    st.markdown(centered_and_scaled_badges, unsafe_allow_html=True)
+
+
+_APP_VER_CACHE = None
+
+
+def getAppVerInfo():
+    """返回本次脚本重跑统一的版本信息 (verinfo, verLM, likeCM)。
+
+    首次调用时刷新 pyMC 统计(updatePyFileinfo)并缓存结果,
+    使侧边栏、主页、关于页的 building 显示保持一致。
+    """
+    global _APP_VER_CACHE
+    if _APP_VER_CACHE is None:
+        updatePyFileinfo()
+        _APP_VER_CACHE = getVerInfo()
+    return _APP_VER_CACHE
 
 
 @st.fragment
 def displayAppInfo(txt_height=400):
     infoStr = open("./MyComponentsScript/glowintext.txt", "r", encoding="utf-8").read()
     infoStr = infoStr.replace("软件名称", APPNAME_CN)
-    verinfo, verLM, likeCM = getVerInfo()
-    infoStr = infoStr.replace("软件版本", f"软件版本: {int(verinfo / 10000)}.{int((verinfo % 10000) / 100)}.{int(verinfo / 10)} building {verinfo}")
+    verinfo, verLM, likeCM = getAppVerInfo()
+    infoStr = infoStr.replace("软件版本", f"软件版本: {APP_VERSION} building {verinfo}")
     infoStr = infoStr.replace("更新时间", f"更新时间: {time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))}")
     #infoStr = infoStr.replace("用户评价", f"用户评价: {EMOJI[int(likeCM) - 1][0]} {likeCM} I feel {EMOJI[int(likeCM) - 1][1]}")
     update_type, update_content = get_update_content(f"./CHANGELOG.md")
@@ -4249,8 +4271,8 @@ def displayAppInfo(txt_height=400):
 @st.fragment
 def displayAppInfo_static():
     st.markdown(f"<font face='微软雅黑' color=purple size=16><center>**{APPNAME_CN}**</center></font>", unsafe_allow_html=True)
-    verinfo, verLM, likeCM = getVerInfo()
-    st.markdown(f"<font face='微软雅黑' size=5><center>软件版本: {int(verinfo / 10000)}.{int((verinfo % 10000) / 100)}.{int(verinfo / 10)} building {verinfo}</center></font>", unsafe_allow_html=True)
+    verinfo, verLM, likeCM = getAppVerInfo()
+    st.markdown(f"<font face='微软雅黑' size=5><center>软件版本: {APP_VERSION} building {verinfo}</center></font>", unsafe_allow_html=True)
     st.markdown(f"<font face='微软雅黑' size=3><center>更新时间: {time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))}</center></font>", unsafe_allow_html=True)
     update_type, update_content = get_update_content(f"./CHANGELOG.md")
     st.markdown(f"<font face='微软雅黑' color=blue size=4><center>更新内容: {update_type} - {update_content}</center></font>", unsafe_allow_html=True)
@@ -5713,6 +5735,7 @@ st.logo("./Images/etest-logo.png", icon_image="./Images/exam2.png", size="medium
 
 APPNAME_CN = "调控中心安全生产业务考培系统"
 APPNAME_EN = 'E-Test'
+APP_VERSION = "1.0"
 EMOJI = [["🥺", "very sad!"], ["😣", "bad!"], ["😋", "not bad!"], ["😊", "happy!"], ["🥳", "fab, thank u so much!"]]
 
 selected = None
@@ -5869,14 +5892,14 @@ if st.session_state.logged_in:
                 st.session_state.examRandom = bool(getParam("考试题库每次随机生成", st.session_state.StationCN))
         st.write(f"### 姓名: :orange[{st.session_state.userCName}] 站室: :orange[{st.session_state.StationCN}]")
         st.caption("📢:red[**考试时请不要刷新页面！**]")
-        verinfo, verLM, likeCM = getVerInfo()
-        st.caption(f"Ver.{int(verinfo / 10000)}.{int((verinfo % 10000) / 100)}.{int(verinfo / 10)}")
+        verinfo, verLM, likeCM = getAppVerInfo()
+        st.caption(f"Ver.{APP_VERSION}.{verinfo}")
         #st.caption("**请使用 :red[[登出]] 功能退出页面, 否则会影响下次登录**")
     if selected != "密码重置" and selected != "用户状态" and selected != "操作日志":
         st.session_state.userPwRecheck = False
     if selected == "主页":
         #displayBigTimeCircle()
-        updatePyFileinfo()
+        # 版本统计已由 getAppVerInfo() 在本次重跑内统一刷新
         #displayAppInfo(400)
         displayAppInfo_static()
         display_weather(get_station_ad_code(st.session_state.StationCN))

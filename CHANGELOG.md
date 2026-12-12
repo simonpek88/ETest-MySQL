@@ -5,6 +5,20 @@
 - A.I.试题生成大模型改为本地部署
 - 建立专用知识库
 
+### 版本 1.0.5014 (2026-12-12)
+
+- ✨ 新增
+  - 软件版本号升级为 `1.0`：`etest.py` 新增 `APP_VERSION` 常量，关于页显示「软件版本: 1.0 building 5014」，building 沿用 `getVerInfo()` 原有统计方式
+  - 登录 badge、关于页 badge、README 版本 badge 与侧边栏统一为 `1.0.<building>` 形式
+  - 首页「访问次数」右侧新增「在线人数」徽章，取 `users.activeUser = 1` 的账号数
+
+- 🚀 优化
+  - 更新日志标题统一为 `1.0.xxx`，其中 `xxx` 为该次更新的 building 号，与界面显示的 building 一致
+  - 新增 `getAppVerInfo()`：每次脚本重跑只做一次版本统计并缓存复用，主页不再重复调用 `updatePyFileinfo()`
+
+- 🐞 修复
+  - 修复侧边栏与主页 building 不一致：侧边栏先读取版本号，主页随后调用 `updatePyFileinfo()` 使 `pyMC` 自增，同一次重跑出现两个数字
+
 ### 版本 0.48.505 (2026-12-12)
 
 - ✨ 新增
