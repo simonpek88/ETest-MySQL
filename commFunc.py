@@ -1039,8 +1039,9 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
 AI_ANALYSIS_PROMPT = (
     "你是考试题库解析助手。题库中已经保存了标准答案，你的任务是解释标准答案，而不是重新判题。\n"
     "只能依据输入中提供的题干、题型、选项、标准答案、已有解析和背景材料作答。\n"
-    "不要引用未提供的法规、国家标准或条款号；没有依据时明确写“资料未提供明确依据”。\n"
-    "禁止使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
+    "题干、选项和题库标准答案本身就是解析依据；没有额外背景材料时，不要写“资料未提供明确依据”。\n"
+    "如果输入提供了背景材料或题库依据，应优先引用其中的具体表述；不要引用未提供的法规、国家标准或条款号。\n"
+    "尽量使用客观表述，避免使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
     "每个判断都要绑定题号或题干关键词，不要输出与输入无关的知识点。\n"
     "如果认为标准答案可能有误，不要修改答案，只需将 answerCheck 设为“存疑”，并在解析开头写【答案存疑】。\n"
     "只输出一个合法 JSON 对象，不要输出 Markdown 代码块或额外解释。\n"
@@ -1070,6 +1071,20 @@ def _answer_parts(value):
     return sorted([part for part in re.split(r"[;,]", text) if part])
 
 
+def _extract_option_letters(value):
+    text = _normalize_answer_value(value)
+    return sorted(set(re.findall(r"(?<![A-Z])[A-H](?![A-Z])", text)))
+
+
+def _normalize_judgment(value):
+    text = _toText(value)
+    if "不正确" in text or "错误" in text or "错" in text or _normalize_answer_value(text) in ("B", "F", "FALSE", "0"):
+        return "错误"
+    if "正确" in text or "对" in text or _normalize_answer_value(text) in ("A", "T", "TRUE", "1"):
+        return "正确"
+    return ""
+
+
 def is_answer_consistent(conclusionAnswer, standardAnswer, qType):
     conclusion = _toText(conclusionAnswer)
     standard = _toText(standardAnswer)
@@ -1077,18 +1092,17 @@ def is_answer_consistent(conclusionAnswer, standardAnswer, qType):
     if not conclusion or not standard:
         return False
 
-    judgeMap = {
-        "A": "正确", "T": "正确", "TRUE": "正确", "1": "正确", "正确": "正确", "对": "正确",
-        "B": "错误", "F": "错误", "FALSE": "错误", "0": "错误", "错误": "错误", "错": "错误",
-    }
     if "判断" in qType:
-        return judgeMap.get(_normalize_answer_value(conclusion), "") == judgeMap.get(_normalize_answer_value(standard), "")
+        left = _normalize_judgment(conclusion)
+        right = _normalize_judgment(standard)
+        return bool(left) and left == right
 
-    if "多选" in qType or "选择" in qType:
+    if "多选" in qType or "单选" in qType or "选择" in qType:
+        left = _extract_option_letters(conclusion)
+        right = _extract_option_letters(standard)
+        if left and right:
+            return left == right
         return _answer_parts(conclusion) == _answer_parts(standard)
-
-    if "单选" in qType:
-        return _normalize_answer_value(conclusion) == _normalize_answer_value(standard)
 
     if "填空" in qType:
         return _normalize_answer_value(conclusion) == _normalize_answer_value(standard)

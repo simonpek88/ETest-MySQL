@@ -36,8 +36,7 @@ import project_rag
 import regFunc
 import regUI
 from commFunc import (GenerAdaptiveExam, GenerExam, _read_master_key,
-                      aiAnalysisJson_AI, contains_forbidden_ai_words,
-                      deepseek_AI, deepseek_AI_GenerQues,
+                      aiAnalysisJson_AI, deepseek_AI, deepseek_AI_GenerQues,
                       delete_question_analysis, distributeSourceCounts,
                       ensureUserAbilityProfileTable, examEvaluateJson_AI,
                       execute_sql, execute_sql_and_commit, fibJudgeJson_AI,
@@ -3791,28 +3790,20 @@ def exam(row):
                 st.error(analysisResult["_error"])
             else:
                 analysisText = analysisResult.get("analysisMarkdown", "")
-                answerOk = (
-                    analysisResult.get("answerCheck") == "一致"
-                    and is_answer_consistent(analysisResult.get("conclusionAnswer"), standardAnswer, row[4])
-                )
-                risky = (
-                    analysisResult.get("answerCheck") == "存疑"
-                    or not analysisResult.get("hasEvidence", False)
-                    or contains_forbidden_ai_words(analysisText)
-                    or "资料未提供明确依据" in analysisText
-                    or "【答案存疑】" in analysisText
+                answerOk = is_answer_consistent(
+                    analysisResult.get("conclusionAnswer"), standardAnswer, row[4]
                 )
                 if not canManageAnalysis:
                     st.info("以下内容由 AI 临时生成，仅供学习参考，不会保存到题库。")
                 if not answerOk:
                     st.warning("提示：本次 AI 分析与题库标准答案不一致，请以题库标准答案为准。")
-                if risky:
-                    st.warning("本次 AI 解析存在存疑或无明确依据内容，未自动保存。")
+                elif "【答案存疑】" in analysisText or analysisResult.get("answerCheck") == "存疑":
+                    st.info("AI 对题库答案提出了疑问，但本次结论答案与题库标准答案一致，按规则可保存。")
 
                 st.subheader(f":orange[解析 标准答案: :green[[{standardAnswer}]]]", divider="gray")
                 st.markdown(analysisText)
 
-                if canManageAnalysis and flagAIUpdate and not risky and answerOk and row[4] != "简答题":
+                if canManageAnalysis and flagAIUpdate and answerOk and row[4] != "简答题":
                     if sourceTable and sourceID:
                         if save_question_analysis(sourceTable, sourceID, analysisText, AIModelLabel):
                             st.toast("A.I.答案解析内容已更新至题库")
@@ -3821,7 +3812,7 @@ def exam(row):
                             st.warning("题库中已有人工解析，AI 解析未覆盖。")
                     else:
                         st.warning("当前题目缺少来源信息，AI 解析未入库。")
-                elif canManageAnalysis and row[4] == "简答题" and answerOk and not risky:
+                elif canManageAnalysis and row[4] == "简答题" and answerOk:
                     st.info("简答题不自动入库，如需保存请由管理员人工确认。")
         if buttonDelAnalysis:
             delAnalysis(row)
