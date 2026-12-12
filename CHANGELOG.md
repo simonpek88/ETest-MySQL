@@ -5,6 +5,20 @@
 - A.I.试题生成大模型改为本地部署
 - 建立专用知识库
 
+### 版本 1.0.5034 (2026-12-12)
+
+- ✨ 新增
+  - 新增 `app/ui/demo.py`：AI 判题演示、练习评测演示、知识库 Q&A（含 RAG）共 12 个函数
+  - 新增 `app/services/export.py`：考试成绩 Excel、题库 Word、答题记录 Excel 导出共 5 个函数
+  - 新增 `app/audit.py`：关键操作日志写入（keyactionlog 表）
+
+- 🚀 优化
+  - `etest.py` 由 6020 行降至 5169 行（重构起点 6142 行）
+  - 清理 `etest.py` 19 个、`app/ui/common.py` 3 个失效导入（docx 子模块、pybadges、xlsxwriter、AI 模型调用器等）
+
+- 🐞 修复
+  - 补齐 `app/audit.py` 搬迁时遗漏的 `session()` 连接获取
+
 ### 版本 1.0.5033 (2026-12-12)
 
 - ✨ 新增

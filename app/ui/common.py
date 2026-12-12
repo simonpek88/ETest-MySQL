@@ -7,7 +7,6 @@
 import base64
 import hashlib
 import hmac
-import importlib.metadata
 import json
 import os
 import re
@@ -18,9 +17,9 @@ from pybadges import badge
 from streamlit_extras.metric_cards import style_metric_cards
 from streamlit_javascript import st_javascript
 
-from app.config import APP_VERSION, LOGIN_TOKEN_TTL
+from app.config import LOGIN_TOKEN_TTL
 from app.db import session
-from app.paths import CHANGELOG_FILE, COMPONENTS, DEMO, LICENSE_FILE, README_FILE
+from app.paths import CHANGELOG_FILE, COMPONENTS, DEMO, LICENSE_FILE
 from app.state import K
 from commFunc import _read_master_key, execute_sql, updateActionUser
 from gd_weather import get_city_weather
