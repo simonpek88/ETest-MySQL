@@ -1807,11 +1807,16 @@ def displayUserRanking():
     if boardType == "站室榜" and int(rows[0][2]) > 0:
         if heatmap == "Pydeck":
             data = []
+            sql = """
+                SELECT c.Latitude, c.Longitude
+                FROM stations s
+                JOIN hf_cn_city c ON s.location_id = c.Location_ID
+                WHERE s.Station = %s
+            """
             for row in rows:
-                sql = f"SELECT lat, lng, Station from stations where Station = '{row[0]}'"
-                tmpTable = execute_sql(cur, sql)
+                tmpTable = execute_sql(cur, sql, (row[0],))
                 for i in range(int(row[2])):
-                    data.append([round(tmpTable[0][0] / 100, 2), round(tmpTable[0][1] / 100, 2)])
+                    data.append([tmpTable[0][0], tmpTable[0][1]])
             chart_data = pd.DataFrame(data, columns=["lat", "lng"],)
             st.pydeck_chart(
                 pdk.Deck(
@@ -1850,10 +1855,14 @@ def displayUserRanking():
             heatData = []
             sql = "SELECT StationCN, sum(userRanking) as Ranking from users GROUP BY StationCN having Ranking > 0 order by Ranking DESC"
             rows = execute_sql(cur, sql)
-            sql = f"SELECT lat, lng, Station from stations where Station = '{rows[0][0]}'"
-            row = execute_sql(cur, sql)[0]
-            lat = round(row[0] / 100, 2)
-            lng = round(row[1] / 100, 2)
+            sql = """
+                SELECT c.Latitude, c.Longitude
+                FROM stations s
+                JOIN hf_cn_city c ON s.location_id = c.Location_ID
+                WHERE s.Station = %s
+            """
+            row = execute_sql(cur, sql, (rows[0][0],))[0]
+            lat, lng = row[0], row[1]
             m = None
             if maptype == "OpenStreetMap":
                 m = folium.Map(location=[lat, lng], zoom_start=11, TileLayer="OpenStreetMap", control_scale=True)
@@ -1866,10 +1875,8 @@ def displayUserRanking():
                     control_scale=True,
                     )
             for row in rows:
-                sql = f"SELECT lat, lng from stations where Station = '{row[0]}'"
-                row2 = execute_sql(cur, sql)[0]
-                lat = round(row2[0] / 100, 2)
-                lng = round(row2[1] / 100, 2)
+                row2 = execute_sql(cur, sql, (row[0],))[0]
+                lat, lng = row2[0], row2[1]
                 iframe = folium.IFrame(f"{row[0]} 刷题{row[1]}道")
                 popup = folium.Popup(iframe, min_width=120, max_width=300)
                 icon = folium.features.CustomIcon(
@@ -3937,6 +3944,8 @@ def addStation():
     flagSuccess = False
     # 创建一个空的区域用于放置界面元素
     itemArea = st.empty()
+    provinceOptions = [r[0] for r in execute_sql(cur,
+        "SELECT DISTINCT Adm1_Name_ZH FROM hf_cn_city WHERE ISO_3166_1 = 'CN' AND Adm1_Name_ZH IS NOT NULL ORDER BY Adm1_Name_ZH")]
     with itemArea.container():
         # 输入站室名称
         sn = st.text_input("站室名称", value="")
@@ -3944,15 +3953,28 @@ def addStation():
         sn = sn.replace("\n", "").replace("\t", "").strip()
         stationTable = f"setup_{normalize_identifier_part(sn)}"
         quotedStationTable = quote_identifier(stationTable)
+        province = st.selectbox("所在省/直辖市", provinceOptions, index=None, placeholder="请选择")
+        locationMap = {}
+        if province:
+            locations = execute_sql(cur, """
+                SELECT Location_ID, Location_Name_ZH, AD_code
+                FROM hf_cn_city
+                WHERE ISO_3166_1 = 'CN' AND Adm1_Name_ZH = %s
+                ORDER BY Location_ID
+            """, (province,))
+            locationMap = {f"{r[1]}（{r[2]}）": r[0] for r in locations}
+        locationLabel = st.selectbox("所在城市/区县", list(locationMap), index=None, placeholder="请先选择省份") if province and locationMap else None
         if sn:
             # 添加按钮
             buttonSubmit = st.button("添加站室名称")
-            if buttonSubmit:
+            if buttonSubmit and not locationLabel:
+                st.warning("请选择所在城市/区县，用于天气和地图定位")
+            elif buttonSubmit:
                 # 查询站室名称是否已存在
                 sql = "SELECT ID from stations where Station = %s"
                 if not execute_sql(cur, sql, (sn,)):
-                    sql = "INSERT INTO stations(Station) VALUES(%s)"
-                    execute_sql_and_commit(conn, cur, sql, (sn,))
+                    sql = "INSERT INTO stations(Station, location_id) VALUES(%s, %s)"
+                    execute_sql_and_commit(conn, cur, sql, (sn, locationMap[locationLabel]))
                     flagSuccess = True
                     # 清空区域
                     itemArea.empty()
@@ -4899,7 +4921,21 @@ def displayUserManual():
     st.markdown(pdf_display, unsafe_allow_html=True)
 
 
+def get_station_ad_code(station):
+    sql = """
+        SELECT c.AD_code
+        FROM stations s
+        JOIN hf_cn_city c ON s.location_id = c.Location_ID
+        WHERE s.Station = %s
+    """
+    row = execute_sql(cur, sql, (station,))
+    return str(row[0][0]) if row and row[0][0] else None
+
+
 def display_weather(city_code):
+    if not city_code:
+        st.warning("当前站室未配置天气城市编码")
+        return
     weather_info = get_city_weather(city_code)
     if weather_info:
         st.markdown(f"#### {weather_info['city']} - 实时天气")
@@ -4926,7 +4962,7 @@ def ENCYPassword():
         st.markdown(f"**加密后的密码为: {enc_pwd}**")
 
 
-global APPNAME_CN, APPNAME_EN, EMOJI, STATIONPACK, CITYCODE
+global APPNAME_CN, APPNAME_EN, EMOJI, STATIONPACK
 conn = get_connection()
 cur = conn.cursor()
 _ensure_question_audit_column(conn, cur)
@@ -4936,7 +4972,6 @@ st.logo("./Images/etest-logo2.png", icon_image="./Images/exam2.png", size="mediu
 APPNAME_CN = "调控中心安全生产业务考试系统"
 APPNAME_EN = 'E-Test'
 EMOJI = [["🥺", "very sad!"], ["😣", "bad!"], ["😋", "not bad!"], ["😊", "happy!"], ["🥳", "fab, thank u so much!"]]
-CITYCODE = {'北京站': '110113', '天津站': '120116', '总控室': '120116', '调控中心': '120116', '武清站': '120114'}
 
 selected = None
 if "logged_in" not in st.session_state:
@@ -5095,7 +5130,7 @@ if st.session_state.logged_in:
         updatePyFileinfo()
         #displayAppInfo(400)
         displayAppInfo_static()
-        display_weather(CITYCODE[st.session_state.StationCN])
+        display_weather(get_station_ad_code(st.session_state.StationCN))
         st.divider()
         #displayVisitCounter()
         displayVisitCounter_static()
