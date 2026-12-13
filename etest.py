@@ -34,7 +34,8 @@ from app.ui.settings import (dbBackup, dboutput, ensureAIModelSubParams,
                              updateAIModelSetting)
 from app.ui.study import studyinfo, userRanking, wrongBookAnalysis
 from app.ui.training import (page_generate, recommendedQuestions,
-                             smartTraining, specialPractice, trainingDashboard)
+                             saveTrainingResult, smartTraining, specialPractice,
+                             trainingDashboard)
 from app.audit import updateKeyAction
 
 # cSpell:ignoreRegExp /[^\s]{16,}/
@@ -198,7 +199,7 @@ def score_dialog(userScore, passScore, correctCount, wrongCount):
         st.subheader("考试结果: :red[未通过] 🤪")
         st.snow()
     if st.session_state[K.examType] == "training":
-        st.write("练习模式成绩不计入记录")
+        st.write("练习模式成绩不计入考试记录, 已计入培训效果看板")
     if st.session_state[K.examType] == "exam" and st.session_state[K.calcScore]:
         sql = ("INSERT INTO examresult(userName, userCName, examScore, examDate, examPass, examName) "
                "VALUES(%s, %s, %s, %s, %s, %s)")
@@ -294,6 +295,8 @@ def calcScore():
                                            (row[2], row[3], row[1], row[6],
                                             st.session_state[K.trainingID]))
     wrongCount = len(rows) - correctCount
+    if st.session_state[K.examType] == "training":
+        saveTrainingResult(userScore, passScore, correctCount, wrongCount, len(rows))
     if st.session_state[K.calcScore]:
         score_dialog(userScore, passScore, correctCount, wrongCount)
 

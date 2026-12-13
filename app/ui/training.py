@@ -18,6 +18,47 @@ from commFunc import (GenerAdaptiveExam, GenerExam, distributeSourceCounts,
 from commModules import getStationCNALL, reviseQues
 
 
+def ensureTrainingResultTable():
+    # 每次练习交卷记一条完整记录, 不依赖 studyinfo 是否已学过该题
+    conn, cur = session()
+    sql = """CREATE TABLE IF NOT EXISTS trainingresult (
+                ID INT NOT NULL AUTO_INCREMENT,
+                userName INT NOT NULL,
+                userCName VARCHAR(100),
+                StationCN VARCHAR(100),
+                trainingID VARCHAR(32) NOT NULL COMMENT '练习批次ID',
+                examName VARCHAR(200),
+                examDate INT NOT NULL COMMENT '交卷时间戳(秒)',
+                questionCount INT NOT NULL DEFAULT 0,
+                correctCount INT NOT NULL DEFAULT 0,
+                wrongCount INT NOT NULL DEFAULT 0,
+                examScore INT NOT NULL DEFAULT 0,
+                passScore INT NOT NULL DEFAULT 0,
+                flagPass TINYINT NOT NULL DEFAULT 0,
+                PRIMARY KEY (ID),
+                UNIQUE KEY uk_trainingresult_session (trainingID, userName),
+                KEY idx_trainingresult_station (StationCN),
+                KEY idx_trainingresult_user (userName),
+                KEY idx_trainingresult_date (examDate)
+             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"""
+    execute_sql_and_commit(conn, cur, sql)
+
+
+def saveTrainingResult(userScore, passScore, correctCount, wrongCount, questionCount):
+    ensureTrainingResultTable()
+    conn, cur = session()
+    trainingID = st.session_state.get(K.trainingID) or time.strftime('%Y%m%d%H%M%S', time.localtime())
+    sql = ("INSERT IGNORE INTO trainingresult(userName, userCName, StationCN, trainingID, examName, "
+           "examDate, questionCount, correctCount, wrongCount, examScore, passScore, flagPass) "
+           "VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)")
+    execute_sql_and_commit(conn, cur, sql,
+                           (st.session_state[K.userName], st.session_state[K.userCName],
+                            st.session_state[K.StationCN], trainingID,
+                            st.session_state.get(K.examName, "练习题库"), int(time.time()),
+                            questionCount, correctCount, wrongCount, userScore, passScore,
+                            1 if userScore >= passScore else 0))
+
+
 def buildProfileTrainingParams(profile, stationCN, userName):
     # 个人画像 → training组卷参数, 只读取画像, 不修改用户画像
     _, cur = session()
@@ -597,6 +638,7 @@ def trainingDashboard():
     st.caption("以个人练习、错题收敛和学习覆盖为主, 不考试化统计；可按站室和时间范围查看培训重点。")
 
     ensureUserAbilityProfileTable()
+    ensureTrainingResultTable()
     stationOptions = getStationCNALL(flagALL=True)
     if st.session_state[K.userType] == "supervisor":
         selectedStation = st.session_state[K.StationCN]
@@ -617,6 +659,12 @@ def trainingDashboard():
     else:
         studyWhere = stationWhere
         studyParams = list(stationParams)
+
+    resultWhere = "" if selectedStation == "全站" else " and tr.StationCN = %s"
+    resultParams = [] if selectedStation == "全站" else [selectedStation]
+    if rangeText in daysMap:
+        resultWhere += " and tr.examDate >= %s"
+        resultParams.append(cutoff)
 
     sql = ("SELECT COUNT(*), COUNT(DISTINCT si.userName), COUNT(DISTINCT si.chapterName) "
            "from studyinfo si JOIN users u on si.userName = u.userName where 1 = 1" + studyWhere)
@@ -644,12 +692,29 @@ def trainingDashboard():
         profileCount = int(rows[0][0] or 0)
         avgScore = float(rows[0][1] or 0)
 
+    sql = ("SELECT COUNT(*), COUNT(DISTINCT tr.userName), AVG(tr.examScore), SUM(tr.flagPass) "
+           "from trainingresult tr where 1 = 1" + resultWhere)
+    rows = execute_sql(cur, sql, tuple(resultParams))
+    practiceCount, practiceUsers, avgPracticeScore, practicePassCount = (0, 0, 0.0, 0)
+    if rows:
+        practiceCount = int(rows[0][0] or 0)
+        practiceUsers = int(rows[0][1] or 0)
+        avgPracticeScore = float(rows[0][2] or 0)
+        practicePassCount = int(rows[0][3] or 0)
+
     mcol1, mcol2, mcol3, mcol4, mcol5 = st.columns(5)
     mcol1.metric("学习记录", learnCount)
     mcol2.metric("活跃员工", activeUsers)
     mcol3.metric("覆盖章节", coveredChapters)
     mcol4.metric("错题数", wrongCount)
     mcol5.metric("高频错题", stubbornCount)
+
+    pcol1, pcol2, pcol3, pcol4, pcol5 = st.columns(5)
+    pcol1.metric("练习场次", practiceCount)
+    pcol2.metric("练习人数", practiceUsers)
+    pcol3.metric("练习平均分", f"{avgPracticeScore:.1f}")
+    pcol4.metric("练习合格次数", practicePassCount)
+    pcol5.metric("练习合格率", f"{practicePassCount / practiceCount * 100:.1f}%" if practiceCount else "-")
 
     sql = ("SELECT si.chapterName, COUNT(*) as learn_count, COUNT(DISTINCT si.userName) as user_count "
            "from studyinfo si JOIN users u on si.userName = u.userName where 1 = 1" + studyWhere +
@@ -670,13 +735,39 @@ def trainingDashboard():
         st.markdown("### 高频薄弱章节")
         st.dataframe(pd.DataFrame(rows, columns=["章节", "错题数", "错误频次合计"]), hide_index=True, width="stretch")
 
+    sql = ("SELECT tr.StationCN, tr.userName, tr.userCName, tr.examName, tr.examDate, "
+           "tr.questionCount, tr.correctCount, tr.wrongCount, tr.examScore, tr.passScore, tr.flagPass "
+           "from trainingresult tr where 1 = 1" + resultWhere +
+           " ORDER BY tr.examDate DESC LIMIT 20")
+    rows = execute_sql(cur, sql, tuple(resultParams))
+    if rows:
+        st.markdown("### 最近练习交卷记录")
+        table = []
+        for row in rows:
+            table.append({
+                "站室": row[0] or "",
+                "用户编码": row[1],
+                "姓名": row[2] or "",
+                "练习名称": row[3] or "",
+                "交卷时间": datetime.datetime.fromtimestamp(int(row[4])).strftime("%Y-%m-%d %H:%M"),
+                "题数": int(row[5] or 0),
+                "答对": int(row[6] or 0),
+                "答错": int(row[7] or 0),
+                "得分": int(row[8] or 0),
+                "合格线": int(row[9] or 0),
+                "结果": "合格" if row[10] else "不合格",
+            })
+        st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch")
+
     sql = ("SELECT u.userName, u.userCName, u.StationCN, "
            "COALESCE(s.learn_count, 0), COALESCE(w.wrong_count, 0), COALESCE(w.stubborn_count, 0), "
-           "p.overallLevel, p.overallScore, s.last_time "
+           "p.overallLevel, p.overallScore, s.last_time, "
+           "COALESCE(t.practice_count, 0), t.last_practice "
            "from users u "
            "LEFT JOIN (SELECT userName, COUNT(*) learn_count, MAX(startTime) last_time FROM studyinfo GROUP BY userName) s on u.userName = s.userName "
            "LEFT JOIN (SELECT userName, COUNT(*) wrong_count, SUM(CASE WHEN WrongTime >= 3 THEN 1 ELSE 0 END) stubborn_count FROM morepractise WHERE WrongTime >= 1 GROUP BY userName) w on u.userName = w.userName "
            "LEFT JOIN user_ability_profile p on u.userName = p.userName "
+           "LEFT JOIN (SELECT userName, COUNT(*) practice_count, MAX(examDate) last_practice FROM trainingresult GROUP BY userName) t on u.userName = t.userName "
            "where 1 = 1" + wrongWhere +
            " ORDER BY stubborn_count DESC, wrong_count DESC, learn_count DESC, u.userName")
     rows = execute_sql(cur, sql, tuple(wrongParams))
@@ -686,6 +777,8 @@ def trainingDashboard():
         for row in rows:
             lastTime = row[8]
             lastText = datetime.datetime.fromtimestamp(int(lastTime)).strftime("%Y-%m-%d") if lastTime else ""
+            lastPractice = row[10]
+            lastPracticeText = datetime.datetime.fromtimestamp(int(lastPractice)).strftime("%Y-%m-%d") if lastPractice else ""
             table.append({
                 "用户编码": row[0],
                 "姓名": row[1],
@@ -696,6 +789,8 @@ def trainingDashboard():
                 "画像等级": row[6] or "",
                 "画像分": row[7] if row[7] is not None else 0,
                 "最近学习": lastText,
+                "练习场次": int(row[9] or 0),
+                "最近练习": lastPracticeText,
             })
         st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch")
 

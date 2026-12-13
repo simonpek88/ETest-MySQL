@@ -29,7 +29,8 @@ from Crypto import Random
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad, unpad
 
-from app.db import session as db_session
+from mysql_pool import get_connection
+
 from app.paths import BACKUP_DIR, ROOT, SALT_FILE
 
 # 路径常量统一由 app.paths 提供（以项目根目录为基准，不写死绝对路径）
@@ -196,8 +197,7 @@ def _gzip_decompress_reader(fin):
 # ---------------------------------------------------------------------------
 
 def _get_db_conn():
-    conn, _ = db_session()
-    return conn
+    return get_connection()
 
 
 def _read_key(conn, keyname):
