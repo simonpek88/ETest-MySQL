@@ -48,7 +48,7 @@ def render_violation_demo():
     st.caption("上传现场照片或选用内置样本，点击“开始识别”查看违章标注图与清单。"
                "本页为演示用途，识别结果仅供参考，不作为正式考核或执法依据。")
 
-    with st.expander("识别范围（6 类违章）", expanded=False):
+    with st.expander("识别范围（10 类违章/隐患）", expanded=False):
         for name, severity, rule in VIOLATION_TYPES:
             st.markdown(f"- **{name}**（{severity}）：{rule}")
 
@@ -121,5 +121,5 @@ def render_violation_demo():
                 st.markdown(f"**判定依据**：{item['evidence']}")
                 st.markdown(f"**整改建议**：{item['suggestion']}")
     else:
-        st.success("未发现上述 6 类明显违章。")
+        st.success("未发现上述 10 类明显违章或隐患。")
     st.info(result.get("summary", "无总结。"))
