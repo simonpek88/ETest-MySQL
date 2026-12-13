@@ -1,0 +1,9 @@
+# 任务完成检查
+
+- 无 pytest/unittest/CI/lint/format 强制配置。`Test/` 下 5 个 `_test_*.py` 是手工场景脚本（无 `def test_`），不是自动化测试。
+- 旧文档提到的 `.git/check.py` / `check_sql.py` / `verify_move.py` / `calltest.py` 当前仓库中不存在，不能作为完成条件。
+- 改动后最低验证：`python -X utf8 -c "import etest"`；或 `python -X utf8 -m py_compile etest.py`；本地 `streamlit run etest.py` 冒烟。
+- 涉及组卷/答题时运行 `Test/` 下场景脚本；涉及备份时用 `python -X utf8 db_tool.py backup`，看到 `备份完成：...sql.enc（xxx KB）` 即成功。
+- 提交前 `git status` 确认：`mysql_pool.py`、`.key.salt`、`.mysql.cnf`、`ID_Photos/`、`ExamResult/` 等敏感/生成文件未被提交。
+- 版本徽章由 `gen_badges.py` 生成，随发布更新；发布前同步 `CHANGELOG.md` 与 README badge。
+- 详细运行口径见 `mem:suggested_commands`，项目结构见 `mem:project-overview`。
