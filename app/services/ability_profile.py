@@ -103,13 +103,18 @@ def renderAbilityProfileMarkdown(profile):
         "",
         f"**能力等级**：{_toText(data.get('overallLevel'), '未评估')}",
         f"**能力得分**：{_toText(data.get('overallScore'), '0')}",
+    ]
+    modelName = _toText(data.get("modelName"))
+    if modelName:
+        lines.append(f"**分析模型**：{modelName}")
+    lines.extend([
         f"**更新时间**：{_toText(data.get('generatedAt'), '未知')}",
         "",
         _toText(data.get("summary"), "暂无总体评价。"),
         "",
         "### 优势项",
         "",
-    ]
+    ])
     if strengths:
         for item in strengths:
             if not isinstance(item, dict):
@@ -236,9 +241,13 @@ def getUserAbilityProfile(userName):
         "overallLevel": _toText(row[3]),
         "overallScore": row[4],
         "summary": _toText(row[5]),
-        "reportMarkdown": _toText(row[7]) or renderAbilityProfileMarkdown(profile),
         "generatedAt": str(row[8]),
     })
+    reportMarkdown = _toText(row[7])
+    # 旧报告由旧模板渲染, 不含"分析模型"行; 有模型名时按当前模板重渲染
+    if not reportMarkdown or (profile.get("modelName") and "分析模型" not in reportMarkdown):
+        reportMarkdown = renderAbilityProfileMarkdown(profile)
+    profile["reportMarkdown"] = reportMarkdown
     return profile
 
 

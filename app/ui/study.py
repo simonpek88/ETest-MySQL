@@ -20,7 +20,8 @@ from streamlit_timeline import st_timeline
 from app.audit import updateKeyAction
 from app.db import session
 from app.paths import CERT_IMAGES, FONTS, IMAGES, ensure_dir
-from app.state import K
+from app.state import K, canUseOpenRouter
+from app.services.openrouter_models import getOpenRouterModels, refreshOpenRouterModels
 from app.ui.demo import demo3_format_answer
 from app.ui.training import buildProfileDataSourceText
 from app.services.ai_judge import wrongBookProfileEvaluateJson_AI
@@ -670,16 +671,36 @@ def wrongBookAnalysis():
 
     st.subheader(":orange[A.I. 个人能力画像]", divider="rainbow")
     st.caption("数据来源: 错题集为主, 融合学习记录、题型设置、积分和考试辅助数据; 画像按员工唯一编号覆盖保存, 不保留历史画像")
-    col1, col2 = st.columns([1, 3])
+    modelOptions = ["通义千问", "Kimi", "DeepSeek"]
+    if canUseOpenRouter():
+        modelOptions.append("OpenRouter")
+    col1, col2 = st.columns([2, 3])
     with col1:
-        AIModelName = st.radio("选择分析模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False, key="wrong_book_ai_model")
+        AIModelName = st.radio("选择分析模型", modelOptions, horizontal=False, key="wrong_book_ai_model")
+        if AIModelName == "OpenRouter":
+            orModels = getOpenRouterModels()
+            orModel = st.selectbox("OpenRouter 模型", list(orModels.keys()), key="wrong_book_or_model")
+            if st.button("刷新模型列表", key="wrong_book_or_refresh", help="重新获取 OpenRouter 最新模型"):
+                refreshOpenRouterModels()
+                st.rerun()
+            AIModelName = f"OpenRouter / {orModels[orModel]}"
     with col2:
         st.markdown("**分析依据**: 错题章节、题型、题干、标准答案、用户答案、错误频次及已有解析为主；学习记录、题型设置、积分和考试结果作为辅助。\n\n点击“生成/更新画像”后，A.I. 返回结构化 JSON，系统保存画像并以 Markdown 展示。")
 
     savedProfile = getUserAbilityProfile(st.session_state[K.userName])
     if savedProfile:
-        with st.expander("已保存的个人能力画像", expanded=False):
-            st.caption(f"更新时间: {savedProfile.get('generatedAt', '未知')}")
+        with st.expander("已保存的个人能力画像", expanded=False, key="saved_ability_profile"):
+            st.html(
+                "<style>"
+                ".st-key-saved_ability_profile p, "
+                ".st-key-saved_ability_profile li "
+                "{font-size:1.15rem!important;line-height:1.85!important}"
+                "</style>"
+            )
+            savedModelName = savedProfile.get("modelName") or "未知模型"
+            st.markdown(
+                f"**分析模型**：{savedModelName}　　**更新时间**：{savedProfile.get('generatedAt', '未知')}"
+            )
             st.markdown(savedProfile.get("reportMarkdown", ""))
 
     if not st.button("生成/更新画像", type="primary", key="wrong_book_analyze"):
@@ -777,12 +798,21 @@ def wrongBookAnalysis():
     mcol3.metric("错误频次合计", totalTimes)
     mcol4.metric("高频错题(>=3)", stubbornTotal)
     st.title("错题章节 / 频次汇总")
+    st.html(
+        "<style>"
+        ".st-key-wrong_book_chapter_text textarea "
+        "{font-size:1.1rem!important;line-height:1.7!important}"
+        "</style>"
+    )
     st.text_area("错题详情", value=summary + "\n\n" + "\n\n".join(chapterLines), height=300, key="wrong_book_chapter_text", label_visibility="collapsed")
 
     with st.spinner(f"正在使用 :red[{AIModelName}] 生成个人能力画像..."):
         profileJson = wrongBookProfileEvaluateJson_AI(analysisText, AIModelName)
     if not profileJson:
-        st.error("画像生成失败, 请检查对应模型的 API 密钥配置或稍后重试")
+        if AIModelName.startswith("OpenRouter / "):
+            st.error("画像生成失败, 请检查 OpenRouter 配置和配额")
+        else:
+            st.error("画像生成失败, 请检查对应模型的 API 密钥配置或稍后重试")
         return
     if profileJson.get("_error"):
         st.error(profileJson.get("_error"))

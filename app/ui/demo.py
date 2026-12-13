@@ -12,7 +12,8 @@ from streamlit_extras.metric_cards import style_metric_cards
 
 import project_rag
 from app.db import session
-from app.state import K
+from app.state import K, canUseOpenRouter
+from app.services.openrouter_models import getOpenRouterModels, refreshOpenRouterModels
 from app.services.ai_judge import (examEvaluateJson_AI, fibJudgeJson_AI,
                                    shortAnswerJudgeJson_AI)
 from commFunc import execute_sql
@@ -107,7 +108,17 @@ def demo3():
     _, cur = session()
     st.subheader(":orange[A.I. 练习评测]", divider="rainbow")
     st.caption("数据来源: 练习评测样本; A.I. 返回结构化 JSON, 页面以 Markdown 展示强项与弱项 (Demo)")
-    AIModelName = st.radio("选择评测模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False, key="demo3_model")
+    modelOptions = ["通义千问", "Kimi", "DeepSeek"]
+    if canUseOpenRouter():
+        modelOptions.append("OpenRouter")
+    AIModelName = st.radio("选择评测模型", modelOptions, horizontal=False, key="demo3_model")
+    if AIModelName == "OpenRouter":
+        orModels = getOpenRouterModels()
+        orModel = st.selectbox("OpenRouter 模型", list(orModels.keys()), key="demo3_or_model")
+        if st.button("刷新模型列表", key="demo3_or_refresh", help="重新获取 OpenRouter 最新模型"):
+            refreshOpenRouterModels()
+            st.rerun()
+        AIModelName = f"OpenRouter / {orModels[orModel]}"
     st.markdown("**评测依据**: 题型、题干、选项、标准答案、用户答案、判题结果及已有解析。\n\n点击“开始评测”将整份练习卷和用户每题是否正确发送给 A.I.")
     if not st.button("开始评测", type="primary"):
         return
@@ -178,7 +189,10 @@ def demo3():
     with st.spinner(f"正在使用 :red[{AIModelName}] 评测整份练习卷..."):
         result = examEvaluateJson_AI(examText, AIModelName)
     if not result:
-        st.error("评测失败, 请检查对应模型的 API 密钥配置或稍后重试")
+        if AIModelName.startswith("OpenRouter / "):
+            st.error("评测失败, 请检查 OpenRouter 配置和配额")
+        else:
+            st.error("评测失败, 请检查对应模型的 API 密钥配置或稍后重试")
         return
     if result.get("_error"):
         st.error(result.get("_error"))

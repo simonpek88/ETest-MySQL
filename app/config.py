@@ -10,7 +10,7 @@
 
 APPNAME_CN = "调控中心安全生产业务考培系统"
 APPNAME_EN = "E-Test"
-APP_VERSION = "1.10"
+APP_VERSION = "1.15"
 
 # 关于页评分文案，按星级（1-5）索引，顺序不可调整
 EMOJI = [

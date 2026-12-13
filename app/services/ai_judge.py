@@ -567,16 +567,8 @@ def examEvaluateJson_AI(examText, AIModelName="通义千问"):
 
 def wrongBookProfileEvaluateJson_AI(analysisText, AIModelName="通义千问"):
     # 错题集能力画像模块: 接收错题汇总文本, 返回严格 JSON 结构化画像
-    # AIModelName 可选: 通义千问(默认) / Kimi / DeepSeek
+    # AIModelName 可选: 通义千问(默认) / Kimi / DeepSeek / OpenRouter / <model-id>
     try:
-        modelConf = {
-            "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
-            "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
-            "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
-        }
-        conf = modelConf.get(AIModelName)
-        if not conf:
-            return {"_error": f"不支持的模型: {AIModelName}"}
         prompt = (
             "你是一名有经验的培训辅导老师。我会提供某位学员的多源学习数据，可能包括：错题汇总、学习记录、个人题型设置、积分和考试辅助数据。\n"
             "请以错题和学习行为为主，考试数据仅作辅助参考；基于给定数据生成个人能力画像，用于后续设置练习范围。\n\n"
@@ -616,13 +608,31 @@ def wrongBookProfileEvaluateJson_AI(analysisText, AIModelName="通义千问"):
         return {"_error": f"【错误】{AIModelName} 能力画像生成失败: {e}"}
 
 
+def _openRouterErrorHint(error):
+    """按 OpenRouter 返回的错误类型给出针对性提示，避免误导用户检查配额。"""
+    message = str(error).lower()
+    if "404" in message or "no longer available" in message or "no provider" in message:
+        return "；该模型已下线或无可用供应商，请在模型列表中选择其他模型"
+    if "401" in message or "invalid api key" in message or "authentication" in message:
+        return "；请检查 OpenRouter API Key 配置"
+    if "402" in message or "429" in message or "insufficient" in message or "quota" in message or "credit" in message:
+        return "；OpenRouter 账户余额或配额不足，请充值后重试"
+    return "；请检查 OpenRouter 配置和配额"
+
+
 def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel="", thinking=False):
     modelConf = {
         "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
         "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
         "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
+        "OpenRouter": {"key": "openrouter", "base_url": "https://openrouter.ai/api/v1", "model": ""},
     }
-    conf = modelConf.get(AIModelName)
+    # AIModelName 形如 "OpenRouter / qwen/qwen4-max" 时, 拆出厂商与具体 model id
+    providerName = AIModelName
+    if AIModelName.startswith("OpenRouter / "):
+        providerName = "OpenRouter"
+        useModel = AIModelName.split(" / ", 1)[1]
+    conf = modelConf.get(providerName)
     if not conf:
         return {"_error": f"不支持的模型: {AIModelName}"}
 
@@ -630,20 +640,23 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
     try:
         aikey = getEncryptKeys(conf["key"])
         client = OpenAI(api_key=aikey, base_url=conf["base_url"])
+        resolvedModel = _toText(useModel, conf["model"])
+        if not resolvedModel:
+            raise ValueError("OpenRouter 未指定有效模型")
         requestArgs = {
-            "model": _toText(useModel, conf["model"]),
+            "model": resolvedModel,
             "messages": [
                 {"role": "system", "content": systemPrompt},
                 {"role": "user", "content": content},
             ],
-            "temperature": 1 if AIModelName == "Kimi" else 0.1,
+            "temperature": 1 if providerName == "Kimi" else 0.1,
             "stream": False,
         }
-        if AIModelName == "通义千问":
+        if providerName == "通义千问":
             requestArgs["response_format"] = {"type": "json_object"}
             if thinking:
                 requestArgs["extra_body"] = {"enable_thinking": True}
-        if AIModelName == "DeepSeek":
+        if providerName == "DeepSeek":
             requestArgs["extra_body"] = {
                 "thinking": {"type": "enabled" if thinking else "disabled"},
                 "reasoning_effort": "high" if thinking else "none",
@@ -666,7 +679,8 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
         raise lastError
     except Exception as e:
         logging.error(f"An error occurred while generating {errorLabel} JSON with {AIModelName}: {e}")
-        return {"_error": f"【错误】{AIModelName} {errorLabel}生成失败: {e}"}
+        hint = _openRouterErrorHint(e) if providerName == "OpenRouter" else ""
+        return {"_error": f"【错误】{AIModelName} {errorLabel}生成失败: {e}{hint}"}
     finally:
         if client is not None:
             try:
