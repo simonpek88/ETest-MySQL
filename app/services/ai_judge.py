@@ -18,13 +18,20 @@ from commFunc import (_clamp, _normalizeEnum, _toNumber, _toText,
 
 
 AI_ANALYSIS_PROMPT = (
-    "你是考试题库解析助手。题库标准答案是唯一权威答案，你的任务是把标准答案讲清楚，而不是重新判题。\n"
-    "题干、题型、选项和标准答案本身就是解析依据；即使没有额外背景材料，也必须基于这些信息写出实质性解析。\n"
-    "判断题：标准答案为“正确”时，说明题干表述被题库认定为正确，并提炼该表述的核心要求；标准答案为“错误”时，说明题干表述与题库认定不符之处。\n"
-    "选择题：说明正确选项对应题干中的哪类要求，可简要说明其他选项为什么不符合。\n"
+    "你是考试题库解析助手。题库标准答案用于核对结论，不得推翻；但解释必须从题干、选项和背景材料中找依据，不能以标准答案本身作为理由。\n"
+    "【写作顺序】先给出依据（材料原文或题干事实），再落到正确选项。禁止用“与题库标准答案一致”“根据题库标准答案”“标准答案为X所以选X”作为解释。\n"
+    "【题型处理】\n"
+    "判断题：标准答案为“正确”时，提炼题干表述的核心要求；为“错误”时，指出与题库认定不符之处。\n"
+    "选择题：说明正确选项对应题干中的哪类要求，并逐项说明干扰项为何不符。\n"
     "填空题：说明答案对应题干中的哪个空或关键要求。\n"
-    "禁止把缺少外部背景材料作为质疑理由；禁止输出“资料未提供明确依据”“无法确定”“无法判断”“没有依据”。\n"
+    "【背景材料的使用规则】\n"
+    "- 提供了【背景材料或题库依据】时，优先引用其中内容作答，在相关句末用「依据：文件名 v版本 §条款号」标注。干扰项也要依据材料说明错在哪里，例如某数值在材料中对应的是另一种参数。\n"
+    "- 若材料与题库标准答案冲突，以题库标准答案为准，不输出【答案存疑】，并在末尾注明资料条款与题库答案存在差异。\n"
+    "- 未提供背景材料时：参数记忆类题目（数值、编号、距离等）说明该题考查设备参数、给出题库标准答案，不要编造推理过程；理解类题目依据题干与选项的语义关系说明。\n"
+    "【禁止】\n"
+    "禁止“数值偏高/偏低”“不符合标准答案”这类没有具体依据的判断。\n"
     "禁止输出【答案存疑】，除非题干中存在与标准答案直接字面矛盾的信息。\n"
+    "禁止“资料未提供明确依据”“无法确定”“无法判断”“没有依据”等推诿表述。\n"
     "解析至少包含一句实质性说明，不要只复述“以题库标准答案为准”。\n"
     "尽量使用客观表述，避免使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
     "只输出一个合法 JSON 对象，不要输出 Markdown 代码块或额外解释。\n"
@@ -39,7 +46,29 @@ AI_ANALYSIS_PROMPT = (
 )
 
 
+# 盲测: 不提供题库标准答案, 由 A.I. 依据题干/选项/背景材料独立判断
+AI_ANALYSIS_BLIND_PROMPT = (
+    "你是一名安全生产培训试题解析老师。你没有被告知标准答案，请仅依据题干、选项和提供的背景材料独立判断，不要猜测题库预设答案。\n"
+    "【判断与写作要求】\n"
+    "- 先给出判断依据（优先引用背景材料中的具体内容），再给出你认定的答案。\n"
+    "- 提供了背景材料时，在相关句末用「依据：文件名 v版本 §条款号」标注；背景材料只是参考，若不足以判断就基于题干与选项的语义关系说明，不要编造条款。\n"
+    "- 选择题：逐项说明各选项为何符合或不符合题干要求；判断题：判断表述并要求提炼其核心要求；填空题：说明每个空应填什么及理由。\n"
+    "- 禁止“与标准答案一致”“根据题库答案”这类表述——你看不到标准答案。\n"
+    "- 禁止“资料未提供明确依据”“无法确定”“无法判断”“没有依据”等推诿表述；禁止“数值偏高/偏低”这类没有具体依据的判断。\n"
+    "- 尽量使用客观表述，避免“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
+    "只输出一个合法 JSON 对象，不要输出 Markdown 代码块或额外解释。\n"
+    "JSON 结构固定如下：\n"
+    "{\n"
+    "  \"conclusionAnswer\": \"你依据材料独立判断的答案\",\n"
+    "  \"analysisMarkdown\": \"解析正文\",\n"
+    "  \"hasEvidence\": true\n"
+    "}\n"
+    "conclusionAnswer 格式：单选题填选项字母如 A；多选题填多个字母如 A,B；判断题填“正确”或“错误”；填空题按空顺序用分号分隔。"
+)
+
+
 QUESTION_SOURCE_TABLES = ("questions", "commquestions", "morepractise", "favques")
+DOUBTABLE_SOURCES = ("questions", "commquestions")
 
 
 AI_ANALYSIS_FORBIDDEN_WORDS = ("完全", "无任何", "严格遵循", "确保")
@@ -75,7 +104,12 @@ def _answer_parts(value):
 
 def _extract_option_letters(value):
     text = _normalize_answer_value(value)
-    return sorted(set(re.findall(r"(?<![A-Z])[A-H](?![A-Z])", text)))
+    letters = set(re.findall(r"(?<![A-Z])[A-H](?![A-Z])", text))
+    # 题库选择题答案存的是数字索引(0=A,1=B...); 盲测 A.I. 返回字母, 统一成字母比较
+    for part in re.split(r"[;,]", text):
+        if part.isdigit() and int(part) < 8:
+            letters.add(chr(65 + int(part)))
+    return sorted(letters)
 
 
 def _normalize_judgment(value):
@@ -112,28 +146,35 @@ def is_answer_consistent(conclusionAnswer, standardAnswer, qType):
     return False
 
 
-def build_ai_analysis_content(question, options, qType, standardAnswer, qid="", chapter="", existingAnalysis="", context=""):
+def build_ai_analysis_content(question, options, qType, standardAnswer, qid="", chapter="", existingAnalysis="",
+                              context="", include_answer=True, include_existing=True):
     lines = [
         f"【题号】{_toText(qid, '未知')}",
         f"【题型】{_toText(qType, '未知')}",
         f"【章节】{_toText(chapter, '未提供')}",
         f"【题目】{_toText(question)}",
         f"【选项】{_toText(options, '无')}",
-        f"【题库标准答案】{_toText(standardAnswer, '未提供')}",
-        f"【已有解析】{_toText(existingAnalysis, '无')}",
-        f"【背景材料或题库依据】{_toText(context, '未提供')}",
     ]
+    # 盲测时不泄露题库答案与已有解析, 避免 A.I. 据此回推
+    if include_answer:
+        lines.append(f"【题库标准答案】{_toText(standardAnswer, '未提供')}")
+    if include_existing:
+        lines.append(f"【已有解析】{_toText(existingAnalysis, '无')}")
+    # 关闭 RAG 时不输出该字段, 避免"未提供"字样干扰模型; 开启时才附带检索到的条款
+    if _toText(context).strip():
+        lines.append(f"【背景材料或题库依据】{_toText(context)}")
     return "\n".join(lines)
 
 
 def aiAnalysisJson_AI(question, options, qType, standardAnswer, qid="", chapter="", existingAnalysis="",
-                      context="", AIModelName="通义千问", useModel="", thinking=False):
+                      context="", AIModelName="通义千问", useModel="", thinking=False, blind=False):
     content = build_ai_analysis_content(
-        question, options, qType, standardAnswer, qid, chapter, existingAnalysis, context
+        question, options, qType, standardAnswer, qid, chapter, existingAnalysis, context,
+        include_answer=not blind, include_existing=not blind,
     )
     raw = _callAIModelJson(
         AIModelName,
-        AI_ANALYSIS_PROMPT,
+        AI_ANALYSIS_BLIND_PROMPT if blind else AI_ANALYSIS_PROMPT,
         content,
         "答案解析",
         useModel=useModel or None,
@@ -142,15 +183,50 @@ def aiAnalysisJson_AI(question, options, qType, standardAnswer, qid="", chapter=
     if raw.get("_error"):
         return raw
 
-    return {
+    conclusion = _toText(raw.get("conclusionAnswer"))
+    # 盲测时 A.I. 可能返回选项内容(如"1.0 MPa")而非字母, 按选项列表映射成字母
+    qtype_text = _toText(qType)
+    if blind and any(k in qtype_text for k in ("选择", "单选", "多选")):
+        conclusion = _map_answer_to_option_letter(conclusion, options)
+    result = {
         "answerCheck": _normalizeEnum(
             raw.get("answerCheck"), ("一致", "不一致", "存疑"), "存疑", "答案一致性"
         ),
-        "conclusionAnswer": _toText(raw.get("conclusionAnswer")),
+        "conclusionAnswer": conclusion,
         "analysisMarkdown": _toText(raw.get("analysisMarkdown")),
         "hasEvidence": bool(raw.get("hasEvidence", False)),
         "_model": _toText(raw.get("_model"), AIModelName),
+        "_blind": bool(blind),
     }
+    # 盲测下 A.I. 看不到题库答案, 它自评的 answerCheck 无意义, 由调用方代码对比
+    if blind:
+        result["answerCheck"] = ""
+    return result
+
+
+def _map_answer_to_option_letter(answer, options):
+    """选择题盲测: A.I. 返回字母则原样保留; 返回选项文本则映射成字母。"""
+    text = _toText(answer).strip()
+    if not text:
+        return text
+    # 已是纯字母(单选 A / 多选 A,B)则直接返回
+    parts = [p.strip() for p in re.split(r"[;；,，]", text) if p.strip()]
+    if all(re.fullmatch(r"[A-H]", p) for p in parts):
+        return ",".join(parts)
+    # 按选项文本匹配
+    opt_list = [o.strip() for o in re.split(r"[;；,，]", _toText(options))]
+    normalized = [_normalize_answer_value(o) for o in opt_list]
+    letters = []
+    for part in parts:
+        key = _normalize_answer_value(part)
+        idx = -1
+        for i, opt in enumerate(normalized):
+            if opt and (key == opt or key in opt or opt in key):
+                idx = i
+                break
+        if idx >= 0:
+            letters.append(chr(65 + idx))
+    return ",".join(letters) if letters else text
 
 
 def normalize_question_source_table(sourceTable):
@@ -179,6 +255,30 @@ def save_question_analysis(sourceTable, sourceID, analysisText, modelName=""):
     content = marker + "\n" + _toText(analysisText)
     sql = f"UPDATE {source} SET qAnalysis = %s WHERE ID = %s"
     return execute_sql_and_commit(conn2, cur2, sql, (content, sourceID))
+
+
+def save_doubt_analysis(sourceTable, sourceID, aiAnswer, standardAnswer, modelName=""):
+    """盲测存疑: 写入固定存疑文案并置 doubtFlag=1, 不改变审核状态。
+
+    仅 questions / commquestions 支持标记; 其它表写入文案但不置标记。
+    已有人工作答解析时不覆盖。
+    """
+    conn2, cur2 = session()
+    source = normalize_question_source_table(sourceTable)
+    if not source or not sourceID:
+        return False
+    if "【人工解析】" in get_question_analysis(source, sourceID):
+        return False
+    marker = (
+        f"【存疑｜AI 依据 RAG 判断答案为 {_toText(aiAnswer, '未给出')}，"
+        f"与题库答案 {_toText(standardAnswer, '未给出')} 不一致，存疑｜"
+        f"{_toText(modelName, 'AI')}｜{time.strftime('%Y-%m-%d %H:%M')}】"
+    )
+    if source in DOUBTABLE_SOURCES:
+        sql = f"UPDATE {source} SET qAnalysis = %s, doubtFlag = 1 WHERE ID = %s"
+    else:
+        sql = f"UPDATE {source} SET qAnalysis = %s WHERE ID = %s"
+    return execute_sql_and_commit(conn2, cur2, sql, (marker, sourceID))
 
 
 def delete_question_analysis(sourceTable, sourceID):

@@ -436,6 +436,26 @@ def _ensure_question_audit_column(conn, cur):
                 f"ALTER TABLE {table} ADD KEY idx_auditStatus (auditStatus)")
 
 
+def _ensure_question_doubt_column(conn, cur):
+    """题库表幂等升级：questions / commquestions 增加 AI 盲测存疑标记列。"""
+    for table in ("questions", "commquestions"):
+        row = execute_sql(cur,
+            "SELECT COUNT(*) FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND COLUMN_NAME='doubtFlag'",
+            (table,))
+        if not row or not row[0][0]:
+            execute_sql_and_commit(conn, cur,
+                f"ALTER TABLE {table} ADD COLUMN doubtFlag TINYINT(1) NOT NULL "
+                "DEFAULT 0 COMMENT 'AI盲测存疑标记'")
+        idx = execute_sql(cur,
+            "SELECT COUNT(*) FROM information_schema.STATISTICS "
+            "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND INDEX_NAME='idx_doubtFlag'",
+            (table,))
+        if not idx or not idx[0][0]:
+            execute_sql_and_commit(conn, cur,
+                f"ALTER TABLE {table} ADD KEY idx_doubtFlag (doubtFlag)")
+
+
 @st.fragment
 def actionQuesModify(row):
     option = []
@@ -486,8 +506,9 @@ def _advance_ques_review(remaining):
 
 
 def quesModify():
-    """站室/公共题库审核：只载入未审核题目，通过或修改后即变为已审核。"""
+    """站室/公共题库审核：载入未审核题目及 AI 盲测存疑题目。"""
     conn, cur = session()
+    _ensure_question_doubt_column(conn, cur)
     st.subheader(":green[试题审核]", divider="blue")
     st.markdown(
         "<style>"
@@ -498,11 +519,12 @@ def quesModify():
     _init_ques_review_state()
     state = st.session_state[K.ques_review]
 
+    review_where = "(auditStatus='未审核' OR doubtFlag=1)"
     stat_rows = execute_sql(cur,
-        "SELECT 'questions', COUNT(*) FROM questions WHERE auditStatus='未审核' "
-        "UNION ALL SELECT 'commquestions', COUNT(*) FROM commquestions WHERE auditStatus='未审核'")
+        f"SELECT 'questions', COUNT(*) FROM questions WHERE {review_where} "
+        f"UNION ALL SELECT 'commquestions', COUNT(*) FROM commquestions WHERE {review_where}")
     stat = {r[0]: r[1] for r in stat_rows}
-    st.caption(f"待审核：站室题库 {stat.get('questions', 0)} 道 / 公共题库 {stat.get('commquestions', 0)} 道")
+    st.caption(f"待复核（未审核+存疑）：站室题库 {stat.get('questions', 0)} 道 / 公共题库 {stat.get('commquestions', 0)} 道")
 
     table_choice = st.selectbox("选择题库", ["站室题库", "公共题库"],
                                 index=0 if state["table"] == "questions" else 1,
@@ -521,8 +543,8 @@ def quesModify():
     chapter = ""
     if tablename == "questions":
         stations = [r[0] for r in execute_sql(cur,
-            "SELECT DISTINCT StationCN FROM questions "
-            "WHERE auditStatus='未审核' AND StationCN IS NOT NULL ORDER BY StationCN")]
+            f"SELECT DISTINCT StationCN FROM questions "
+            f"WHERE {review_where} AND StationCN IS NOT NULL ORDER BY StationCN")]
         station = st.selectbox("站室", [""] + stations, key="qrev_station")
         if state["station"] != station:
             state["station"] = station
@@ -530,8 +552,8 @@ def quesModify():
             state["index"] = 0
             if K.qrev_chapter in st.session_state:
                 del st.session_state[K.qrev_chapter]
-        chapter_sql = ("SELECT DISTINCT chapterName FROM questions "
-                       "WHERE auditStatus='未审核' AND chapterName IS NOT NULL")
+        chapter_sql = (f"SELECT DISTINCT chapterName FROM questions "
+                       f"WHERE {review_where} AND chapterName IS NOT NULL")
         chapter_params = []
         if station:
             chapter_sql += " AND StationCN=%s"
@@ -545,8 +567,8 @@ def quesModify():
 
     list_params = []
     if tablename == "questions":
-        sql = ("SELECT ID, Question, qOption, qAnswer, qType, qAnalysis, StationCN, chapterName, SourceType "
-               "FROM questions WHERE auditStatus='未审核'")
+        sql = ("SELECT ID, Question, qOption, qAnswer, qType, qAnalysis, StationCN, chapterName, SourceType, doubtFlag "
+               f"FROM questions WHERE {review_where}")
         if station:
             sql += " AND StationCN=%s"
             list_params.append(station)
@@ -554,9 +576,9 @@ def quesModify():
             sql += " AND chapterName=%s"
             list_params.append(chapter)
     else:
-        sql = ("SELECT ID, Question, qOption, qAnswer, qType, qAnalysis, SourceType "
-               "FROM commquestions WHERE auditStatus='未审核'")
-    sql += " ORDER BY ID"
+        sql = ("SELECT ID, Question, qOption, qAnswer, qType, qAnalysis, SourceType, doubtFlag "
+               f"FROM commquestions WHERE {review_where}")
+    sql += " ORDER BY doubtFlag DESC, ID"
     rows = execute_sql(cur, sql, tuple(list_params))
     if state["index"] >= len(rows):
         state["index"] = max(0, len(rows) - 1)
@@ -568,10 +590,13 @@ def quesModify():
     row = rows[idx]
     qid = row[0]
     key = f"qrev_{tablename}_{qid}"
-    st.caption(f"第 {idx + 1} / {len(rows)} 条　ID={qid}　状态=未审核")
+    doubt_index = 9 if tablename == "questions" else 7
+    is_doubt = bool(row[doubt_index])
+    status_label = "已审核 · 【存疑待复核】" if is_doubt else "未审核"
+    st.caption(f"第 {idx + 1} / {len(rows)} 条　ID={qid}　状态={status_label}")
     st.caption(f"站室: {row[6]}　章节: {row[7]}　来源: {row[8]}" if tablename == "questions"
                else f"公共题库　来源: {row[6]}")
-    st.caption("通过：仅改审核状态；保存并审核：保存修改、清空解析并改为已审核")
+    st.caption("通过：改审核状态并清除存疑标记；保存并审核：保存修改、清空解析、改为已审核并清除存疑标记")
 
     st.text_area("题目", value=row[1] or "", key=f"{key}_q")
     st.text_area("选项(分号分隔)", value=row[2] or "", height=100, key=f"{key}_o")
@@ -582,12 +607,12 @@ def quesModify():
     c1, c2, c3, c4 = st.columns(4)
     if c1.button("通过", key=f"{key}_pass"):
         execute_sql_and_commit(conn, cur,
-            f"UPDATE {tablename} SET auditStatus='已审核' WHERE ID=%s", (qid,))
+            f"UPDATE {tablename} SET auditStatus='已审核', doubtFlag=0 WHERE ID=%s", (qid,))
         _advance_ques_review(len(rows) - 1)
         st.rerun()
     if c2.button("保存并审核", type="primary", key=f"{key}_save"):
         execute_sql_and_commit(conn, cur,
-            f"UPDATE {tablename} SET Question=%s, qOption=%s, qAnswer=%s, qAnalysis='', auditStatus='已审核' WHERE ID=%s",
+            f"UPDATE {tablename} SET Question=%s, qOption=%s, qAnswer=%s, qAnalysis='', auditStatus='已审核', doubtFlag=0 WHERE ID=%s",
             (st.session_state[f"{key}_q"], st.session_state[f"{key}_o"],
              st.session_state[f"{key}_a"], qid))
         clearModifyQues(qid, tablename, row[1:5])

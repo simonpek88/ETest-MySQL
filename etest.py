@@ -13,7 +13,8 @@ from commModules import reviseQues
 
 from app.services.ai_judge import (aiAnalysisJson_AI, delete_question_analysis,
                                    get_question_analysis, is_answer_consistent,
-                                   save_question_analysis)
+                                   save_doubt_analysis, save_question_analysis)
+from app.services.rag_client import retrieve_context
 from app.config import APP_VERSION, LOGIN_TOKEN_KEY
 from app.db import session
 from app.paths import COMPONENTS, IMAGES
@@ -601,6 +602,17 @@ def exam(row):
             st.session_state[K.ai_applied_provider_index] = selectedProviderIndex
             st.session_state[K.ai_applied_sub_index] = selectedSubIndex
 
+        # RAG 开关: 首次用 setup_ 表默认值初始化, 之后本次会话内可随时切换便于对比
+        if K.analysis_rag not in st.session_state:
+            st.session_state[K.analysis_rag] = bool(
+                getParam("RAG检索背景材料", st.session_state[K.StationCN])
+            )
+        st.toggle(
+            "RAG 背景检索",
+            key=K.analysis_rag,
+            help="开启后从北京站 SOP 检索相关条款作为 A.I. 解析背景材料；关闭则只依据题干和标准答案。可随时切换对比。",
+        )
+
         with col1:
             if existingAnalysis:
                 buttonAnalysis = st.button("显示答案解析")
@@ -630,10 +642,22 @@ def exam(row):
             st.subheader(f"标准答案：{standardAnswer}", divider="gray")
             st.markdown(existingAnalysis)
         elif buttonAnalysis and AIModelFamily:
+            useRAG = bool(st.session_state.get(K.analysis_rag, False))
+            ragContext, ragRefs = "", []
+            if useRAG:
+                with st.spinner("正在检索北京站操作规程..."):
+                    ragContext, ragRefs = retrieve_context(row[1], chapter="")
+                if ragRefs:
+                    st.caption(f":blue[RAG 已启用 · 盲测] 本次检索到 {len(ragRefs)} 条 SOP 条款，A.I. 将依据材料独立判断，不提供题库答案。")
+                else:
+                    st.caption(":orange[RAG 已启用 · 盲测，但未检索到相关条款] A.I. 将仅依据题干独立判断。")
+            else:
+                st.caption(":gray[RAG 已关闭] 本次提供题库标准答案，仅作参考解析。")
             with st.spinner(f"正在使用 {AIModelLabel} 生成解析..."):
                 analysisResult = aiAnalysisJson_AI(
                     row[1], option, row[4], standardAnswer,
                     qid=row[0], existingAnalysis=existingAnalysis,
+                    context=ragContext, blind=useRAG,
                     AIModelName=AIModelFamily, useModel=AIModelValue, thinking=AIModelThinking,
                 )
             if analysisResult.get("_error"):
@@ -645,8 +669,11 @@ def exam(row):
                 if not canManageAnalysis:
                     st.info("以下内容由 AI 临时生成，仅供学习参考，不会保存到题库。")
                 if not answerOk:
-                    st.warning("提示：本次 AI 分析与题库标准答案不一致，请以题库标准答案为准。")
-                elif "【答案存疑】" in analysisText or analysisResult.get("answerCheck") == "存疑":
+                    if useRAG:
+                        st.warning("【存疑】A.I. 依据 RAG 独立判断的答案与题库标准答案不一致将标记存疑入库，等待复核；学员仍按题库标准答案学习。")
+                    else:
+                        st.warning("提示：本次 AI 分析与题库标准答案不一致，请以题库标准答案为准。")
+                elif not useRAG and ("【答案存疑】" in analysisText or analysisResult.get("answerCheck") == "存疑"):
                     st.info("AI 对题库答案提出了疑问，但本次结论答案与题库标准答案一致，按规则可保存。")
 
                 st.subheader(
@@ -654,32 +681,56 @@ def exam(row):
                     divider="gray",
                 )
                 st.markdown(analysisText)
+                if ragRefs:
+                    with st.expander(f"本次引用的 SOP 条款（{len(ragRefs)}）", expanded=False):
+                        for ref in ragRefs:
+                            header = f"**{ref.get('source', '')}"
+                            if ref.get("version"):
+                                header += f" v{ref['version']}"
+                            if ref.get("clause"):
+                                header += f" §{ref['clause']}"
+                            st.markdown(header + "**")
+                            st.caption(ref.get("text", "")[:600])
 
-                if canManageAnalysis and flagAIUpdate and answerOk and row[4] != "简答题":
-                    if sourceTable and sourceID:
+                def _sync_exam_and_state(savedAnalysis, toastText):
+                    execute_sql_and_commit(
+                        conn, cur,
+                        f"UPDATE {st.session_state[K.examFinalTable]} SET qAnalysis = %s WHERE ID = %s",
+                        (savedAnalysis, row[0]),
+                    )
+                    updateCachedAnalysis(row[0], savedAnalysis)
+                    if K.deleted_analysis_keys in st.session_state:
+                        st.session_state[K.deleted_analysis_keys].discard(analysisKey)
+                    st.session_state[K.last_ai_analysis] = {
+                        "qid": row[0],
+                        "sourceID": sourceID,
+                        "standardAnswer": standardAnswer,
+                        "aiAnswer": aiAnswer,
+                        "analysis": savedAnalysis,
+                        "model": AIModelLabel,
+                    }
+                    st.toast(toastText)
+
+                if canManageAnalysis and flagAIUpdate and row[4] != "简答题" and sourceTable and sourceID:
+                    if answerOk:
+                        # 一致: 正常存 AI 解析
                         if save_question_analysis(sourceTable, sourceID, analysisText, AIModelLabel):
-                            savedAnalysis = get_question_analysis(sourceTable, sourceID)
-                            execute_sql_and_commit(
-                                conn, cur,
-                                f"UPDATE {st.session_state[K.examFinalTable]} SET qAnalysis = %s WHERE ID = %s",
-                                (savedAnalysis, row[0]),
+                            _sync_exam_and_state(
+                                get_question_analysis(sourceTable, sourceID),
+                                "A.I.答案解析内容已更新至题库",
                             )
-                            updateCachedAnalysis(row[0], savedAnalysis)
-                            if K.deleted_analysis_keys in st.session_state:
-                                st.session_state[K.deleted_analysis_keys].discard(analysisKey)
-                            st.session_state[K.last_ai_analysis] = {
-                                "qid": row[0],
-                                "sourceID": sourceID,
-                                "standardAnswer": standardAnswer,
-                                "aiAnswer": aiAnswer,
-                                "analysis": savedAnalysis,
-                                "model": AIModelLabel,
-                            }
-                            st.toast("A.I.答案解析内容已更新至题库")
                         else:
                             st.warning("题库中已有人工解析，AI 解析未覆盖。")
-                    else:
-                        st.warning("当前题目缺少来源信息，AI 解析未入库。")
+                    elif useRAG:
+                        # 盲测不一致: 存疑入库, 不改审核状态
+                        if save_doubt_analysis(sourceTable, sourceID, aiAnswer, standardAnswer, AIModelLabel):
+                            _sync_exam_and_state(
+                                get_question_analysis(sourceTable, sourceID),
+                                "已标记存疑入库，等待管理员复核",
+                            )
+                        else:
+                            st.warning("题库中已有人工解析，未标记存疑。")
+                    # 关闭 RAG 的不一致: 不入库
                 elif canManageAnalysis and row[4] == "简答题" and answerOk:
                     st.info("简答题不自动入库，如需保存请由管理员人工确认。")
         if buttonDelAnalysis:

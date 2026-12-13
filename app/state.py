@@ -101,5 +101,7 @@ class K:
     project_qa_messages = "project_qa_messages"
     project_qa_mode = "project_qa_mode"
     project_rag_messages = "project_rag_messages"
+    # 练习解析 RAG 开关（会话级，便于即时对比）
+    analysis_rag = "analysis_rag"
     # 参数缓存
     paramCache = "paramCache"
