@@ -11,6 +11,7 @@ Windows PowerShell / cmd，工作目录 = 项目根；中文路径建议加 `-X 
 - 最低语法校验：`python -X utf8 -m py_compile etest.py`；导入冒烟：`python -X utf8 -c "import etest"`。
 
 注意：
+- 正常 CLI 备份不应出现 Streamlit `missing ScriptRunContext` / `Session state does not function` 警告；出现说明有代码经 `app.db.session()` 访问了 `st.session_state`，CLI 路径应直接 `mysql_pool.get_connection()`。
 - 旧脚本 `DBBackup.ps1`、`restoredb.bat` 已不存在，勿再引用。
 - 旧文档提到 `.git/check.py` / `check_sql.py` / `verify_move.py` / `calltest.py`，当前仓库中不存在，不能依赖。
 - MySQL：库 `etest-mysql`，端口 3001；`.mysql.cnf` / `mysql_pool.py` / `.key.salt` 含本机敏感信息，不入 git。
