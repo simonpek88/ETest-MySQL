@@ -1151,6 +1151,7 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('简答题Demo', icon='chat-left-text'),
                         sac.MenuItem('练习评测Demo', icon='clipboard-check'),
                         sac.MenuItem('知识库Q&A Demo', icon='robot'),
+                        sac.MenuItem('违章AI识别Demo', icon='camera'),
                     ]),
                     sac.MenuItem('关于', icon='layout-wtf', children=[
                         sac.MenuItem('Changelog', icon='view-list'),
@@ -1309,6 +1310,7 @@ ROUTES = {
     "简答题Demo": demo2,
     "练习评测Demo": demo3,
     "知识库Q&A Demo": demo4,
+    "违章AI识别Demo": lambda: __import__("ViolationDemo.app", fromlist=["render_violation_demo"]).render_violation_demo(),
     "Changelog": changelog,
     "Readme": aboutReadme,
     "使用手册": displayUserManual,
