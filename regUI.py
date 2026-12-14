@@ -2,6 +2,7 @@
 """规章学习模块 UI：管理员录入/维护 + 所有用户学习/练习。"""
 import math
 import os
+import tempfile
 import time
 
 import streamlit as st
@@ -9,16 +10,17 @@ import streamlit_antd_components as sac
 
 import regFunc as rf
 
-from app.paths import QUES_REFER
 from app.state import K
 
 
 def _save_upload(uploaded_file):
-    """把上传的Word保存到 ./QuesRefer/RegWord/ 下，返回路径。"""
-    save_dir = f"{QUES_REFER}/RegWord"
-    os.makedirs(save_dir, exist_ok=True)
-    path = os.path.join(save_dir, f"{int(time.time())}_{uploaded_file.name}")
-    with open(path, "wb") as f:
+    """把上传的Word写到系统临时目录，返回路径；调用方解析后负责删除。
+
+    企业规章文档不落项目目录，不留磁盘副本。
+    """
+    suffix = os.path.splitext(uploaded_file.name)[1] or ".docx"
+    fd, path = tempfile.mkstemp(prefix="reg_", suffix=suffix)
+    with os.fdopen(fd, "wb") as f:
         f.write(uploaded_file.getbuffer())
     return path
 
@@ -87,8 +89,12 @@ def _regImport(conn, cur):
     if st.button("开始导入", type="primary", disabled=not (uploaded and reg_name.strip())):
         name = reg_name.strip()
         path = _save_upload(uploaded)
-        with st.spinner("解析Word..."):
-            text = rf.extract_docx_text(path)
+        try:
+            with st.spinner("解析Word..."):
+                text = rf.extract_docx_text(path)
+        finally:
+            if os.path.exists(path):
+                os.remove(path)
         if not text:
             st.error("Word未提取到文字内容")
             return
@@ -97,10 +103,10 @@ def _regImport(conn, cur):
         reg_row = next((r for r in existing if r[1] == name), None)
         if reg_row:
             reg_id = reg_row[0]
-            rf.append_regulation_content(conn, cur, reg_id, text, uploaded.name)
+            rf.append_regulation_content(conn, cur, reg_id, text)
             st.info(f"追加到已有规章 [{name}] ID={reg_id}")
         else:
-            reg_id = rf.add_regulation(conn, cur, name, cat_id_map[chosen_cat], uploaded.name, text)
+            reg_id = rf.add_regulation(conn, cur, name, cat_id_map[chosen_cat], text)
             if not reg_id:
                 st.error("规章创建失败")
                 return
@@ -196,13 +202,13 @@ def _regReview(conn, cur):
 
     def _reg_label(rid):
         if rid is None:
-            total_q = sum(r[9] for r in regs)
-            total_p = sum(r[11] for r in regs)
+            total_q = sum(r[8] for r in regs)
+            total_p = sum(r[10] for r in regs)
             return f"全部规章（待审：题{total_q} / 点{total_p}）"
         r = next((x for x in regs if x[0] == rid), None)
         if not r:
             return "未知规章"
-        return f"{r[1]}（待审：题{r[9]} / 点{r[11]}）"
+        return f"{r[1]}（待审：题{r[8]} / 点{r[10]}）"
 
     c1, c2 = st.columns([1, 3])
     obj_type = c1.radio("对象", ["题目", "知识点"], horizontal=True, key="regrev_type")
@@ -344,10 +350,10 @@ def _regManage(conn, cur):
         return
     for r in regs:
         with st.expander(
-            f"{r[1]}  [{r[3]}]  题目{r[6]}道(已审{r[8]}/待审{r[9]}) / "
-            f"知识点{r[7]}条(已审{r[10]}/待审{r[11]})"
+            f"{r[1]}  [{r[3]}]  题目{r[5]}道(已审{r[7]}/待审{r[8]}) / "
+            f"知识点{r[6]}条(已审{r[9]}/待审{r[10]})"
         ):
-            st.caption(f"ID={r[0]}  来源文件={r[2] or '-'}")
+            st.caption(f"ID={r[0]}  规章名={r[1]}")
             if st.button("删除该规章及全部知识点和题目", key=f"delreg_{r[0]}"):
                 rf.delete_regulation(conn, cur, r[0])
                 st.success(f"已删除 {r[1]}")
@@ -398,7 +404,7 @@ def regLearnPage(conn, cur):
         for rid in set(ids):
             row = rf.get_regulation(conn, cur, rid)
             if row:
-                regs.append((row[0], row[1], row[2], None, row[3], row[5], 0, 0, 0, 0, 0, 0))
+                regs.append((row[0], row[1], row[2], None, row[4], 0, 0, 0, 0, 0, 0))
 
     st.divider()
     if not regs:

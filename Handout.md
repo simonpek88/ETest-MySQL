@@ -21,7 +21,7 @@
    → 界面展示(仅生成环节出网)
 ```
 
-本地服务只做检索，不调在线模型；送条款给 qwen-max 的是 ETest 侧。`Local_RAG_Deployment_v2.md` 是目标规范（Qdrant/Docling/SQLite/版本管理等未实现），顶部已加"当前实现状态"对照表，实际以本文为准。
+本地服务只做检索，不调在线模型；送条款给 qwen-max 的是 ETest 侧。`Documents/Local_RAG_Deployment.md` 是目标规范（Qdrant/Docling/SQLite/版本管理等未实现），顶部已加"当前实现状态"对照表，实际以本文为准。
 
 ### 2. 来源代码表（全部大写）
 
@@ -115,7 +115,7 @@ CUDA 下 CrossEncoder 重排 20 条实测 8.8~9.0 秒，不重排检索 0.1 秒�
 - [x] 索引 CLI `build_index.py`（带分批进度输出）：`--status` 查看分布、`--rebuild <目录|缩写>` 清除该来源重建并合并、`--reset` 全清、无参数全量重建。
 - [x] ETest 侧：`local_rag_answer()` 本地检索 + qwen-max 生成；命名与 prompt 全部通用化（无 SOP/北京站字样）；Demo 增第三模式「本地知识库问答」；练习解析传当前站室 `source` + `mode=rank`，公共题库传空走默认。
 - [x] 绝对路径清理：8 个 Git 跟踪文件（`.serena/memories/*.md`、`Handout.md`、`dlib/complie.txt`）已去路径；`git grep` 复查为空。
-- [x] `Local_RAG_Deployment_v2.md` 顶部加实现状态对照表 + API 实际请求格式。
+- [x] `Documents/Local_RAG_Deployment.md` 顶部加实现状态对照表 + API 实际请求格式。
 - [x] 提交推送：`d0ab327`。
 
 ### 当前状态与待办

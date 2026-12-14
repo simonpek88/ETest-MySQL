@@ -40,6 +40,12 @@ from app.ui.training import (page_generate, recommendedQuestions,
                              trainingDashboard)
 from app.audit import updateKeyAction
 
+st.set_page_config(
+    page_title="ETest",
+    page_icon=":open_book:",
+    layout="wide",
+)
+
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
 # cSpell:ignoreRegExp /\b[A-Z]\b/g

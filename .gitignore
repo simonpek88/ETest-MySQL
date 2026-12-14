@@ -29,6 +29,8 @@ vsc-extensions.txt
 CacheData/
 
 # ===== 运行时生成 / 用户上传 =====
+# 企业文档与知识库语料，仅本地保留，不入库
+QuesRefer/
 Images/badges/
 ExamResult/*.*
 outputQues/*.*
@@ -58,3 +60,4 @@ dist/
 .coverage.*
 htmlcov/
 DB/人员名单.xlsx
+Documents/人员名单.xlsx

@@ -208,11 +208,6 @@ def login_success(result, examType, login_area=None):
     ClearTables()
     st.session_state[K.pending_login_token] = _make_login_token(
         st.session_state[K.userName], st.session_state[K.loginTime], st.session_state[K.examType])
-    st.set_page_config(
-        page_title="ETest",
-        page_icon=":open_book:",
-        layout="wide",
-    )
     st.rerun()
 
 

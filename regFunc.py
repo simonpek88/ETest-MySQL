@@ -305,7 +305,7 @@ def ensure_reg_tables(conn, cur):
         """CREATE TABLE IF NOT EXISTS regulations (
             ID INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
             regName VARCHAR(200) NOT NULL COMMENT '规章名称',
-            categoryID INT NOT NULL, sourceFile VARCHAR(500),
+            categoryID INT NOT NULL,
             content LONGTEXT COMMENT '规章正文', createTime INT,
             UNIQUE KEY uk_regName (regName), KEY idx_categoryID (categoryID)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
@@ -360,7 +360,7 @@ def delete_category(conn, cur, cid):
 
 
 def get_regulations(conn, cur, category_id=None, keyword=None):
-    sql = ("SELECT r.ID, r.regName, r.categoryID, c.categoryName, r.sourceFile, "
+    sql = ("SELECT r.ID, r.regName, r.categoryID, c.categoryName, "
            "r.createTime, (SELECT COUNT(*) FROM reg_questions q WHERE q.regID=r.ID) AS qCount, "
            "(SELECT COUNT(*) FROM reg_points p WHERE p.regID=r.ID) AS pCount, "
            f"(SELECT COUNT(*) FROM reg_questions q WHERE q.regID=r.ID AND q.auditStatus='{AUDIT_REVIEWED}') AS qReviewed, "
@@ -381,28 +381,28 @@ def get_regulations(conn, cur, category_id=None, keyword=None):
 
 def get_regulation(conn, cur, reg_id):
     rows = execute_sql(cur,
-        "SELECT ID, regName, categoryID, sourceFile, content, createTime FROM regulations WHERE ID = %s",
+        "SELECT ID, regName, categoryID, content, createTime FROM regulations WHERE ID = %s",
         (reg_id,))
     return rows[0] if rows else None
 
 
-def add_regulation(conn, cur, reg_name, category_id, source_file, content):
+def add_regulation(conn, cur, reg_name, category_id, content):
     if execute_sql(cur, "SELECT ID FROM regulations WHERE regName = %s", (reg_name,)):
         return None
     execute_sql_and_commit(conn, cur,
-        "INSERT INTO regulations(regName, categoryID, sourceFile, content, createTime) VALUES(%s,%s,%s,%s,%s)",
-        (reg_name, category_id, source_file, content, int(time.time())))
+        "INSERT INTO regulations(regName, categoryID, content, createTime) VALUES(%s,%s,%s,%s)",
+        (reg_name, category_id, content, int(time.time())))
     return execute_sql(cur, "SELECT ID FROM regulations WHERE regName = %s", (reg_name,))[0][0]
 
 
-def append_regulation_content(conn, cur, reg_id, extra_text, source_file):
+def append_regulation_content(conn, cur, reg_id, extra_text):
     row = get_regulation(conn, cur, reg_id)
     if not row:
         return False
-    content = (row[4] or "") + "\n" + extra_text
+    content = (row[3] or "") + "\n" + extra_text
     execute_sql_and_commit(conn, cur,
-        "UPDATE regulations SET content = %s, sourceFile = CASE WHEN %s IS NOT NULL AND %s<>'' THEN %s ELSE sourceFile END WHERE ID = %s",
-        (content, source_file, source_file, source_file, reg_id))
+        "UPDATE regulations SET content = %s WHERE ID = %s",
+        (content, reg_id))
     return True
 
 
