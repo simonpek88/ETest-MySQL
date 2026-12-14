@@ -72,9 +72,17 @@ CUDA 下 CrossEncoder 重排 20 条实测 8.8~9.0 秒，不重排检索 0.1 秒�
 
 ### 7. 项目边界与可移植性
 
-- 改动在独立部署的本地知识库服务内，不在 ETest 项目内；服务目录固定，但 `docs_root` 指向的 `QuesRefer/` 路径随机器不同，换机器时只需改 `settings.yaml` 的 `docs_root` 和 `device`（无 GPU 设 `cpu`）。
+- 改动在独立部署的本地知识库服务内，不在 ETest 项目内；服务目录固定，但 `docs_root` 指向的 `QuesRefer/` 路径随机器不同，换机器时只需改 `settings.yaml` 的 `docs_root` 和 `device`（台式机 NVIDIA 设 `cuda`，演示笔记本 Intel Arc 拟设 `xpu`，见待办）。
 - ETest 项目所有资源路径由 `app/paths.py` 从项目根派生，Git 跟踪文件已清除所有绝对路径。
-- 索引文件（chunks.json/vectors.npy/manifest.yaml）机器无关，可在台式机（GPU）建好拷到笔记本（CPU）用，前提是模型一致。
+- 索引文件（chunks.json/vectors.npy/manifest.yaml）机器无关，可在台式机（GPU）建好拷到笔记本用，前提是模型一致（若笔记本改走 XPU，需实测向量一致性，见待办）。
+
+### 8. 演示笔记本加速方案：torch.xpu（决策已定，待落地）
+
+- **目的**：演示笔记本是 Intel Arc 独显，无 CUDA；现有逻辑 `cuda unavailable → cpu` 会退化成纯 CPU，编码/检索慢。
+- **决策**：采用 PyTorch 原生 XPU 后端（`device: "xpu"`），不用 OpenVINO。理由：PyTorch 2.5+ 原生支持 Intel GPU，`sentence-transformers` 的 `device` 直接传 `"xpu"`，模型权重与 CUDA 完全共用，改动量最小；OpenVINO 需导出 IR 格式，属另一套权重。
+- **落地位置**：独立服务 `d:\Local_RAG\config\settings.yaml`（`models.device`）与 `app/models.py` 的 device 选择逻辑；台式机保持 `cuda` 不变，按机器切换配置。`dtype: float16` 在 Arc 上可用，无需改。
+- **待验证**：① 笔记本上 `torch.xpu.is_available()` 为 True；② `float16` 编码正常；③ XPU 生成向量与台式机 CUDA 的余弦一致性（关系第 7 节"索引可跨机拷贝"前提）。
+- **落地计划**：台式机索引编码完成后同步到笔记本，再在笔记本实施并验证；届时将本节从未落地改为已落地。
 
 ## 三、完成进程
 
@@ -92,4 +100,4 @@ CUDA 下 CrossEncoder 重排 20 条实测 8.8~9.0 秒，不重排检索 0.1 秒�
 - [ ] `data/` 已按用户要求清空（含备份），从干净状态开始；文档补齐后手工执行 `python build_index.py` 或按目录分批重建。
 - [ ] 重建后启动服务：`uvicorn app.main:app --host 127.0.0.1 --port 8765`。
 - [ ] `天津站操作规程.docx` 内嵌图片 CRC 损坏，已容错解析；建议重新保存该文件彻底修复。
-- [ ] 演示预案：笔记本（Intel 显卡）用 `device: cpu`；全量索引从台式机拷贝；若领导要求现场演示生成，用小目录（如 `国家标准`，约 156 条）跑 `--rebuild`，CPU 上几十秒完成。
+- [ ] 演示预案：全量索引从台式机拷贝；若领导要求现场演示生成，用小目录跑 `--rebuild`。加速方案见第 8 节 —— 笔记本改走 `torch.xpu`（Intel Arc 独显），不再默认 `device: cpu`，待笔记本落地验证。
