@@ -41,7 +41,7 @@ from app.ui.training import (page_generate, recommendedQuestions,
 from app.audit import updateKeyAction
 
 st.set_page_config(
-    page_title="ETest",
+    page_title="E-Test",
     page_icon=":open_book:",
     layout="wide",
 )
