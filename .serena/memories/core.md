@@ -18,7 +18,7 @@
 ## 不变量
 - 业务 DB 访问统一 `app.db.session()`；CLI 工具直接用 `mysql_pool.get_connection()`；值一律 `%s` 绑定；动态表名/列名先校验并反引号包裹。
 - 主密钥来自 `.key.salt`；`.mysql.cnf`、`mysql_pool.py`、`.key.salt` 不提交。
-- 版本号唯一入口 `app.ui.common.getAppVerInfo()`；主版本 `1.10`，完整版本 `1.10.<building>`；不要直接调 `getVerInfo()` 做展示。
+- 版本号唯一入口 `app.ui.common.getAppVerInfo()`；主版本 `1.15`（`app/config.py` 的 `APP_VERSION`），完整版本 `1.15.<building>`；不要直接调 `getVerInfo()` 做展示。
 - 练习交卷写 `trainingresult`（一次交卷一条，`trainingID + userName` 去重）；`studyinfo` 只记题目首次学习、重练不刷新时间。培训看板练习指标查 `trainingresult`，不要再用 `studyinfo.startTime` 推断近期练习。
 - 备份为 `mysqldump -> gzip -> AES-256-CBC`，输出 `DB/MySQL_Backup/*.sql.enc`，兼容旧版未压缩备份；`backup` 自动取密码，`restore` 提示手工输入密码；取 `bskey` 用独立池连接，不关闭 Streamlit 会话连接。
 

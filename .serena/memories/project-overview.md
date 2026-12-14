@@ -1,7 +1,7 @@
 # ETest-MySQL 项目概览
 
 > 本文件随代码一起版本化（`.serena/memories/`）。结构或约定变更后必须同步更新再 push，其他电脑 clone/pull 后即可获得最新项目认知。
-> 最近一次全面核对：2026-12-14（本地知识库多来源改造、source_catalog 主表、--rebuild CLI、取消版本号、绝对路径清理、Handout.md 重写）。
+> 最近一次全面核对：2026-12-14（本地知识库多来源改造、source_catalog 主表、--rebuild CLI、取消版本号、绝对路径清理、Handout.md 重写；QuesRefer 移出 Git 追踪、sourceFile 字段清除、Audio 音效删除、版本号纠错 1.10→1.15、qAnswer 0-based 规则）。
 
 ## 用途
 调控中心安全生产业务考培系统（E-Test）。Streamlit Web 应用，提供账号/人脸登录、考试、普通与智能练习、题库管理与审核、错题/关注题集、规章学习、A.I. 出题与解析、学习画像、排行/证书徽章、培训看板、系统管理、数据库备份、知识库 Q&A。
@@ -54,18 +54,19 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 
 ### 资源与测试目录
 - `MyComponentsScript/*.txt`：嵌入 Streamlit 的 HTML 片段。`Clock-Big-Circle.txt` 已删除，旧的大小写路径坑不再存在。
-- 其他目录：`Audio/`、`DB/MySQL_Backup/`、`Demo/`、`ExamResult/`、`Fonts/`、`ID_Photos/`、`Images/`、`InputQues/`、`QuesDoc/`、`QuesRefer/`、`Test/`。
-- `QuesRefer/`：多来源知识库文献目录——`北京站SOP/`、`天津站SOP/`、`武清站SOP/`、`总控室SOP/`、`调控中心体系/`、`国家标准/`、`公司体系/`（文件均无"修订版"版本号，内容变更靠清索引重建）；另有 RegWord/（规章上传备份源，故意不索引）、体系规章/、规程/、知识点/ 与 `Local_RAG_Deployment_v2.md`（目标规范，顶部有实现状态对照表）。来源映射见本地服务 `settings.yaml` 的 `source_catalog`。
-- `Test/`：5 个 `_test_*.py` 手工场景脚本（`_test_alloc.py`/`_test_gener*.py`，无 pytest/unittest `def test_`），涉及组卷/答题时运行。
+- 其他目录：`DB/MySQL_Backup/`、`Demo/`、`Documents/`、`ExamResult/`、`Fonts/`、`ID_Photos/`、`Images/`、`InputQues/`、`QuesDoc/`、`QuesRefer/`、`Test/`（`Audio/` 已删）。
+- `QuesRefer/`：**企业文档与知识库语料，仅本地保留，已从 Git 追踪移除**（`.gitignore` 排除）；多来源文献目录——`北京站SOP/`、`天津站SOP/`、`武清站SOP/`、`总控室SOP/`、`调控中心体系/`、`国家标准/`、`公司体系/`（文件均无"修订版"版本号，内容变更靠清索引重建）；另有体系规章/、规程/、知识点/。来源映射见本地服务 `settings.yaml` 的 `source_catalog`。规章上传不再写入项目目录，改用系统临时目录解析后即删（原 RegWord/ 备份机制已取消）；目标规范 `Local_RAG_Deployment.md` 已迁至 `Documents/` 并去除版本号。
+- `Documents/`：规范文档 `Local_RAG_Deployment.md`（入库）；`人员名单.xlsx` 为敏感文件，已 `.gitignore` 排除。
+- `Test/`：5 个 `_test_*.py` 手工场景脚本（`_test_alloc.py`/`_test_gener*.py`，无 pytest/unittest `def test_`），pytest 默认不收集；涉及组卷/答题时手动运行。保留追踪用于多电脑同步。
 - `.streamlit/`、`.playwright-mcp` 为本机缓存，已忽略。`.codebuddy/` 已不存在（旧记忆曾记载）。
 - **Streamlit 官方 agent skill（v1.68）**：`.agents/skills/developing-with-streamlit/` 与 `.claude/skills/developing-with-streamlit/` 均为符号链接 → `Streamlit 安装目录下的 .agents/skills/developing-with-streamlit`，是改 Streamlit 代码的标准参考（见 `mem:conventions`）。
 - **本地知识库服务在 `本地知识库服务目录/`**（项目外、OneDrive 外，不入 git）：FastAPI 8765 + Qwen3-Embedding/Reranker-0.6B + 索引 data/ + CLI `build_index.py`；不在本项目目录内。详见 `mem:local_rag`。
 
 ## 版本号机制
-- 常量在 `app/config.py`。building = `commModules.getVerInfo()` 的 `SUM(pyMC)` + `MAX(pyLM)` + `likeCM`。`updatePyFileinfo()` 按文件 mtime 变化给 `pyMC` +1。
+- 常量在 `app/config.py`（`APP_VERSION = "1.15"`）。`getVerInfo()` 返回 `(verinfo, verLM, likeCM)` = (`SUM(pyMC)`, `MAX(pyLM)`, 平均评分)；**building = `SUM(pyMC)`**（第一个返回值），不是三者相加。`updatePyFileinfo()` 按文件 mtime 变化给 `pyMC` +1。
 - 展示唯一入口 `app.ui.common.getAppVerInfo()`，模块级 `_APP_VER_CACHE` 每次脚本重跑只刷新一次；新增展示位不要再直接调 `getVerInfo()`。
-- 展示 4 处：侧边栏、关于页、badge、README。当前主版本 `1.10`（`app/config.py` 的 `APP_VERSION`），完整版本 `1.10.<building>`；`CHANGELOG.md` 标题格式 `### 版本 1.10.<building> (YYYY-MM-DD)`。
-- CHANGELOG/README badge 当前为 `1.10.5057`；发布前按 `git log` 补齐新条目。`get_update_content()` 只扫前 30 行，新条目必须放在前 30 行内。
+- 展示 4 处：侧边栏、关于页、badge、README。当前主版本 `1.15`，完整版本 `1.15.<building>`；`CHANGELOG.md` 标题格式 `### 版本 1.15.<building> (YYYY-MM-DD)`。
+- CHANGELOG 当前最新 `1.15.5066`（2026-12-14）；README badge 截至核对时仍显示旧值（`1.15.5062`），发布前按 `git log` 补齐并同步 badge。`get_update_content()` 只扫前 30 行，新条目必须放在前 30 行内。
 
 ## 首页统计徽章
 - `displayVisitCounter_static()`（`@st.fragment`）渲染访问次数与在线人数两个徽章。
@@ -78,6 +79,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - 多处运行时自动迁移/补列（如 questions.py 的 `_ensure_question_doubt_column()`）。新题默认 `未审核`，组卷只取 `已审核`。
 - `questions`/`commquestions` 有 `doubtFlag TINYINT(1)`（AI 盲测存疑标记，默认 0）+ 索引 `idx_doubtFlag`；存疑题保持 `auditStatus='已审核'`，正常参与出题，同时进入审核复核列表。审核通过/保存时清 0。详见 `mem:local_rag`。设置参数 `RAG检索背景材料` 存在 setup_默认 + 5 个站室表（2026-12-14 起 param=1 默认打开）。
 - 用户编码为整数，时间多为 INT 秒级时间戳，时区 UTC+8。值一律 `%s` 参数绑定；表名/列名仍 f-string 拼接但须先校验并反引号包裹。
+- 题库 `questions`/`commquestions` 等表 `qAnswer`：单选/多选为 **0-based 选项下标**（多选分号分隔如 `0;2`，`2`=选项 C），判断题 `0`/`1`，填空题为文本；展示用 `chr(65+int(i))`（见 `etest.py` 答题区、`getStandardAnswer`、`regUI.py` 的 `_fmt_answer`），不是 1-based 序号。改答案/写解析前先按此解读，勿误判（曾把 `2` 误当第 2 个选项）。
 - 培训看板口径：`studyinfo` 无站室字段，按 `JOIN users` 取用户当前 `StationCN`，只记题目首次学习且重练不刷新 `startTime`；`trainingresult` 每次练习交卷一条（含 `StationCN`/`examDate`/分数/合格标记，按 `trainingID + userName` 去重），看板练习场次/合格率/明细直接查它，不依赖 `studyinfo.startTime`。老题重练时「近30天学习记录」仍可能为 0，但「练习场次」正常。
 
 ## 运行与验证

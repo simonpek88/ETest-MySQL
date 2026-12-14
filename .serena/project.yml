@@ -167,7 +167,7 @@ added_modes:
 # initial prompt for the project. It will always be given to the LLM upon activating the project
 # (contrary to the memories, which are loaded on demand).
 initial_prompt: |
-  E-Test（调控中心安全生产业务考培系统）：Streamlit 入口 etest.py（ROUTES 映射页面） + app/ 分层（config/paths/state/db/audit/ui/services）。业务 DB 访问走 app.db.session()，CLI 工具直接用 mysql_pool.get_connection()。主版本 1.10，完整版本 1.10.<building>。培训看板统计 studyinfo（学习覆盖）与 trainingresult（每次练习交卷场次）；备份为 mysqldump→gzip→AES-256-CBC。详细约定见 mem:core 与 mem:project-overview。
+  E-Test（调控中心安全生产业务考培系统）：Streamlit 入口 etest.py（ROUTES 映射页面） + app/ 分层（config/paths/state/db/audit/ui/services）。业务 DB 访问走 app.db.session()，CLI 工具直接用 mysql_pool.get_connection()。主版本 1.15，完整版本 1.15.<building>（building = SUM(pyMC)）。培训看板统计 studyinfo（学习覆盖）与 trainingresult（每次练习交卷场次）；备份为 mysqldump→gzip→AES-256-CBC。题库 qAnswer 为 0-based 选项下标。详细约定见 mem:core 与 mem:project-overview。
 
 # time budget (seconds) per tool call for the retrieval of additional symbol information
 # such as docstrings or parameter information.
