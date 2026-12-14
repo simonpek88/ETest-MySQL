@@ -8,7 +8,9 @@ Windows PowerShell / cmd，工作目录 = 项目根；中文路径建议加 `-X 
 - 备份：`python -X utf8 db_tool.py backup`（mysqldump → gzip → AES，输出 `DB/MySQL_Backup/ETest-MySQL_Backup_<时间戳>.sql.enc`，完成会打印 KB 大小）。
 - 恢复：`python -X utf8 db_tool.py restore <时间戳>`（会提示手工输入备份密码；旧版未压缩备份也可直接恢复）。
 - 生成 README 徽章：`python -X utf8 gen_badges.py`。
-- 本地 RAG 服务（项目外）：`本地知识库服务的启动脚本` 启动（uvicorn 8765，首次约 5 秒预热加载模型）；`GET http://127.0.0.1:8765/health`（看 index_exists/chunks/dimension）；`POST http://127.0.0.1:8765/v1/reindex` 重建索引（文档换版后必做）；`POST /v1/search` body `{"question":...,"chapter":...,"top_k":8}`。详见 `mem:local_rag`。
+- 本地知识库服务（项目外，服务目录下执行）：启动 `python -m uvicorn app.main:app --host 127.0.0.1 --port 8765`（首次约 5 秒预热加载模型）；`GET http://127.0.0.1:8765/health`（看 index_exists/chunks/dimension）。
+- 建索引用 CLI `python build_index.py`：`--status` 看分布、`--rebuild 北京站SOP`（或 `BJ`）清除该来源重建并合并、`--reset` 全清、无参全量；带分批进度输出。HTTP `POST /v1/reindex` 会全量重建且自动 reload，但 CLI 重建后须重启服务才生效。
+- `POST /v1/search` body `{"question":...,"chapter":"","top_k":8,"source":"北京站","mode":"rank"}`；`source` 站室名/来源代码，`mode`=`rank` 加权 / `filter` 过滤 / 空全开放。详见 `mem:local_rag`。
 - 最低语法校验：`python -X utf8 -m py_compile etest.py`；导入冒烟：`python -X utf8 -c "import etest"`。
 
 注意：

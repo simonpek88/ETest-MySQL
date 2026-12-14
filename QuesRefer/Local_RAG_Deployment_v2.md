@@ -2,6 +2,19 @@
 
 执行对象：CodeBuddy。本文替代 v1，仅建设独立、通用、完全本地运行的知识检索服务。
 
+> **当前实现状态（2026-12-14）**：本文是目标规范，本地实际部署是简化实现，二者差异如下。实际安装、目录映射、CLI 维护与跨机器部署以项目根目录 `Handout.md` 为准。
+>
+> | 规范目标 | 实际实现 |
+> |---|---|
+> | Qdrant + SQLite 持久化、多知识库 `kb_id` | numpy `vectors.npy` + `chunks.json` + `manifest.yaml` 三个文件；按 `source` 区分来源 |
+> | Docling/OCR 解析 PDF/XLSX/扫描件 | 仅 python-docx 解析 DOCX 正文与表格 |
+> | 版本号 `version_id`、supersede、生效确认 | 已取消版本号；更新流程为清除该来源索引后 `--rebuild` |
+> | 管理界面 | 无；仅 FastAPI + CLI `build_index.py` |
+> | `/v1/kbs`、`/v1/jobs`、`/v1/evidence` 等接口 | 仅 `/health`、`/v1/reindex`、`/v1/search` |
+> | 检索过滤 `kb_id`/`filters`/`status` | `source` + `mode`（`filter` 按来源过滤 / `rank` 按来源加权） |
+> | 30 条标注查询验收、Recall 指标 | 未执行；rerank 默认关闭（实测 20 候选约 9 秒，CPU/GPU 差异明显） |
+> | 多查询 `/v1/search/batch` | 未实现 |
+
 ## 1. 范围与执行要求
 
 实际检查环境、开发、安装、下载模型、启动服务、测试并交付运行说明。不得修改任何已有应用或其配置，不实现生成式问答、在线模型接口、API 密钥管理、模型路由或业务逻辑。RAG 在本文中特指供外部应用调用的文档检索层；不包含生成环节。首次安装允许下载依赖及权重，之后导入、OCR、向量化、检索、重排全部离线运行。不得自动使用云服务替代本地组件。
@@ -89,11 +102,20 @@ local-rag/
 | POST | /v1/search/batch | 多查询检索 |
 | GET | /v1/evidence/{evidence_id} | 原文及定位 |
 
-单查询请求示例：
+单查询请求示例（规范目标）：
 
 ```json
 {"kb_id":"default","query":"设备维护周期及例外条件","top_k":8,"filters":{"status":"active"},"include_neighbors":false}
 ```
+
+实际实现的 `/v1/search` 请求（字段更少，无 kb_id/filters）：
+
+```json
+{"question":"设备维护周期及例外条件","chapter":"","top_k":8,"source":"北京站","mode":"rank"}
+```
+
+- `source`：站室名（`rank` 模式，决定加权顺序）或来源代码（`filter` 模式）；留空则不限制。
+- `mode`：`filter` 按来源过滤，`rank` 按来源加权排序。练习解析用 `rank` 且公共题库传空，Demo 全开放时不传。
 
 响应结构示例（仅展示字段，不代表真实检索结果）：
 

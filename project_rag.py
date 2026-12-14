@@ -162,6 +162,23 @@ def collect_chunks():
     if manual.exists():
         chunks.extend(_chunks_from_docx(manual, "Demo/ETest使用手册.docx"))
 
+    qaFile = DEMO_DIR / "project_qa_kb.json"
+    if qaFile.exists():
+        try:
+            qaData = json.loads(qaFile.read_text(encoding="utf-8"))
+            qaParagraphs = []
+            for item in qaData.get("items", []):
+                aliases = "、".join(item.get("aliases", []))
+                keywords = "、".join(item.get("keywords", []))
+                question = item.get("question", "")
+                answer = re.sub(r"\*\*", "", item.get("answer", ""))
+                qaParagraphs.append(
+                    f"问题：{question}\n同义问法：{aliases}\n关键词：{keywords}\n回答：{answer}"
+                )
+            chunks.extend(_chunk_paragraphs(qaParagraphs, "Demo/project_qa_kb.json", "项目问答"))
+        except Exception:
+            pass
+
     chunks.extend(_chunk_paragraphs([SCHEMA_NOTE], "项目整理", "数据库设计"))
 
     uniqueChunks = []

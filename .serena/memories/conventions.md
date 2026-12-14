@@ -7,7 +7,8 @@
 - SQL helper 在 `commFunc.py`：`execute_sql` / `execute_sql_and_commit`；业务簇不要继续堆回该文件，优先放 `app/services/` 或 `app/ui/`。
 - AES：主密钥从 `.key.salt` 读取（`_read_master_key`）；用户密码走 `getUserEDKeys(userStr, "enc"/"dec")`；备份密码存 `aikeys.bskey`（由主密钥加密）。
 - AI 结构化输出统一 `*Json_AI` + `extractJsonObject` → Markdown；判分/评测/画像在 `app/services/ai_judge.py` 与 `app/services/ability_profile.py`，出题调用仍在 `commFunc.py`。练习解析的盲测 prompt（`AI_ANALYSIS_BLIND_PROMPT`）、选项映射、存疑入库也在 `ai_judge.py`。
-- 练习解析 RAG：项目侧只经 `app/services/rag_client.py` 的 `retrieve_context()` 走 HTTP 调 `本地知识库服务`（127.0.0.1:8765），服务不可用时降级为无背景解析；不要在 etest.py 内直接读 SOP 文件或引本地模型。开 RAG 即盲测（不给标准答案），以代码 `is_answer_consistent` 判定；不一致写 `save_doubt_analysis()` 置 doubtFlag，不改审核状态。详见 `mem:local_rag`。
+- 练习解析本地知识库：项目侧只经 `app/services/rag_client.py` 的 `retrieve_context()` 走 HTTP 调 `本地知识库服务`（127.0.0.1:8765），服务不可用时降级为无背景解析；不要在 etest.py 内直接读文献或引本地模型。练习解析传当前站室 `source` + `mode="rank"`，公共题库传空走默认；Demo 全开放不传。开 RAG 即盲测（不给标准答案），以代码 `is_answer_consistent` 判定；不一致写 `save_doubt_analysis()` 置 doubtFlag，不改审核状态。详见 `mem:local_rag`。
+- 绝对路径禁令：Git 跟踪文件不得含机器绝对路径；资源路径统一从 `app/paths.py` 的 `ROOT` 派生，提示文字用"本地知识库服务"等通用说法而非具体路径。
 - 人脸照片目录 `ID_Photos/`（gitignore），路径统一从 `app.paths` 取。
 - Streamlit fragment 只写自身内部创建的元素，不写外部 `st.empty()` 占位，否则 `StreamlitInvalidLayoutContextError`。
 - 会话键统一在 `app/state.py` 的 `K` 中登记，再用 `K.<name>` 引用；路径统一用 `app/paths.py` 常量。

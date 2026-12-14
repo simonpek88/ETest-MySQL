@@ -16,8 +16,8 @@
 - 判分/评测/画像的结构化 JSON 调用已迁至 `app/services/ai_judge.py` 与 `app/services/ability_profile.py`，核心为 `_callAIModelJson` + `extractJsonObject`，再渲染 Markdown；不要只按旧记忆在 `commFunc.py` 找判分簇。
 - 文生图：阿里云 dashscope `ImageSynthesis`（通义万相）。
 
-## 本地 RAG（项目外服务，2026-12-13 新增）
-- 服务在 `本地知识库服务目录/`（不入 git/OneDrive）：Python + FastAPI + uvicorn，模型 Qwen3-Embedding-0.6B + Qwen3-Reranker-0.6B（safetensors，SentenceTransformer/CrossEncoder，GPU float16，GTX 1660 Ti 不支持 bf16）；检索 = 向量 + jieba/BM25 + RRF（+ 可选 rerank，默认关）。
+## 本地知识库（项目外服务，2026-12-13 新增，12-14 升级多来源）
+- 服务在 `本地知识库服务目录/`（不入 git/OneDrive）：Python + FastAPI + uvicorn，模型 Qwen3-Embedding-0.6B + Qwen3-Reranker-0.6B（safetensors，SentenceTransformer/CrossEncoder，GPU float16 或 CPU，GTX 1660 Ti 不支持 bf16）；检索 = 向量 + jieba/BM25 + RRF + 来源加权/过滤（+ 可选 rerank，默认关）。
 - 依赖：sentence-transformers、rank-bm25、jieba、fastapi、uvicorn、python-docx、numpy、pyyaml、httpx（见 `本地知识库服务的 requirements.txt`），**不在本项目 requirements.txt**。
-- 项目侧只通过 httpx 调 `http://127.0.0.1:8765`（`app/services/rag_client.py`），无本地模型依赖；知识库为 `QuesRefer/北京站SOP/` 11 个 docx。完整设计见 `mem:local_rag`。
+- 项目侧只通过 httpx 调 `http://127.0.0.1:8765`（`app/services/rag_client.py`），无本地模型依赖；知识库来自 `QuesRefer/` 下 7 个来源目录（BJ/TJ/WQ/ZKS/DKZX/GJBZ/GSTX，见 `source_catalog`），无 GPU 环境把 `device` 设 `cpu`。完整设计见 `mem:local_rag`。
 - 注意：safetensors 不能用 llama.cpp 直接加载（llama 只读 GGUF）；模型本机已下载，别再找 llama 运行命令。

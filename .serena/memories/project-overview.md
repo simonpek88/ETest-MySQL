@@ -1,12 +1,12 @@
 # ETest-MySQL 项目概览
 
 > 本文件随代码一起版本化（`.serena/memories/`）。结构或约定变更后必须同步更新再 push，其他电脑 clone/pull 后即可获得最新项目认知。
-> 最近一次全面核对：2026-12-13（本地 RAG + 盲测存疑质检上线、doubtFlag 字段、北京站SOP 入库、Handout.md 清空后）。
+> 最近一次全面核对：2026-12-14（本地知识库多来源改造、source_catalog 主表、--rebuild CLI、取消版本号、绝对路径清理、Handout.md 重写）。
 
 ## 用途
 调控中心安全生产业务考培系统（E-Test）。Streamlit Web 应用，提供账号/人脸登录、考试、普通与智能练习、题库管理与审核、错题/关注题集、规章学习、A.I. 出题与解析、学习画像、排行/证书徽章、培训看板、系统管理、数据库备份、知识库 Q&A。
-- `etest.py`：入口（1321 行），只保留主脚本、`ROUTES` 路由表、答题簇与 4 个 `page_*` 路由目标；练习解析区已接入本地 RAG + 盲测存疑。
-- `README.md`：对外说明；`Handout.md` 已清空为 0 字节（历史遗留，内容无价值，勿再当交接文档引用）。
+- `etest.py`：入口（1321 行），只保留主脚本、`ROUTES` 路由表、答题簇与 4 个 `page_*` 路由目标；练习解析区已接入本地知识库 + 盲测存疑。
+- `README.md`：对外说明；`Handout.md`：**本地知识库多来源改造的交接文档**（目的/上下文/进程），2026-12-14 重写，勿再当空文件忽略。
 
 ## 技术栈
 Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `mem:tech_stack`。
@@ -39,14 +39,14 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `export.py`（446 行）：考试成绩 Excel、题库 Word、答题记录 Excel 导出。
 - `ai_judge.py`（675 行）：A.I. JSON 判分/解析簇，对外 `*_Json_AI`、`is_answer_consistent`、`save_question_analysis`/`save_doubt_analysis`、解析持久化；含盲测 prompt `AI_ANALYSIS_BLIND_PROMPT`、选项映射 `_map_answer_to_option_letter`。
 - `ability_profile.py`（311 行）：用户能力画像簇（规范化、渲染、持久化、读取）。
-- `rag_client.py`（67 行，新增）：本地 RAG 检索 HTTP 客户端 `retrieve_context()`，服务在 `本地知识库服务`，超时/不可用降级；详见 `mem:local_rag`。
+- `rag_client.py`：本地知识库检索 HTTP 客户端 `retrieve_context(question, chapter, top_k, source, mode)` + `index_status()`，服务在 `本地知识库服务`，超时/不可用降级；详见 `mem:local_rag`。
 
 ### 根目录模块
 - `commFunc.py`（941 行）：AES 加解密与密钥、A.I. 出题调用、组卷/自适应组卷、动态考试表 `CreateExamTable`、SQL helper、共享 helper `_toText`/`_toNumber` 等。业务簇不要继续堆回此文件。
 - `commModules.py`（244 行）：`getVerInfo`、表清理/去重、题目规范化、站室列表、`get_update_content`。
 - `regFunc.py`（672 行）/ `regUI.py`（505 行）：规章学习模块，自动建表 `reg_category`/`regulations`/`reg_points`/`reg_questions`；通过参数接收 `conn, cur`，自身不建连接。
 - `face_login.py`（281 行）：摄像头/WebRTC 人脸比对登录与录入，照片 SHA256 去重，写 `users_face_data`。
-- `project_rag.py`（325 行）：知识库 RAG（text-embedding-v4 + numpy 余弦 + qwen-max），语料来自 README/CHANGELOG/requirements/Demo，产物在 `Demo/`。
+- `project_rag.py`：两套 RAG 并存——①项目/软件文档在线 RAG `rag_answer()`（text-embedding-v4 + numpy 余弦 + qwen-max，语料 README/CHANGELOG/requirements/使用手册/智能练习 + `Demo/project_qa_kb.json` 的 25 条稳定问答，2026-12-14 起共 74 切片，产物在 `Demo/`），重建调用 DashScope embedding（付费）；②本地知识库问答 `local_rag_answer()`（走 rag_client 检索 + qwen-max 生成带引用）。命名/prompt 无 SOP/北京站字样。详见 `mem:local_rag`。
 - `mysql_pool.py`（24 行，已被 .gitignore 忽略但历史曾跟踪）：PooledDB 连接池，本机 MySQL 3001，库 `etest-mysql`；密码硬编码，勿提交。
 - `db_tool.py`（399 行）：备份/恢复 CLI（`init`/`backup`/`restore`），mysqldump → gzip(6) → AES-256-CBC，输出 `DB/MySQL_Backup/*.sql.enc`。备份密码从 `aikeys.bskey` 自动读取（由 `.key.salt` 主密钥加密）；`restore` 仍提示手工输入该密码。按 gzip 魔数兼容旧版未压缩备份。CLI 直接 `mysql_pool.get_connection()`，不经 `app.db.session()`，裸 Python/计划任务无 Streamlit `missing ScriptRunContext` 警告；网页端 `do_backup()` 也用独立池连接读 `bskey`，用完关闭，不动会话连接。
 - `gen_badges.py`（117 行）：pybadges 生成 SVG 徽章到 `Images/badges/`，用 `package_info` 去重。
@@ -55,11 +55,11 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 ### 资源与测试目录
 - `MyComponentsScript/*.txt`：嵌入 Streamlit 的 HTML 片段。`Clock-Big-Circle.txt` 已删除，旧的大小写路径坑不再存在。
 - 其他目录：`Audio/`、`DB/MySQL_Backup/`、`Demo/`、`ExamResult/`、`Fonts/`、`ID_Photos/`、`Images/`、`InputQues/`、`QuesDoc/`、`QuesRefer/`、`Test/`。
-- `QuesRefer/`：38 个 docx（RegWord/、体系规章/、规程/、国家标准/、知识点/）+ `北京站SOP/`（11 个"修订版3.8"SOP docx，本地 RAG 知识库源）+ `Local_RAG_Deployment_v2.md`（部署方案）。规章学习的 Word 存 `QuesRefer/RegWord/`。
+- `QuesRefer/`：多来源知识库文献目录——`北京站SOP/`、`天津站SOP/`、`武清站SOP/`、`总控室SOP/`、`调控中心体系/`、`国家标准/`、`公司体系/`（文件均无"修订版"版本号，内容变更靠清索引重建）；另有 RegWord/（规章上传备份源，故意不索引）、体系规章/、规程/、知识点/ 与 `Local_RAG_Deployment_v2.md`（目标规范，顶部有实现状态对照表）。来源映射见本地服务 `settings.yaml` 的 `source_catalog`。
 - `Test/`：5 个 `_test_*.py` 手工场景脚本（`_test_alloc.py`/`_test_gener*.py`，无 pytest/unittest `def test_`），涉及组卷/答题时运行。
 - `.streamlit/`、`.playwright-mcp` 为本机缓存，已忽略。`.codebuddy/` 已不存在（旧记忆曾记载）。
 - **Streamlit 官方 agent skill（v1.68）**：`.agents/skills/developing-with-streamlit/` 与 `.claude/skills/developing-with-streamlit/` 均为符号链接 → `Streamlit 安装目录下的 .agents/skills/developing-with-streamlit`，是改 Streamlit 代码的标准参考（见 `mem:conventions`）。
-- **本地 RAG 服务在 `本地知识库服务目录/`**（项目外、OneDrive 外，不入 git）：FastAPI 8765 + Qwen3-Embedding/Reranker-0.6B + 索引 data/；不在本项目目录内。详见 `mem:local_rag`。
+- **本地知识库服务在 `本地知识库服务目录/`**（项目外、OneDrive 外，不入 git）：FastAPI 8765 + Qwen3-Embedding/Reranker-0.6B + 索引 data/ + CLI `build_index.py`；不在本项目目录内。详见 `mem:local_rag`。
 
 ## 版本号机制
 - 常量在 `app/config.py`。building = `commModules.getVerInfo()` 的 `SUM(pyMC)` + `MAX(pyLM)` + `likeCM`。`updatePyFileinfo()` 按文件 mtime 变化给 `pyMC` +1。
@@ -76,7 +76,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - 主要表：`users`、`users_face_data`、`aikeys`、`verinfo`、`keyactionlog`、`login_rec`、`questions`、`commquestions`、`morepractise`、`favques`、`studyinfo`、`trainingresult`、`questionaff`、`stations`、`setup_<站名>`/`setup_默认`、`examidd`、`examresult`、动态 `exam_*`/`exam_final_*`、`user_ability_profile`、`package_info`、`练习评测样本`、`hf_cn_city`、规章表。
 - `verinfo` 双重用途：版本/building 统计与杂项状态，故 `SUM(pyMC)` 含这些计数。
 - 多处运行时自动迁移/补列（如 questions.py 的 `_ensure_question_doubt_column()`）。新题默认 `未审核`，组卷只取 `已审核`。
-- `questions`/`commquestions` 有 `doubtFlag TINYINT(1)`（AI 盲测存疑标记，默认 0）+ 索引 `idx_doubtFlag`；存疑题保持 `auditStatus='已审核'`，正常参与出题，同时进入审核复核列表。审核通过/保存时清 0。详见 `mem:local_rag`。设置参数 `RAG检索背景材料` 存在 setup_默认 + 5 个站室表（param=0 默认关）。
+- `questions`/`commquestions` 有 `doubtFlag TINYINT(1)`（AI 盲测存疑标记，默认 0）+ 索引 `idx_doubtFlag`；存疑题保持 `auditStatus='已审核'`，正常参与出题，同时进入审核复核列表。审核通过/保存时清 0。详见 `mem:local_rag`。设置参数 `RAG检索背景材料` 存在 setup_默认 + 5 个站室表（2026-12-14 起 param=1 默认打开）。
 - 用户编码为整数，时间多为 INT 秒级时间戳，时区 UTC+8。值一律 `%s` 参数绑定；表名/列名仍 f-string 拼接但须先校验并反引号包裹。
 - 培训看板口径：`studyinfo` 无站室字段，按 `JOIN users` 取用户当前 `StationCN`，只记题目首次学习且重练不刷新 `startTime`；`trainingresult` 每次练习交卷一条（含 `StationCN`/`examDate`/分数/合格标记，按 `trainingID + userName` 去重），看板练习场次/合格率/明细直接查它，不依赖 `studyinfo.startTime`。老题重练时「近30天学习记录」仍可能为 0，但「练习场次」正常。
 
@@ -84,7 +84,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - 启动：`streamlit run etest.py --server.port 8501`（测试实例常用 8502）。
 - 备份/恢复：`python -X utf8 db_tool.py backup` / `python -X utf8 db_tool.py restore <时间戳>`。
 - 校验脚本：旧文档提到 `.git/check.py` / `check_sql.py` / `verify_move.py` / `calltest.py`，当前仓库不存在，不能依赖。最低限度用 `python -X utf8 -m py_compile etest.py` 与 `python -X utf8 -c "import etest"`。
-- 本地 RAG 服务：`本地知识库服务的启动脚本`（uvicorn 8765），`POST /v1/reindex` 重建索引，`GET /health` 看索引状态；服务不在项目 git 内。详见 `mem:local_rag`。
+- 本地知识库服务：`uvicorn app.main:app --host 127.0.0.1 --port 8765`（服务目录下启动），`GET /health` 看索引状态；建索引用 CLI `python build_index.py`（`--status`/`--rebuild <目录|缩写>`/`--reset`），HTTP `POST /v1/reindex` 也可用但会全量重建。服务不在项目 git 内，运行中外部 CLI 重建须重启服务。详见 `mem:local_rag`。
 - 前端交互：用户明确要求**不用 Playwright 浏览器测试**。优先按 Streamlit 官方 skill 的 `references/testing.md` 用 agent API（`POST /_stcore/agent/interact`）或 `st.testing.v1.AppTest` 驱动；纯逻辑用 Python 脚本验证。测试账号：11255 朱红曼 / 总控室 / 密码 1234。
 
 ## 注意事项

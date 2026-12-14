@@ -12,7 +12,6 @@ from streamlit_extras.metric_cards import style_metric_cards
 
 import project_rag
 from app.db import session
-from app.services import rag_client
 from app.state import K, canUseOpenRouter
 from app.services.openrouter_models import getOpenRouterModels, refreshOpenRouterModels
 from app.services.ai_judge import (examEvaluateJson_AI, fibJudgeJson_AI,
@@ -306,6 +305,12 @@ def demo4():
     }
     </style>
     """, unsafe_allow_html=True)
+    st.html(
+        "<style>"
+        ".st-key-project_qa_chat_input textarea "
+        "{font-size:1.15rem!important;line-height:1.7!important}"
+        "</style>"
+    )
 
     items, categories = project_qa_load()
     if not items:
@@ -393,14 +398,10 @@ def demo4():
                 except Exception as e:
                     st.error(f"索引重建失败：{type(e).__name__}: {str(e)[:200]}")
     else:
-        status = rag_client.index_status()
-        metricCols = st.columns(4)
-        metricCols[0].metric("索引条款", status.get("chunks", 0))
-        metricCols[1].metric("向量维度", status.get("dimension", 0))
-        metricCols[2].metric("生成模型", project_rag.CHAT_MODEL)
-        metricCols[3].metric("本地服务", "可用" if status.get("available") else "未启动")
-        if not status.get("available"):
-            st.warning("本地知识库检索服务未启动或索引未建立。请先启动本地知识库服务并建立索引，再刷新本页。")
+        metricCols = st.columns(3)
+        metricCols[0].metric("检索方式", "本地知识库检索")
+        metricCols[1].metric("生成模型", project_rag.CHAT_MODEL)
+        metricCols[2].metric("引用", "带出处标注")
     style_metric_cards(border_left_color="#FF8C00")
 
     filterCol, clearCol = st.columns([5, 1])
@@ -487,7 +488,9 @@ def demo4():
                 else:
                     st.caption("本次回答未能正常完成，可切换“稳定问答”模式继续演示。")
 
-    userQuestion = st.chat_input("请输入问题，例如：项目有哪些亮点？")
+    userQuestion = st.chat_input(
+        "请输入问题，例如：项目有哪些亮点？", key="project_qa_chat_input"
+    )
     if userQuestion:
         if mode == "稳定问答":
             submit_project_qa(userQuestion)

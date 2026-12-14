@@ -478,8 +478,9 @@ def addUser():
                     # 输出选择的站室
                     st.write(station)
                     # 检查用户是否已存在
-                    sql = "SELECT ID from users where userName = %s"
-                    if not execute_sql(cur, sql, (un,)):
+                    sql = "SELECT userCName, StationCN from users where userName = %s"
+                    exists = execute_sql(cur, sql, (un,))
+                    if not exists:
                         # 加密密码
                         userPassword1 = getUserEDKeys(userPassword1, "enc")
                         # 插入新用户数据
@@ -490,8 +491,8 @@ def addUser():
                         # 清空容器
                         itemArea.empty()
                     else:
-                        # 输出错误信息
-                        st.error(f"ID: [{userName}] 姓名: [{userCName}] 用户已存在或用户编码重复")
+                        # 回显已存在账号，便于发现工号输错
+                        st.error(f"工号 [{un}] 已存在：{exists[0][0]} / {exists[0][1]} —— 请核对是否输错")
                 else:
                     # 输出密码不一致的错误信息
                     st.error("两次输入密码不一致")

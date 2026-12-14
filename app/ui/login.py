@@ -85,16 +85,15 @@ def get_users_portrait():
     st.subheader("录入人脸数据", divider="green")
     st.markdown(":red[仅限录入本人图像]")
     if st.session_state[K.userType] in ('admin', 'supervisor'):
-        temp_userName, temp_userCName = [], []
         sql = """SELECT userName, userCName from users
                  WHERE StationCN = %s
                  ORDER BY userCName COLLATE utf8mb4_zh_0900_as_cs, ID"""
         rows = execute_sql(cur, sql, (st.session_state[K.StationCN],))
-        for row in rows:
-            temp_userName.append(row[0])
-            temp_userCName.append(row[1])
-        img_userCName = st.selectbox("请选择录入用户", temp_userCName)
-        img_userName = temp_userName[temp_userCName.index(img_userCName)] if img_userCName else None
+        userID = [row[0] for row in rows]
+        userLabel = {row[0]: f'{row[1]} | {row[0]}' for row in rows}
+        userNameMap = {row[0]: row[1] for row in rows}
+        img_userName = st.selectbox("请选择录入用户", options=userID, format_func=lambda x: userLabel[x])
+        img_userCName = userNameMap.get(img_userName, "")
     else:
         img_userName = st.session_state[K.userName]
         img_userCName = st.session_state[K.userCName]
@@ -268,7 +267,6 @@ def login():
     # 登录表单容器
     login = st.empty()
     with login.container(border=True):
-        userID, userCName = [], []
         sql = "SELECT DISTINCT(StationCN) from users order by StationCN"
         rows = execute_sql(cur, sql)
         station_type = st.selectbox(label="请选择站点", options=[row[0] for row in rows], index=station_index)
@@ -276,14 +274,9 @@ def login():
                  WHERE StationCN = %s
                  ORDER BY userCName COLLATE utf8mb4_zh_0900_as_cs, ID"""
         rows = execute_sql(cur, sql, (station_type,))
-        for row in rows:
-            userID.append(row[0])
-            userCName.append(f'{row[1]}')
-        query_userCName = st.selectbox("请选择用户", userCName, index=None)
-        if query_userCName is not None:
-            userName = userID[userCName.index(query_userCName)]
-        else:
-            userName = None
+        userID = [row[0] for row in rows]
+        userLabel = {row[0]: f'{row[1]} | {row[0]}' for row in rows}
+        userName = st.selectbox("请选择用户", options=userID, format_func=lambda x: userLabel[x], index=None)
 
         # 只有选中用户且该用户存在人脸数据时，才允许选人脸识别
         if userName is not None:

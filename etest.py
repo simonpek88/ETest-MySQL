@@ -610,7 +610,7 @@ def exam(row):
         st.toggle(
             "RAG 背景检索",
             key=K.analysis_rag,
-            help="开启后从本地知识库检索相关条款作为 A.I. 解析背景材料；关闭则只依据题干和标准答案。可随时切换对比。",
+            help="开启后从本地知识库检索相关条款作为 A.I. 解析背景材料；关闭则只依据题干和标准答案。可随时切换对比。若服务未启动或未建索引，将无背景材料可用。",
         )
 
         with col1:
@@ -651,7 +651,7 @@ def exam(row):
                 if ragRefs:
                     st.caption(f":blue[RAG 已启用 · 盲测] 本次检索到 {len(ragRefs)} 条本地知识库条款，A.I. 将依据材料独立判断，不提供题库答案。")
                 else:
-                    st.caption(":orange[RAG 已启用 · 盲测，但未检索到相关条款] A.I. 将仅依据题干独立判断。")
+                    st.caption(":orange[RAG 已启用 · 盲测，但未检索到相关条款] A.I. 将仅依据题干独立判断，请确认本地知识库服务已启动并建立索引。")
             else:
                 st.caption(":gray[RAG 已关闭] 本次提供题库标准答案，仅作参考解析。")
             with st.spinner(f"正在使用 {AIModelLabel} 生成解析..."):

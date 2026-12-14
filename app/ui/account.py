@@ -129,27 +129,24 @@ def resetPassword():
 
         rCol1, rCol2 = st.columns(2)
 
-        userID, userCName = [], []
-        sql = """SELECT userName, userCName, StationCN from users
+        sql = """SELECT userName, userCName, StationCN, userType from users
                  ORDER BY StationCN COLLATE utf8mb4_zh_0900_as_cs,
                           userCName COLLATE utf8mb4_zh_0900_as_cs, ID"""
         rows = execute_sql(cur, sql)
-        for row in rows:
-            userID.append(row[0])
-            userCName.append(f'{row[1]} - {row[2]}')
-        query_userCName = rCol1.selectbox("请选择用户", userCName, index=None)
-        if query_userCName is not None:
-            rUserName = userID[userCName.index(query_userCName)]
+        userID = [row[0] for row in rows]
+        userLabel = {row[0]: f'{row[1]} - {row[2]} | {row[0]}' for row in rows}
+        userTypeMap = {row[0]: row[3] for row in rows}
+        rUserName = rCol1.selectbox("请选择用户", options=userID, format_func=lambda x: userLabel[x], index=None)
 
-        if query_userCName:
+        if rUserName is not None:
 
             with rCol2:
                 rUserType = False
 
                 # 根据用户类型设置开关
-                if rows[0][1] == "admin" or rows[0][1] == "supervisor":
+                if userTypeMap.get(rUserName) in ("admin", "supervisor"):
                     rUserType = st.toggle("管理员", value=True)
-                elif rows[0][1] == "user":
+                elif userTypeMap.get(rUserName) == "user":
                     rUserType = st.toggle("管理员", value=False)
 
                 # 显示重置类型提示
