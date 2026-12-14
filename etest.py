@@ -30,6 +30,7 @@ from app.ui.demo import demo1, demo2, demo3, demo4
 from app.ui.login import get_users_portrait, login, logout, restore_login_from_token
 from app.ui.query import displayKeyAction, page_query, userStatus
 from app.ui.questions import _ensure_question_audit_column, dbfunc, quesModify
+from app.ui.rag_settings import get_rag_config, page_rag_settings
 from app.ui.settings import (dbBackup, dboutput, ensureAIModelSubParams,
                              getAllStations, page_data_entry, page_settings,
                              updateAIModelSetting)
@@ -602,11 +603,10 @@ def exam(row):
             st.session_state[K.ai_applied_provider_index] = selectedProviderIndex
             st.session_state[K.ai_applied_sub_index] = selectedSubIndex
 
-        # RAG 开关: 首次用 setup_ 表默认值初始化, 之后本次会话内可随时切换便于对比
+        # 知识库检索开关: 首次用 rag_config 默认值初始化, 之后本次会话内可随时切换便于对比
         if K.analysis_rag not in st.session_state:
-            st.session_state[K.analysis_rag] = bool(
-                getParam("RAG检索背景材料", st.session_state[K.StationCN])
-            )
+            ragEnabled, _, _ = get_rag_config(st.session_state[K.StationCN])
+            st.session_state[K.analysis_rag] = ragEnabled
         st.toggle(
             "知识库背景检索",
             key=K.analysis_rag,
@@ -646,8 +646,12 @@ def exam(row):
             ragContext, ragRefs = "", []
             if useRAG:
                 ragSource = "" if sourceTable == "commquestions" else st.session_state[K.StationCN]
+                _, ragSources, ragOrder = get_rag_config(st.session_state[K.StationCN])
                 with st.spinner("正在检索本地知识库..."):
-                    ragContext, ragRefs = retrieve_context(row[1], chapter="", source=ragSource, mode="rank")
+                    ragContext, ragRefs = retrieve_context(
+                        row[1], chapter="", source=ragSource, mode="rank",
+                        sources=ragSources, order=ragOrder,
+                    )
                 if ragRefs:
                     st.caption(f":blue[知识库检索已启用 · 盲测] 本次检索到 {len(ragRefs)} 条本地知识库条款，A.I. 将依据材料独立判断，不提供题库答案。")
                 else:
@@ -1090,6 +1094,7 @@ if st.session_state[K.logged_in]:
                     sac.MenuItem('文件导出', icon='journal-arrow-down'),
                     sac.MenuItem('题库功能', icon='database-gear'),
                     sac.MenuItem('参数设置', icon='gear'),
+                    sac.MenuItem('知识库检索设置', icon='database-search'),
                     sac.MenuItem('数据库备份', icon='database-down'),
                     ]))
 
@@ -1128,6 +1133,7 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('文件导出', icon='journal-arrow-down'),
                         sac.MenuItem('题库功能', icon='database-gear'),
                         sac.MenuItem('参数设置', icon='gear'),
+                        sac.MenuItem('知识库检索设置', icon='database-search'),
                         sac.MenuItem('数据库备份', icon='database-down'),
                         sac.MenuItem('规章录入', icon='journal-text'),
                     ]),
@@ -1296,6 +1302,7 @@ ROUTES = {
     "文件导出": dboutput,
     "题库功能": dbfunc,
     "参数设置": page_settings,
+    "知识库检索设置": page_rag_settings,
     "信息查询": page_query,
     "用户状态": userStatus,
     "操作日志": displayKeyAction,

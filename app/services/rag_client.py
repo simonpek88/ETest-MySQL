@@ -39,18 +39,21 @@ def index_status():
         return {"available": False, "chunks": 0, "dimension": 0}
 
 
-def retrieve_context(question, chapter="", top_k=8, source="", mode="filter"):
+def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
+                     sources=None, order=None):
     """检索与题干相关的规章条款，返回 (context_text, references)。
 
     source: 站室名（rank 模式）或来源代码（filter 模式）。
     mode: filter=按来源过滤，rank=按来源加权排序，空=不限制。
+    sources: 来源白名单列表，传入时硬过滤，优先于 source。
+    order: rank 模式的来源顺序（权重按位置递减），缺省用服务端默认值。
     服务不可用或无结果时返回 ("", [])，不抛异常。
     """
     try:
         resp = httpx.post(
             f"{RAG_URL}/v1/search",
             json={"question": question, "chapter": chapter, "top_k": top_k,
-                  "source": source, "mode": mode},
+                  "source": source, "mode": mode, "sources": sources, "order": order},
             timeout=TIMEOUT,
         )
         if resp.status_code != 200:

@@ -717,12 +717,6 @@ def page_settings():
             if row[0] == "显示考试时间" or row[0] == "A.I.答案解析更新至题库" or row[0] == "测试模式":
                 st.toggle(row[0], value=bool(row[1]), key=row[0])
                 updateSwitchOption(row[0])
-            elif row[0] == "RAG检索背景材料":
-                st.toggle(
-                    row[0], value=bool(row[1]), key=row[0],
-                    help="开启后 A.I. 解析先从本地知识库检索相关条款作为背景材料；关闭则只用题干和标准答案解析，便于对比。",
-                )
-                updateSwitchOption(row[0])
             elif row[0] == "时钟样式":
                 st.toggle(row[0], value=bool(row[1]), key=row[0], help="开启=翻牌，关闭=数字")
                 updateSwitchOption(row[0])
