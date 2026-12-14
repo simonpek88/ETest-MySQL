@@ -33,10 +33,6 @@ Images/badges/
 ExamResult/*.*
 outputQues/*.*
 InputQues/*_用户上传_*.xlsx
-word2pic/*.jpg
-word2pic/*.jpeg
-word2pic/*.png
-OYC/
 ID_Photos/
 mysql_pool.py
 
@@ -61,3 +57,4 @@ dist/
 .coverage
 .coverage.*
 htmlcov/
+DB/人员名单.xlsx

@@ -719,7 +719,7 @@ def page_settings():
             elif row[0] == "RAG检索背景材料":
                 st.toggle(
                     row[0], value=bool(row[1]), key=row[0],
-                    help="开启后 A.I. 解析先从北京站 SOP 检索相关条款作为背景材料；关闭则只用题干和标准答案解析，便于对比。",
+                    help="开启后 A.I. 解析先从本地知识库检索相关条款作为背景材料；关闭则只用题干和标准答案解析，便于对比。",
                 )
                 updateSwitchOption(row[0])
             elif row[0] == "时钟样式":

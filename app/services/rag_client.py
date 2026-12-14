@@ -1,7 +1,7 @@
 # coding utf-8
 """本地 RAG 检索服务客户端。
 
-服务部署在项目外（D:\\Local_RAG），本项目只通过 HTTP 调用检索结果。
+服务独立部署在项目外，本项目只通过 HTTP 调用检索结果。
 服务不可用时返回空结果，由调用方降级为无背景材料的 AI 解析。
 """
 import logging
@@ -23,15 +23,34 @@ def _available():
         return False
 
 
-def retrieve_context(question, chapter="", top_k=8):
+def index_status():
+    """返回本地 RAG 服务状态，供界面展示；服务不可用时返回零值。"""
+    try:
+        resp = httpx.get(f"{RAG_URL}/health", timeout=1.5)
+        if resp.status_code != 200:
+            return {"available": False, "chunks": 0, "dimension": 0}
+        data = resp.json()
+        return {
+            "available": bool(data.get("index_exists", False)),
+            "chunks": int(data.get("chunks", 0) or 0),
+            "dimension": int(data.get("dimension", 0) or 0),
+        }
+    except Exception:
+        return {"available": False, "chunks": 0, "dimension": 0}
+
+
+def retrieve_context(question, chapter="", top_k=8, source="", mode="filter"):
     """检索与题干相关的规章条款，返回 (context_text, references)。
 
+    source: 站室名（rank 模式）或来源代码（filter 模式）。
+    mode: filter=按来源过滤，rank=按来源加权排序，空=不限制。
     服务不可用或无结果时返回 ("", [])，不抛异常。
     """
     try:
         resp = httpx.post(
             f"{RAG_URL}/v1/search",
-            json={"question": question, "chapter": chapter, "top_k": top_k},
+            json={"question": question, "chapter": chapter, "top_k": top_k,
+                  "source": source, "mode": mode},
             timeout=TIMEOUT,
         )
         if resp.status_code != 200:

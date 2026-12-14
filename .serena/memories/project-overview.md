@@ -39,7 +39,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `export.py`（446 行）：考试成绩 Excel、题库 Word、答题记录 Excel 导出。
 - `ai_judge.py`（675 行）：A.I. JSON 判分/解析簇，对外 `*_Json_AI`、`is_answer_consistent`、`save_question_analysis`/`save_doubt_analysis`、解析持久化；含盲测 prompt `AI_ANALYSIS_BLIND_PROMPT`、选项映射 `_map_answer_to_option_letter`。
 - `ability_profile.py`（311 行）：用户能力画像簇（规范化、渲染、持久化、读取）。
-- `rag_client.py`（67 行，新增）：本地 RAG 检索 HTTP 客户端 `retrieve_context()`，服务在 `D:\Local_RAG`，超时/不可用降级；详见 `mem:local_rag`。
+- `rag_client.py`（67 行，新增）：本地 RAG 检索 HTTP 客户端 `retrieve_context()`，服务在 `本地知识库服务`，超时/不可用降级；详见 `mem:local_rag`。
 
 ### 根目录模块
 - `commFunc.py`（941 行）：AES 加解密与密钥、A.I. 出题调用、组卷/自适应组卷、动态考试表 `CreateExamTable`、SQL helper、共享 helper `_toText`/`_toNumber` 等。业务簇不要继续堆回此文件。
@@ -58,8 +58,8 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `QuesRefer/`：38 个 docx（RegWord/、体系规章/、规程/、国家标准/、知识点/）+ `北京站SOP/`（11 个"修订版3.8"SOP docx，本地 RAG 知识库源）+ `Local_RAG_Deployment_v2.md`（部署方案）。规章学习的 Word 存 `QuesRefer/RegWord/`。
 - `Test/`：5 个 `_test_*.py` 手工场景脚本（`_test_alloc.py`/`_test_gener*.py`，无 pytest/unittest `def test_`），涉及组卷/答题时运行。
 - `.streamlit/`、`.playwright-mcp` 为本机缓存，已忽略。`.codebuddy/` 已不存在（旧记忆曾记载）。
-- **Streamlit 官方 agent skill（v1.68）**：`.agents/skills/developing-with-streamlit/` 与 `.claude/skills/developing-with-streamlit/` 均为符号链接 → `K:\Python311\Lib\site-packages\streamlit\.agents\skills\developing-with-streamlit`，是改 Streamlit 代码的标准参考（见 `mem:conventions`）。
-- **本地 RAG 服务在 `D:\Local_RAG\`**（项目外、OneDrive 外，不入 git）：FastAPI 8765 + Qwen3-Embedding/Reranker-0.6B + 索引 data/；不在本项目目录内。详见 `mem:local_rag`。
+- **Streamlit 官方 agent skill（v1.68）**：`.agents/skills/developing-with-streamlit/` 与 `.claude/skills/developing-with-streamlit/` 均为符号链接 → `Streamlit 安装目录下的 .agents/skills/developing-with-streamlit`，是改 Streamlit 代码的标准参考（见 `mem:conventions`）。
+- **本地 RAG 服务在 `本地知识库服务目录/`**（项目外、OneDrive 外，不入 git）：FastAPI 8765 + Qwen3-Embedding/Reranker-0.6B + 索引 data/；不在本项目目录内。详见 `mem:local_rag`。
 
 ## 版本号机制
 - 常量在 `app/config.py`。building = `commModules.getVerInfo()` 的 `SUM(pyMC)` + `MAX(pyLM)` + `likeCM`。`updatePyFileinfo()` 按文件 mtime 变化给 `pyMC` +1。
@@ -84,7 +84,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - 启动：`streamlit run etest.py --server.port 8501`（测试实例常用 8502）。
 - 备份/恢复：`python -X utf8 db_tool.py backup` / `python -X utf8 db_tool.py restore <时间戳>`。
 - 校验脚本：旧文档提到 `.git/check.py` / `check_sql.py` / `verify_move.py` / `calltest.py`，当前仓库不存在，不能依赖。最低限度用 `python -X utf8 -m py_compile etest.py` 与 `python -X utf8 -c "import etest"`。
-- 本地 RAG 服务：`D:\Local_RAG\start.bat`（uvicorn 8765），`POST /v1/reindex` 重建索引，`GET /health` 看索引状态；服务不在项目 git 内。详见 `mem:local_rag`。
+- 本地 RAG 服务：`本地知识库服务的启动脚本`（uvicorn 8765），`POST /v1/reindex` 重建索引，`GET /health` 看索引状态；服务不在项目 git 内。详见 `mem:local_rag`。
 - 前端交互：用户明确要求**不用 Playwright 浏览器测试**。优先按 Streamlit 官方 skill 的 `references/testing.md` 用 agent API（`POST /_stcore/agent/interact`）或 `st.testing.v1.AppTest` 驱动；纯逻辑用 Python 脚本验证。测试账号：11255 朱红曼 / 总控室 / 密码 1234。
 
 ## 注意事项

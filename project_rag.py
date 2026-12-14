@@ -48,6 +48,16 @@ SCHEMA_NOTE = """
 系统参数相关表包括 stations、setup_ 前缀表、package_info 和 verinfo，用于站室、参数配置、套餐和版本信息。
 """
 
+LOCAL_RAG_SYSTEM_PROMPT = (
+    "你是企业规章制度知识库问答助手，参考资料可能来自公司体系文件、操作规程、国家标准、行业法规和管理条例。\n"
+    "只能根据提供的条款回答用户问题，不得编造条款中没有的信息。\n"
+    "涉及操作步骤或技术参数的问题，按条款原文顺序列出，保留设备编号、阀号、仪表位号、数值等关键参数，不自行补充操作步骤。\n"
+    "如果参考资料不足以回答，明确说明“资料中没有明确说明”，不要自由发挥。\n"
+    "禁止使用表情符号、感叹号和宣传式语气。\n"
+    "每个结论都必须能在参考片段中找到直接依据，并在句末标注引用编号；找不到依据的内容不要输出。\n"
+    "回答使用 Markdown，先给一句话结论，再列关键依据，语言简洁、正式。"
+)
+
 
 def _clean_text(text):
     text = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
@@ -318,6 +328,62 @@ def rag_answer(question, topK=TOP_K, model=CHAT_MODEL, chunks=None, vectors=None
     except Exception as e:
         return {
             "answer": f"Qwen RAG 调用失败：{type(e).__name__}: {str(e)[:200]}",
+            "references": references,
+            "error": True,
+        }
+    finally:
+        _close_client(client)
+
+
+def local_rag_answer(question, topK=8, model=CHAT_MODEL):
+    """本地知识库问答：从本地 RAG 检索条款，再用 Qwen 生成带引用的答案。
+
+    检索层复用 app.services.rag_client（HTTP 调用本地知识库服务，数据不出本机），
+    生成层仍走 DashScope 的 qwen-max。本地服务不可用时明确返回错误，不降级到在线项目索引。
+    """
+    from app.services.rag_client import retrieve_context
+
+    context, rawRefs = retrieve_context(question, top_k=topK)
+    if not context:
+        return {
+            "answer": "本地知识库检索服务当前不可用或未建立索引，未能获取条款。请启动本地知识库服务并确认索引已建立后重试。",
+            "references": [],
+            "error": True,
+        }
+
+    references = []
+    for rank, item in enumerate(rawRefs, 1):
+        version = str(item.get("version") or "").strip()
+        clause = str(item.get("clause") or "").strip()
+        section = " / ".join(x for x in (version and f"v{version}", clause and f"§{clause}") if x) or "正文"
+        references.append({
+            "rank": rank,
+            "id": item.get("evidence_id", ""),
+            "source": item.get("source", "本地知识库"),
+            "section": section,
+            "score": float(item.get("score") or 0),
+            "text": item.get("text", ""),
+        })
+
+    userContent = f"用户问题：{question}\n\n本地知识库条款：\n{context}"
+    client = None
+    try:
+        client = _get_client()
+        response = _retry_call(
+            lambda: client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": LOCAL_RAG_SYSTEM_PROMPT},
+                    {"role": "user", "content": userContent},
+                ],
+                temperature=0.1,
+            )
+        )
+        answer = response.choices[0].message.content or ""
+        return {"answer": answer.strip(), "references": references, "error": False}
+    except Exception as e:
+        return {
+            "answer": f"本地知识库问答调用失败：{type(e).__name__}: {str(e)[:200]}",
             "references": references,
             "error": True,
         }

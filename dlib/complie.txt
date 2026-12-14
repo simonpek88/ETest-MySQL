@@ -10,4 +10,4 @@ python
 import dlib
 print(dlib.DLIB_USE_CUDA)
 
-copy C:/Program Files/NVIDIA/CUDNN/v9.8/bin/12.8/cudnn64_9.dll to C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8\bin
+copy cuDNN 安装目录中的 cudnn64_9.dll to CUDA 安装目录的 bin

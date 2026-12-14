@@ -610,7 +610,7 @@ def exam(row):
         st.toggle(
             "RAG 背景检索",
             key=K.analysis_rag,
-            help="开启后从北京站 SOP 检索相关条款作为 A.I. 解析背景材料；关闭则只依据题干和标准答案。可随时切换对比。",
+            help="开启后从本地知识库检索相关条款作为 A.I. 解析背景材料；关闭则只依据题干和标准答案。可随时切换对比。",
         )
 
         with col1:
@@ -645,10 +645,11 @@ def exam(row):
             useRAG = bool(st.session_state.get(K.analysis_rag, False))
             ragContext, ragRefs = "", []
             if useRAG:
-                with st.spinner("正在检索北京站操作规程..."):
-                    ragContext, ragRefs = retrieve_context(row[1], chapter="")
+                ragSource = "" if sourceTable == "commquestions" else st.session_state[K.StationCN]
+                with st.spinner("正在检索本地知识库..."):
+                    ragContext, ragRefs = retrieve_context(row[1], chapter="", source=ragSource, mode="rank")
                 if ragRefs:
-                    st.caption(f":blue[RAG 已启用 · 盲测] 本次检索到 {len(ragRefs)} 条 SOP 条款，A.I. 将依据材料独立判断，不提供题库答案。")
+                    st.caption(f":blue[RAG 已启用 · 盲测] 本次检索到 {len(ragRefs)} 条本地知识库条款，A.I. 将依据材料独立判断，不提供题库答案。")
                 else:
                     st.caption(":orange[RAG 已启用 · 盲测，但未检索到相关条款] A.I. 将仅依据题干独立判断。")
             else:

@@ -3,7 +3,7 @@
 > 2026-12-13 建立。仅用于「练习时的 A.I. 答案解析」；规章学习、Demo 的 Q&A、AI 出题均不接此链路。
 
 ## 架构（服务在项目外，OneDrive 之外）
-- 检索服务部署在 `D:\Local_RAG\`（**不入本项目 git、不在 OneDrive**），FastAPI `127.0.0.1:8765`，启动 `D:\Local_RAG\start.bat`（uvicorn app.main:app）。
+- 检索服务部署在 `本地知识库服务目录/`（**不入本项目 git、不在 OneDrive**），FastAPI `127.0.0.1:8765`，启动 `本地知识库服务的启动脚本`（uvicorn app.main:app）。
 - 服务端文件：`app/main.py`（/health、/v1/reindex、/v1/search，启动预热加载模型）、`app/ingest.py`（docx 按条款切片、表格扁平化、manifest 版本管理）、`app/search.py`（向量+BM25+RRF+可选 rerank）、`app/models.py`（SentenceTransformer + CrossEncoder）、`config/settings.yaml`、`data/`（chunks.json、vectors.npy、manifest.yaml）。
 - 模型：`Qwen3-Embedding-0.6B` + `Qwen3-Reranker-0.6B`，safetensors 格式，GPU 用 `device="cuda"` + float16（GTX 1660 Ti 是 Turing 不支持 bf16）。**llama.cpp 加载不了 safetensors，别用 llama。**
 - 知识库：只索引 `QuesRefer/北京站SOP/` 下 11 个"修订版3.8"docx（5222 段落/255 表格/42 图片；图片不处理，表格扁平化进索引）。query 用题干+章节、**不带标准答案**；文档编码用空 prompt，query 用 prompt_name="query"。

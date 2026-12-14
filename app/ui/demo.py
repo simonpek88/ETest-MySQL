@@ -12,6 +12,7 @@ from streamlit_extras.metric_cards import style_metric_cards
 
 import project_rag
 from app.db import session
+from app.services import rag_client
 from app.state import K, canUseOpenRouter
 from app.services.openrouter_models import getOpenRouterModels, refreshOpenRouterModels
 from app.services.ai_judge import (examEvaluateJson_AI, fibJudgeJson_AI,
@@ -282,7 +283,7 @@ def project_qa_answer(question, items):
 
 def demo4():
     st.subheader(":orange[项目知识库 Q&A]", divider="rainbow")
-    st.caption("支持稳定问答和 Qwen RAG 在线问答两种模式；RAG 使用 text-embedding-v4 检索、qwen-max 生成。")
+    st.caption("支持稳定问答、Qwen RAG 在线问答（项目文档）和本地知识库问答（本地检索 + Qwen 生成）三种模式。")
     st.markdown("""
     <style>
     div[data-testid="stChatMessage"] p,
@@ -317,6 +318,8 @@ def demo4():
         st.session_state[K.project_qa_messages] = []
     if K.project_rag_messages not in st.session_state:
         st.session_state[K.project_rag_messages] = []
+    if K.project_local_messages not in st.session_state:
+        st.session_state[K.project_local_messages] = []
 
     def submit_project_qa(question):
         question = str(question or "").strip()
@@ -347,7 +350,22 @@ def demo4():
         })
         st.rerun()
 
-    mode = st.radio("演示模式", ("稳定问答", "Qwen RAG 问答"),
+    def submit_project_local(question):
+        question = str(question or "").strip()
+        if not question:
+            return
+        with st.spinner("正在检索本地知识库并调用 Qwen 生成回答..."):
+            result = project_rag.local_rag_answer(question)
+        st.session_state[K.project_local_messages].append({"role": "user", "content": question})
+        st.session_state[K.project_local_messages].append({
+            "role": "assistant",
+            "content": result.get("answer", ""),
+            "references": result.get("references", []),
+            "error": result.get("error", False),
+        })
+        st.rerun()
+
+    mode = st.radio("演示模式", ("稳定问答", "Qwen RAG 问答", "本地知识库问答"),
                     horizontal=True, key="project_qa_mode")
 
     if mode == "稳定问答":
@@ -356,7 +374,7 @@ def demo4():
         metricCols[1].metric("知识分类", len(categories))
         metricCols[2].metric("覆盖来源", len({s for item in items for s in item.get("sources", [])}))
         metricCols[3].metric("演示模式", "离线可运行")
-    else:
+    elif mode == "Qwen RAG 问答":
         status = project_rag.index_status()
         metricCols = st.columns(4)
         metricCols[0].metric("索引切片", status.get("chunks", 0))
@@ -374,43 +392,76 @@ def demo4():
                     st.rerun()
                 except Exception as e:
                     st.error(f"索引重建失败：{type(e).__name__}: {str(e)[:200]}")
+    else:
+        status = rag_client.index_status()
+        metricCols = st.columns(4)
+        metricCols[0].metric("索引条款", status.get("chunks", 0))
+        metricCols[1].metric("向量维度", status.get("dimension", 0))
+        metricCols[2].metric("生成模型", project_rag.CHAT_MODEL)
+        metricCols[3].metric("本地服务", "可用" if status.get("available") else "未启动")
+        if not status.get("available"):
+            st.warning("本地知识库检索服务未启动或索引未建立。请先启动本地知识库服务并建立索引，再刷新本页。")
     style_metric_cards(border_left_color="#FF8C00")
 
     filterCol, clearCol = st.columns([5, 1])
     with filterCol:
-        selectedCategory = st.radio("按主题筛选", ["全部"] + categories,
-                                    horizontal=True, key="project_qa_category")
+        if mode != "本地知识库问答":
+            selectedCategory = st.radio("按主题筛选", ["全部"] + categories,
+                                        horizontal=True, key="project_qa_category")
     with clearCol:
         if st.button("清空对话", key=f"project_qa_clear_{mode}"):
             if mode == "稳定问答":
                 st.session_state[K.project_qa_messages] = []
-            else:
+            elif mode == "Qwen RAG 问答":
                 st.session_state[K.project_rag_messages] = []
+            else:
+                st.session_state[K.project_local_messages] = []
             st.rerun()
 
-    filteredItems = items if selectedCategory == "全部" else [
-        item for item in items if item.get("category") == selectedCategory
-    ]
     st.markdown("##### 推荐问题")
     quickCols = st.columns(3)
-    for idx, item in enumerate(filteredItems[:6]):
-        with quickCols[idx % 3]:
-            question = item.get("question", "")
-            key = f"project_qa_quick_{mode}_{item.get('id', idx)}"
-            if st.button(question, key=key, use_container_width=True):
-                if mode == "稳定问答":
-                    submit_project_qa(question)
-                else:
-                    submit_project_rag(question)
+    if mode == "本地知识库问答":
+        localQuestions = [
+            "清管器发送出站的操作步骤是什么？",
+            "储油罐高低液位报警带油测试如何操作？",
+            "过滤器滤芯更换前需要做哪些检查？",
+            "交接班需要检查哪些内容？",
+            "收球操作的主要步骤有哪些？",
+            "中心控制输油时如何监控运行参数？",
+        ]
+        for idx, question in enumerate(localQuestions):
+            with quickCols[idx % 3]:
+                if st.button(question, key=f"project_local_quick_{idx}", width="stretch"):
+                    submit_project_local(question)
+    else:
+        filteredItems = items if selectedCategory == "全部" else [
+            item for item in items if item.get("category") == selectedCategory
+        ]
+        for idx, item in enumerate(filteredItems[:6]):
+            with quickCols[idx % 3]:
+                question = item.get("question", "")
+                key = f"project_qa_quick_{mode}_{item.get('id', idx)}"
+                if st.button(question, key=key, width="stretch"):
+                    if mode == "稳定问答":
+                        submit_project_qa(question)
+                    else:
+                        submit_project_rag(question)
 
     st.divider()
-    messages = st.session_state[K.project_qa_messages] if mode == "稳定问答" else st.session_state[K.project_rag_messages]
+    if mode == "稳定问答":
+        messages = st.session_state[K.project_qa_messages]
+    elif mode == "Qwen RAG 问答":
+        messages = st.session_state[K.project_rag_messages]
+    else:
+        messages = st.session_state[K.project_local_messages]
     if not messages:
         with st.chat_message("assistant"):
             if mode == "稳定问答":
                 st.markdown("您好，我是 E-Test 项目知识库助手。您可以问我项目定位、功能模块、技术架构、AI 能力、安全机制等问题。")
-            else:
+            elif mode == "Qwen RAG 问答":
                 st.markdown("您好，当前是 Qwen RAG 模式。我会先从项目文档中检索相关片段，再由 Qwen 生成答案，并展示引用依据。")
+            else:
+                st.markdown("您好，当前是本地知识库问答模式。我会从本地知识库检索相关条款，再由 Qwen 生成答案，并展示引用依据。")
             st.caption("点击上方推荐问题，或直接在下方输入问题。")
 
     for msg in messages:
@@ -422,19 +473,25 @@ def demo4():
                 st.caption("来源：" + "；".join(f"`{s}`" for s in msg["sources"]))
             if msg.get("references"):
                 with st.expander(f"召回依据（{len(msg['references'])}）", expanded=False):
+                    scoreLabel = "相关度" if mode == "本地知识库问答" else "相似度"
                     for ref in msg["references"]:
                         st.markdown(
                             f"**[{ref['rank']}] {ref['source']} / {ref['section']}** "
-                            f"（相似度 {ref['score']:.3f}）"
+                            f"（{scoreLabel} {ref['score']:.3f}）"
                         )
                         text = ref["text"]
                         st.caption(text[:600] + ("..." if len(text) > 600 else ""))
             if msg.get("error"):
-                st.caption("本次回答未能正常完成，可切换“稳定问答”模式继续演示。")
+                if mode == "本地知识库问答":
+                    st.caption("本次回答未能正常完成，请确认本地知识库检索服务已启动，或切换其他模式继续演示。")
+                else:
+                    st.caption("本次回答未能正常完成，可切换“稳定问答”模式继续演示。")
 
     userQuestion = st.chat_input("请输入问题，例如：项目有哪些亮点？")
     if userQuestion:
         if mode == "稳定问答":
             submit_project_qa(userQuestion)
-        else:
+        elif mode == "Qwen RAG 问答":
             submit_project_rag(userQuestion)
+        else:
+            submit_project_local(userQuestion)

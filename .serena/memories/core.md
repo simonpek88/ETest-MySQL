@@ -28,4 +28,4 @@
 - 代码约定：`mem:conventions`
 - 常用命令：`mem:suggested_commands`
 - 完成检查：`mem:task_completion`
-- 本地 RAG + 盲测存疑质检（独立服务在 D:\Local_RAG）：`mem:local_rag`
+- 本地 RAG + 盲测存疑质检（独立服务在 本地知识库服务）：`mem:local_rag`
