@@ -166,7 +166,9 @@ def AIGenerQues():
         rows = execute_sql(cur, sql)
         for row in rows:
             StationCNPack.append(row[0])
-        chosenStationCN = st.select_slider("请选择要导入的站室", options=StationCNPack, value=st.session_state[K.StationCN])
+        defaultStationCN = st.session_state[K.StationCN]
+        defaultIndex = StationCNPack.index(defaultStationCN) if defaultStationCN in StationCNPack else 0
+        chosenStationCN = st.selectbox("请选择要导入的站室", options=StationCNPack, index=defaultIndex)
         col1, col2 = st.columns(2)
         sql = ("SELECT chapterName from questionaff where StationCN = %s and chapterName <> '公共题库' "
                "and chapterName <> '错题集' and chapterName <> '关注题集'")

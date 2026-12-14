@@ -229,7 +229,9 @@ def questoWord():
     stationCN, headerExamName = "全站", ""
     if quesTable == "站室题库" or quesTable == "错题集" or quesTable == "关注题集":
         stationCName = getStationCNALL(flagALL=True)
-        stationCN = st.select_slider("站室", stationCName, value=st.session_state[K.StationCN])
+        currentStation = st.session_state[K.StationCN]
+        defaultIndex = stationCName.index(currentStation) if currentStation in stationCName else 0
+        stationCN = st.selectbox("站室", stationCName, index=defaultIndex)
     elif quesTable == "试卷":
         headerExamName = st.text_input("请设置试卷名称", max_chars=20, help="文件抬头显示的试卷名称, 不填则使用默认名称")
         if K.examFinalTable in st.session_state:
