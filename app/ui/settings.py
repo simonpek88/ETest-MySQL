@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """参数设置、数据录入与数据库运维页面。"""
 import datetime
+import io
 import os
 import time
+import zipfile
 
 import openpyxl
 import streamlit as st
@@ -778,6 +780,17 @@ def dboutput():
         updateActionUser(st.session_state[K.userName], bc, st.session_state[K.loginTime])
 
 
+def _backup_zip_bytes(path):
+    """把加密备份与同名 .sha256 校验文件打包成一个 ZIP，避免逐次 rerun 重复生成。"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.write(path, arcname=path.name)
+        checksum = db_tool._checksum_path(path)
+        if checksum.exists():
+            zf.write(checksum, arcname=checksum.name)
+    return buf.getvalue()
+
+
 def dbBackup():
     st.subheader(":orange[数据库加密备份]", divider="violet")
     st.caption("备份数据库并加密保存到程序目录，备份密码加密存储于 aikeys 表，主密钥保存在本地 .key.salt")
@@ -796,14 +809,16 @@ def dbBackup():
     if K.db_backup_path in st.session_state:
         p = st.session_state[K.db_backup_path]
         if p.exists():
-            with open(p, "rb") as f:
-                st.download_button(
-                    "下载最新备份",
-                    data=f,
-                    file_name=st.session_state[K.db_backup_name],
-                    mime="application/octet-stream",
-                    icon=":material/download:",
-                )
+            has_checksum = db_tool._checksum_path(p).exists()
+            st.download_button(
+                "下载最新备份（含校验文件）" if has_checksum else "下载最新备份",
+                data=lambda: _backup_zip_bytes(p),
+                file_name=p.name + ".zip",
+                mime="application/zip",
+                icon=":material/download:",
+                help="压缩包内含加密备份与 .sha256 校验文件，请一起保存后恢复"
+                if has_checksum else "该备份没有校验文件，恢复时将跳过完整性校验",
+            )
 
     st.divider()
     st.markdown("**历史备份**")
