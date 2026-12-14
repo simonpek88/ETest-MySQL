@@ -415,6 +415,11 @@ def addStation():
                 sql = f"INSERT INTO {quotedStationTable}(paramName, param, paramType) SELECT paramName, param, paramType from setup_默认"
                 execute_sql_and_commit(conn, cur, sql)
 
+            # 复制知识库检索设置模板（默认行）到新站室；本站勾选与优先由管理员在页面设置
+            sql = """INSERT INTO rag_config(StationCN, paramName, paramValue, paramType)
+                     SELECT %s, paramName, paramValue, paramType FROM rag_config WHERE StationCN = '默认'"""
+            execute_sql_and_commit(conn, cur, sql, (sn,))
+
             # 遍历每个章节名称，并检查是否存在对应的章节记录
             for each in ["公共题库", "错题集", "关注题集"]:
                 sql = "SELECT ID from questionaff where chapterName = %s and StationCN = %s"
