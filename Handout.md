@@ -84,6 +84,29 @@ CUDA 下 CrossEncoder 重排 20 条实测 8.8~9.0 秒，不重排检索 0.1 秒�
 - **待验证**：① 笔记本上 `torch.xpu.is_available()` 为 True；② `float16` 编码正常；③ XPU 生成向量与台式机 CUDA 的余弦一致性（关系第 7 节"索引可跨机拷贝"前提）。
 - **落地计划**：台式机索引编码完成后同步到笔记本，再在笔记本实施并验证；届时将本节从未落地改为已落地。
 
+### 9. RAG 配置独立化（决策已定，分两次落地）
+
+**问题**：RAG 设置现在是考试练习参数体系的一部分——开关存在 `setup_*` 表的 `RAG检索背景材料` 行（param 为 int），界面塞在「参数设置」页。RAG 是独立服务、独立功能，与考试练习参数不是一套，且白名单/权重等字符串配置 int 字段存不下。
+
+**设计决策**（2026-12-14 讨论定案）：
+
+- **独立表** `rag_config`：`(StationCN, paramName, paramValue VARCHAR, paramType)`，按站室 + 参数名唯一。取代 `setup_*` 里的 `RAG检索背景材料`；白名单/顺序存字符串。
+- **独立菜单**：「管理」下新增子菜单，显示名 **「知识库检索设置」**（避免 RAG 技术黑话），与「参数设置」平级。代码/表名内部仍用 rag 命名（`page_rag_settings` / `rag_config`）。
+- **权重 = 顺序**：不设数值滑块，用来源排序表达优先级（第 1 位权重最高）。管理员拖拽排序，存成有序代码串（如 `BJ,DKZX,GSTX,GJBZ`）；服务端沿用 `1/(1+pos*0.5)`，只是顺序改为请求可覆盖。
+- **Demo 与练习解析共用**同一份 `rag_config`（按当前站室），不在 Demo 里另搞临时覆盖。
+- **开关参数**：`启用RAG`（switch）、`检索来源`（whitelist）、`来源顺序`（order）三类参数。
+
+**加新分类的适应性**（关键）：
+
+- 服务新增 `/v1/sources` 接口返回 `source_catalog`（code/name/type/rank），管理页动态拉取生成勾选框和排序行——加分类只改 `source_catalog` yaml + 重建索引，页面自动出现，**ETest 代码不改**。
+- 请求 `/v1/search` 增加 `sources`（白名单）+ `order`（顺序）参数，服务端 `search.py:82-99` 改为优先用请求传入的顺序算权重，没传则用 `source_catalog` 默认值兜底。
+- `rag_config` 里若含已删除来源，页面按 `/v1/sources` 清单过滤；新来源未配顺序时按默认 rank 排末尾。
+
+**两次落地拆分**：
+
+1. 第一次（文案改名，低风险）：`etest.py` 里 5 处面向用户的 RAG 文案改为"知识库检索"，1 处"本次引用的 SOP 条款"改为"知识库条款"；`Qwen RAG 问答` 模式名保留不动。
+2. 第二次（独立配置体系）：建 `rag_config` 表 + 迁移旧开关值 + 删 `setup_*` 旧行；服务加 `/v1/sources` 与 `/v1/search` 的 `sources`/`order` 参数；ETest 加菜单 + `page_rag_settings` 页面 + ROUTES + 调用链改造；删除 `settings.py:720` 旧 RAG 开关分支。
+
 ## 三、完成进程
 
 ### 已落地
@@ -101,3 +124,5 @@ CUDA 下 CrossEncoder 重排 20 条实测 8.8~9.0 秒，不重排检索 0.1 秒�
 - [ ] 重建后启动服务：`uvicorn app.main:app --host 127.0.0.1 --port 8765`。
 - [ ] `天津站操作规程.docx` 内嵌图片 CRC 损坏，已容错解析；建议重新保存该文件彻底修复。
 - [ ] 演示预案：全量索引从台式机拷贝；若领导要求现场演示生成，用小目录跑 `--rebuild`。加速方案见第 8 节 —— 笔记本改走 `torch.xpu`（Intel Arc 独显），不再默认 `device: cpu`，待笔记本落地验证。
+- [ ] 第一次文案改名（第 9 节）：`etest.py` 5 处 RAG 文案 + 1 处 SOP→知识库条款；不动数据。
+- [ ] 第二次 RAG 配置独立化（第 9 节）：建 `rag_config` 表 + 迁移、服务加 `/v1/sources` 与 `sources`/`order` 参数、ETest 加「知识库检索设置」菜单与页面、删旧开关分支。

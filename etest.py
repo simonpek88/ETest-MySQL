@@ -608,7 +608,7 @@ def exam(row):
                 getParam("RAG检索背景材料", st.session_state[K.StationCN])
             )
         st.toggle(
-            "RAG 背景检索",
+            "知识库背景检索",
             key=K.analysis_rag,
             help="开启后从本地知识库检索相关条款作为 A.I. 解析背景材料；关闭则只依据题干和标准答案。可随时切换对比。若服务未启动或未建索引，将无背景材料可用。",
         )
@@ -649,11 +649,11 @@ def exam(row):
                 with st.spinner("正在检索本地知识库..."):
                     ragContext, ragRefs = retrieve_context(row[1], chapter="", source=ragSource, mode="rank")
                 if ragRefs:
-                    st.caption(f":blue[RAG 已启用 · 盲测] 本次检索到 {len(ragRefs)} 条本地知识库条款，A.I. 将依据材料独立判断，不提供题库答案。")
+                    st.caption(f":blue[知识库检索已启用 · 盲测] 本次检索到 {len(ragRefs)} 条本地知识库条款，A.I. 将依据材料独立判断，不提供题库答案。")
                 else:
-                    st.caption(":orange[RAG 已启用 · 盲测，但未检索到相关条款] A.I. 将仅依据题干独立判断，请确认本地知识库服务已启动并建立索引。")
+                    st.caption(":orange[知识库检索已启用 · 盲测，但未检索到相关条款] A.I. 将仅依据题干独立判断，请确认本地知识库服务已启动并建立索引。")
             else:
-                st.caption(":gray[RAG 已关闭] 本次提供题库标准答案，仅作参考解析。")
+                st.caption(":gray[知识库检索已关闭] 本次提供题库标准答案，仅作参考解析。")
             with st.spinner(f"正在使用 {AIModelLabel} 生成解析..."):
                 analysisResult = aiAnalysisJson_AI(
                     row[1], option, row[4], standardAnswer,
@@ -671,7 +671,7 @@ def exam(row):
                     st.info("以下内容由 AI 临时生成，仅供学习参考，不会保存到题库。")
                 if not answerOk:
                     if useRAG:
-                        st.warning("【存疑】A.I. 依据 RAG 独立判断的答案与题库标准答案不一致将标记存疑入库，等待复核；学员仍按题库标准答案学习。")
+                        st.warning("【存疑】A.I. 依据知识库条款独立判断的答案与题库标准答案不一致将标记存疑入库，等待复核；学员仍按题库标准答案学习。")
                     else:
                         st.warning("提示：本次 AI 分析与题库标准答案不一致，请以题库标准答案为准。")
                 elif not useRAG and ("【答案存疑】" in analysisText or analysisResult.get("answerCheck") == "存疑"):
@@ -683,7 +683,7 @@ def exam(row):
                 )
                 st.markdown(analysisText)
                 if ragRefs:
-                    with st.expander(f"本次引用的 SOP 条款（{len(ragRefs)}）", expanded=False):
+                    with st.expander(f"本次引用的知识库条款（{len(ragRefs)}）", expanded=False):
                         for ref in ragRefs:
                             header = f"**{ref.get('source', '')}"
                             if ref.get("version"):
