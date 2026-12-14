@@ -66,7 +66,7 @@ def _move(items, index, delta):
 
 def page_rag_settings():
     st.subheader(":green[知识库检索设置]")
-    st.caption("配置 A.I. 解析时是否检索本地知识库、检索哪些来源及其优先顺序。按当前站室独立保存。")
+    st.markdown("配置 A.I. 解析时是否检索本地知识库、检索哪些来源及其优先顺序。按当前站室独立保存。")
 
     station = st.session_state[K.StationCN]
     params = _get_rag_params(station)
@@ -91,8 +91,8 @@ def page_rag_settings():
     st.toggle("启用知识库检索", value=enabled, key="rag_cfg_enabled",
               help="开启后 A.I. 解析先检索知识库条款作为背景材料；关闭则只用题干和标准答案。")
 
-    st.markdown("##### 检索来源（白名单）")
-    st.caption("只从勾选的来源检索；未勾选的来源不参与。")
+    st.markdown("#### 检索来源（白名单）")
+    st.markdown("只从勾选的来源检索；未勾选的来源不参与。")
     picked = []
     cols = st.columns(3)
     for idx, code in enumerate(all_codes):
@@ -100,8 +100,8 @@ def page_rag_settings():
             if st.checkbox(f"{source_map[code]}（{code}）", value=code in selected, key=f"rag_cfg_src_{code}"):
                 picked.append(code)
 
-    st.markdown("##### 来源优先顺序")
-    st.caption("排在前面的来源引用优先级更高（权重按位置递减）。用箭头调整顺序。")
+    st.markdown("#### 来源优先顺序")
+    st.markdown("排在前面的来源引用优先级更高（权重按位置递减）。用箭头调整顺序。")
     for pos, code in enumerate(list(order_codes)):
         c1, c2, c3, c4 = st.columns([3, 1, 1, 1])
         c1.markdown(f"**{pos + 1}.** {source_map.get(code, code)}（`{code}`）")

@@ -3,6 +3,7 @@ toolbarMode = "minimal"
 
 [theme]
 base = "light"
+baseFontSize = 18
 
 [server]
 port = 8501

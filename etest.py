@@ -1094,7 +1094,7 @@ if st.session_state[K.logged_in]:
                     sac.MenuItem('文件导出', icon='journal-arrow-down'),
                     sac.MenuItem('题库功能', icon='database-gear'),
                     sac.MenuItem('参数设置', icon='gear'),
-                    sac.MenuItem('知识库检索设置', icon='database-search'),
+                    sac.MenuItem('知识库检索设置', icon='database-fill-gear'),
                     sac.MenuItem('数据库备份', icon='database-down'),
                     ]))
 
@@ -1133,7 +1133,7 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('文件导出', icon='journal-arrow-down'),
                         sac.MenuItem('题库功能', icon='database-gear'),
                         sac.MenuItem('参数设置', icon='gear'),
-                        sac.MenuItem('知识库检索设置', icon='database-search'),
+                        sac.MenuItem('知识库检索设置', icon='database-fill-gear'),
                         sac.MenuItem('数据库备份', icon='database-down'),
                         sac.MenuItem('规章录入', icon='journal-text'),
                     ]),
