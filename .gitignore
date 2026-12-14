@@ -60,5 +60,4 @@ dist/
 .coverage
 .coverage.*
 htmlcov/
-DB/人员名单.xlsx
 Documents/人员名单.xlsx
