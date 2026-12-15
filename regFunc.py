@@ -6,9 +6,9 @@ import logging
 import re
 import time
 
+from app.services.ai_http import make_openai_client
 from commFunc import (deepseek_AI_GenerQues, execute_sql, execute_sql_and_commit,
                       getEncryptKeys, kimi_AI_GenerQues, tongyi_AI_GenerQues)
-from openai import OpenAI
 
 # cSpell:ignoreRegExp /[^\s]{16,}/
 
@@ -194,17 +194,17 @@ def ai_extract_points(reference, ai_model="DeepSeek"):
     try:
         if ai_model == "DeepSeek":
             aikey = getEncryptKeys("deepseek")
-            client = OpenAI(api_key=aikey, base_url="https://api.deepseek.com")
+            client = make_openai_client(api_key=aikey, base_url="https://api.deepseek.com")
             model = "deepseek-flash"
             extra = {"thinking": {"type": "disabled"}, "reasoning_effort": "none"}
         elif ai_model == "通义千问":
             aikey = getEncryptKeys("tyqw")
-            client = OpenAI(api_key=aikey, base_url="https://dashscope.aliyuncs.com/compatible-mode/v1")
+            client = make_openai_client(api_key=aikey, base_url="https://dashscope.aliyuncs.com/compatible-mode/v1")
             model = "qwen-max"
             extra = {"enable_thinking": False}
         else:  # Kimi
             aikey = getEncryptKeys("kimi")
-            client = OpenAI(api_key=aikey, base_url="https://api.moonshot.cn/v1")
+            client = make_openai_client(api_key=aikey, base_url="https://api.moonshot.cn/v1")
             model = "kimi-k3.1-pro"
             extra = {}
 
@@ -652,7 +652,7 @@ def generate_reg_analysis(cur, qid, question, q_option, q_answer, q_type, q_cont
     )
     try:
         aikey = getEncryptKeys(conf["key"])
-        client = OpenAI(api_key=aikey, base_url=conf["base_url"])
+        client = make_openai_client(api_key=aikey, base_url=conf["base_url"])
         response = client.chat.completions.create(
             model=conf["model"],
             messages=[

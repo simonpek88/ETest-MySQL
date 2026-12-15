@@ -6,9 +6,9 @@ from datetime import datetime
 from pathlib import Path
 
 import numpy as np
-from openai import OpenAI
 
 import commFunc
+from app.services.ai_http import make_openai_client
 
 ROOT = Path(__file__).resolve().parent
 DEMO_DIR = ROOT / "Demo"
@@ -199,7 +199,7 @@ def collect_chunks():
 
 def _get_client():
     apiKey = commFunc.getEncryptKeys(KEY_NAME)
-    return OpenAI(api_key=apiKey, base_url=BASE_URL)
+    return make_openai_client(api_key=apiKey, base_url=BASE_URL)
 
 
 def _close_client(client):
@@ -358,9 +358,9 @@ def local_rag_answer(question, topK=8, model=CHAT_MODEL):
     检索层复用 app.services.rag_client（HTTP 调用本地知识库服务，数据不出本机），
     生成层仍走 DashScope 的 qwen-max。本地服务不可用时明确返回错误，不降级到在线项目索引。
     """
-    from app.services.rag_client import retrieve_context
+    from app.services.rag_client import retrieve_open
 
-    context, rawRefs = retrieve_context(question, top_k=topK)
+    context, rawRefs = retrieve_open(question, top_k=topK)
     if not context:
         return {
             "answer": "本地知识库检索服务当前不可用或未建立索引，未能获取条款。请启动本地知识库服务并确认索引已建立后重试。",

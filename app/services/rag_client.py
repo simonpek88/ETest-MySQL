@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 def _available():
     try:
-        resp = httpx.get(f"{RAG_URL}/health", timeout=1.5)
+        resp = httpx.get(f"{RAG_URL}/health", timeout=1.5, trust_env=False)
         return resp.status_code == 200 and resp.json().get("index_exists", False)
     except Exception:
         return False
@@ -26,7 +26,7 @@ def _available():
 def index_status():
     """返回本地 RAG 服务状态，供界面展示；服务不可用时返回零值。"""
     try:
-        resp = httpx.get(f"{RAG_URL}/health", timeout=1.5)
+        resp = httpx.get(f"{RAG_URL}/health", timeout=1.5, trust_env=False)
         if resp.status_code != 200:
             return {"available": False, "chunks": 0, "dimension": 0}
         data = resp.json()
@@ -40,21 +40,25 @@ def index_status():
 
 
 def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
-                     sources=None, order=None):
+                     sources=None, order=None, weights=None):
     """检索与题干相关的规章条款，返回 (context_text, references)。
 
     source: 站室名（rank 模式）或来源代码（filter 模式）。
     mode: filter=按来源过滤，rank=按来源加权排序，空=不限制。
     sources: 来源白名单列表，传入时硬过滤，优先于 source。
     order: rank 模式的来源顺序（权重按位置递减），缺省用服务端默认值。
+    weights: 显式来源权重 {来源代码: 权重}，权重 <= 0 的来源不参与、> 0 的加权；
+             传 None 或 {} 表示不启用（走原有 mode/order 逻辑）。
     服务不可用或无结果时返回 ("", [])，不抛异常。
     """
     try:
         resp = httpx.post(
             f"{RAG_URL}/v1/search",
             json={"question": question, "chapter": chapter, "top_k": top_k,
-                  "source": source, "mode": mode, "sources": sources, "order": order},
+                  "source": source, "mode": mode, "sources": sources, "order": order,
+                  "weights": weights},
             timeout=TIMEOUT,
+            trust_env=False,
         )
         if resp.status_code != 200:
             logger.warning("RAG 检索失败: HTTP %s", resp.status_code)
@@ -87,3 +91,26 @@ def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
         used += len(block)
 
     return "\n\n".join(lines), results
+
+
+def retrieve_open(question, chapter="", top_k=8):
+    """Demo 专用开放检索：不过滤来源、不加权，所有来源等权参与。
+
+    不读取 rag_config，不看站室与启用开关，与练习 A.I. 解析完全分离。
+    """
+    return retrieve_context(question, chapter=chapter, top_k=top_k,
+                            source="", mode="", sources=None, order=None, weights=None)
+
+
+def retrieve_for_practice(question, station, chapter="", top_k=8):
+    """练习 A.I. 解析专用检索：按当前站室配置的来源权重检索。
+
+    权重读取该站室在 rag_config 中保存的值（未保存回退默认行/内置默认），
+    展开成完整来源权重后只传 weights，不传白名单/来源顺序/来源代码。
+    """
+    from app.ui.rag_settings import get_practice_weights
+
+    weights = get_practice_weights(station)
+    return retrieve_context(question, chapter=chapter, top_k=top_k,
+                            source="", mode="", sources=None, order=None,
+                            weights=weights)

@@ -6,16 +6,24 @@ import json
 import re
 from functools import lru_cache
 
+import httpx
 from openai import OpenAI
 
 from . import config, prompts
 
 _ALLOWED_SEVERITY = {"严重", "一般", "提示"}
 
+_DASHSCOPE_TIMEOUT = httpx.Timeout(600.0, connect=10.0)
+
 
 @lru_cache(maxsize=1)
 def _get_client():
-    return OpenAI(api_key=config.get_tyqw_key(), base_url=config.DASHSCOPE_BASE_URL)
+    # DashScope 为国内接口，强制直连，不受系统代理开关影响
+    return OpenAI(
+        api_key=config.get_tyqw_key(),
+        base_url=config.DASHSCOPE_BASE_URL,
+        http_client=httpx.Client(trust_env=False, timeout=_DASHSCOPE_TIMEOUT),
+    )
 
 
 def _extract_json(text):

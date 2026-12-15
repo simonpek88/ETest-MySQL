@@ -9,9 +9,8 @@ import logging
 import re
 import time
 
-from openai import OpenAI
-
 from app.db import session
+from app.services.ai_http import make_openai_client
 from app.services.ability_profile import _normalizeInsightItems
 from commFunc import (_clamp, _normalizeEnum, _toNumber, _toText,
                       execute_sql, execute_sql_and_commit, getEncryptKeys)
@@ -639,7 +638,7 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
     client = None
     try:
         aikey = getEncryptKeys(conf["key"])
-        client = OpenAI(api_key=aikey, base_url=conf["base_url"])
+        client = make_openai_client(api_key=aikey, base_url=conf["base_url"])
         resolvedModel = _toText(useModel, conf["model"])
         if not resolvedModel:
             raise ValueError("OpenRouter 未指定有效模型")

@@ -14,7 +14,7 @@ from commModules import reviseQues
 from app.services.ai_judge import (aiAnalysisJson_AI, delete_question_analysis,
                                    get_question_analysis, is_answer_consistent,
                                    save_doubt_analysis, save_question_analysis)
-from app.services.rag_client import retrieve_context
+from app.services.rag_client import retrieve_for_practice
 from app.config import APP_VERSION, LOGIN_TOKEN_KEY
 from app.db import session
 from app.paths import COMPONENTS, IMAGES
@@ -30,7 +30,7 @@ from app.ui.demo import demo1, demo2, demo3, demo4
 from app.ui.login import get_users_portrait, login, logout, restore_login_from_token
 from app.ui.query import displayKeyAction, page_query, userStatus
 from app.ui.questions import _ensure_question_audit_column, dbfunc, quesModify
-from app.ui.rag_settings import get_rag_config, page_rag_settings
+from app.ui.rag_settings import get_rag_enabled, page_rag_settings
 from app.ui.settings import (dbBackup, dboutput, ensureAIModelSubParams,
                              getAllStations, page_data_entry, page_settings,
                              updateAIModelSetting)
@@ -611,7 +611,7 @@ def exam(row):
 
         # 知识库检索开关: 首次用 rag_config 默认值初始化, 之后本次会话内可随时切换便于对比
         if K.analysis_rag not in st.session_state:
-            ragEnabled, _, _ = get_rag_config(st.session_state[K.StationCN])
+            ragEnabled = get_rag_enabled(st.session_state[K.StationCN])
             st.session_state[K.analysis_rag] = ragEnabled
         st.toggle(
             "知识库背景检索",
@@ -651,12 +651,9 @@ def exam(row):
             useRAG = bool(st.session_state.get(K.analysis_rag, False))
             ragContext, ragRefs = "", []
             if useRAG:
-                ragSource = "" if sourceTable == "commquestions" else st.session_state[K.StationCN]
-                _, ragSources, ragOrder = get_rag_config(st.session_state[K.StationCN])
                 with st.spinner("正在检索本地知识库..."):
-                    ragContext, ragRefs = retrieve_context(
-                        row[1], chapter="", source=ragSource, mode="rank",
-                        sources=ragSources, order=ragOrder,
+                    ragContext, ragRefs = retrieve_for_practice(
+                        row[1], station=st.session_state[K.StationCN], chapter="",
                     )
                 if ragRefs:
                     st.caption(f":blue[知识库检索已启用 · 盲测] 本次检索到 {len(ragRefs)} 条本地知识库条款，A.I. 将依据材料独立判断，不提供题库答案。")

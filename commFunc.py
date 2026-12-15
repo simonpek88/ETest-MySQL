@@ -12,10 +12,10 @@ from pathlib import Path
 
 from Crypto import Random
 from Crypto.Cipher import AES
-from openai import OpenAI
 
 from app.db import session
 from app.paths import ROOT, SALT_FILE
+from app.services.ai_http import make_openai_client
 
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
@@ -219,7 +219,7 @@ def deepseek_AI_GenerQues(reference, quesType, quesCount, useModel='deepseek-fla
     try:
         aikey = getEncryptKeys("deepseek")
         prompt = build_gener_prompt(quesType, quesCount)
-        client = OpenAI(api_key=aikey, base_url="https://api.deepseek.com")
+        client = make_openai_client(api_key=aikey, base_url="https://api.deepseek.com")
         response = client.chat.completions.create(
             model=useModel,
             messages=[
@@ -251,7 +251,7 @@ def tongyi_AI_GenerQues(reference, quesType, quesCount, useModel='qwen-max', thi
     try:
         aikey = getEncryptKeys("tyqw")
         prompt = build_gener_prompt(quesType, quesCount)
-        client = OpenAI(api_key=aikey, base_url="https://dashscope.aliyuncs.com/compatible-mode/v1")
+        client = make_openai_client(api_key=aikey, base_url="https://dashscope.aliyuncs.com/compatible-mode/v1")
         response = client.chat.completions.create(
             model=useModel,
             messages=[
@@ -279,7 +279,7 @@ def tongyi_AI_fib(ques, ques2, useModel='qwen-max'):
     try:
         aikey = getEncryptKeys("tyqw")
         prompt = "我给你一行话，请根据我给你的参考资料判断提供的答案替换参考资料中括号内的内容后是否正确，不做推导过程，只输出正确还是错误，格式如下:<参考资料>:\n\n<答案>:\n\n"
-        client = OpenAI(api_key=aikey, base_url="https://dashscope.aliyuncs.com/compatible-mode/v1")
+        client = make_openai_client(api_key=aikey, base_url="https://dashscope.aliyuncs.com/compatible-mode/v1")
         completion = client.chat.completions.create(
             model=useModel,
             messages=[
@@ -301,7 +301,7 @@ def kimi_AI_GenerQues(reference, quesType, quesCount, useModel='kimi-k3.1-pro'):
     try:
         aikey = getEncryptKeys("kimi")
         prompt = build_gener_prompt(quesType, quesCount)
-        client = OpenAI(api_key=aikey, base_url="https://api.moonshot.cn/v1")
+        client = make_openai_client(api_key=aikey, base_url="https://api.moonshot.cn/v1")
         response = client.chat.completions.create(
             model=useModel,
             messages=[

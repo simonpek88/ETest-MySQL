@@ -1,8 +1,10 @@
 # coding: utf-8
 """知识库检索设置页面（按站室独立配置，存 rag_config 表）。
 
-与考试练习的 setup_* 参数体系分离：开关、来源白名单、来源顺序都在这里维护。
-来源清单从本地知识库服务的 /v1/sources 动态拉取，新增分类无需改本页代码。
+练习 A.I. 解析按站室权重检索：本站 > 调控中心体系 > 公司体系 > 国家标准，
+其余站室统一由「其他站室」权重控制；权重 <= 0 的来源不参与检索。
+Demo 的本地知识库问答走开放检索，不受本页配置影响。
+来源清单从本地知识库服务的 /v1/sources 动态拉取，新增来源无需改本页代码。
 """
 import httpx
 import streamlit as st
@@ -13,6 +15,28 @@ from app.services.rag_client import RAG_URL
 from app.state import K
 from commFunc import execute_sql, execute_sql_and_commit
 
+# (键, 页面显示名, rag_config 参数名, 默认值)
+WEIGHT_ITEMS = [
+    ("self", "本站", "权重_本站", 1.0),
+    ("DKZX", "调控中心体系（DKZX）", "权重_DKZX", 0.85),
+    ("GSTX", "公司体系（GSTX）", "权重_GSTX", 0.75),
+    ("GJBZ", "国家标准（GJBZ）", "权重_GJBZ", 0.7),
+    ("other", "其他站室", "权重_其他站室", 0.4),
+]
+# 站室名与来源名不一致时的别名
+STATION_CODE_ALIAS = {"调控中心": "DKZX"}
+# 服务不可用时的来源清单兜底，避免漏掉来源导致检索异常
+FALLBACK_SOURCES = [
+    {"code": "BJ", "name": "北京站"},
+    {"code": "TJ", "name": "天津站"},
+    {"code": "WQ", "name": "武清站"},
+    {"code": "ZKS", "name": "总控室"},
+    {"code": "DKZX", "name": "调控中心"},
+    {"code": "GSTX", "name": "公司体系"},
+    {"code": "GJBZ", "name": "国家标准"},
+]
+FIXED_CODES = ("DKZX", "GSTX", "GJBZ")
+
 
 def _get_rag_params(station):
     """读取某站室的 rag_config，返回 {paramName: paramValue}。"""
@@ -21,18 +45,34 @@ def _get_rag_params(station):
     return {row[0]: row[1] for row in rows}
 
 
-def get_rag_config(station):
-    """供调用方读取：(是否启用, 来源白名单, 来源顺序)。
-
-    站室未配置时回退到"默认"行；全部缺省时启用=True、白名单/顺序=None（服务端用默认）。
-    """
+def get_rag_enabled(station):
+    """读取站室的知识库检索开关；未配置时回退到「默认」行。"""
     params = _get_rag_params(station)
     defaults = _get_rag_params("默认")
     merged = {**defaults, **params}
-    enabled = bool(int(merged.get("启用RAG", "1") or 1))
-    sources = [c for c in merged.get("检索来源", "").split(",") if c] or None
-    order = [c for c in merged.get("来源顺序", "").split(",") if c] or None
-    return enabled, sources, order
+    raw = merged.get("启用RAG", "1")
+    if raw is None or str(raw).strip() == "":
+        return True
+    try:
+        return bool(int(str(raw).strip()))
+    except (TypeError, ValueError):
+        return str(raw).strip().lower() not in ("false", "no", "off")
+
+
+def get_station_weights(station):
+    """读取站室 5 项权重原始值：站室行 → 默认行 → 内置默认。"""
+    params = _get_rag_params(station)
+    defaults = _get_rag_params("默认")
+    merged = {**defaults, **params}
+    weights = {}
+    for key, _label, param_name, default in WEIGHT_ITEMS:
+        raw = merged.get(param_name)
+        try:
+            value = default if raw is None or str(raw).strip() == "" else float(raw)
+        except (TypeError, ValueError):
+            value = default
+        weights[key] = max(0.0, min(1.0, value))
+    return weights
 
 
 def _save_rag_params(station, values):
@@ -46,9 +86,9 @@ def _save_rag_params(station, values):
 
 
 def _fetch_sources():
-    """从本地知识库服务拉取来源清单；失败返回空列表并提示。"""
+    """从本地知识库服务拉取来源清单；失败返回空列表。"""
     try:
-        resp = httpx.get(f"{RAG_URL}/v1/sources", timeout=5)
+        resp = httpx.get(f"{RAG_URL}/v1/sources", timeout=3, trust_env=False)
         if resp.status_code == 200:
             return resp.json().get("sources", [])
     except Exception:
@@ -56,69 +96,114 @@ def _fetch_sources():
     return []
 
 
-def _move(items, index, delta):
-    """把 items 中 index 位置的元素移动 delta（上下按钮）。"""
-    target = index + delta
-    if 0 <= target < len(items):
-        items[index], items[target] = items[target], items[index]
-    return items
+def _station_code(station, sources):
+    """站室名 → 本站对应的来源代码；匹配不到返回空字符串。"""
+    alias = STATION_CODE_ALIAS.get(station)
+    if alias:
+        return alias
+    for item in sources:
+        if item.get("name") == station:
+            return item.get("code", "")
+    return ""
+
+
+def expand_weights(station, weights, sources=None):
+    """把 5 项原始权重展开成服务端需要的 {来源代码: 权重}。
+
+    本站码取「本站」；DKZX/GSTX/GJBZ 取各自权重；其余所有来源（含以后新增的站室）取「其他站室」。
+    """
+    if sources is None:
+        sources = _fetch_sources() or FALLBACK_SOURCES
+    self_code = _station_code(station, sources)
+    expanded = {}
+    for item in sources:
+        code = item.get("code", "")
+        if not code:
+            continue
+        if self_code and code == self_code:
+            value = weights.get("self", 1.0)
+        elif code in FIXED_CODES:
+            value = weights.get(code, 0.0)
+        else:
+            value = weights.get("other", 0.4)
+        expanded[code] = round(float(value), 4)
+    return expanded
+
+
+def get_practice_weights(station):
+    """练习 A.I. 解析用：读取站室权重并展开成完整的来源代码 -> 权重。"""
+    return expand_weights(station, get_station_weights(station))
 
 
 def page_rag_settings():
     st.subheader(":green[知识库检索设置]")
-    st.markdown("配置 A.I. 解析时是否检索本地知识库、检索哪些来源及其优先顺序。按当前站室独立保存。")
+    st.markdown("配置 A.I. 解析时本地知识库各来源的权重。按当前站室独立保存；未保存的项使用默认权重。")
 
     station = st.session_state[K.StationCN]
-    params = _get_rag_params(station)
+    enabled = get_rag_enabled(station)
+    weights = get_station_weights(station)
     sources = _fetch_sources()
     if not sources:
-        st.warning("无法获取知识库来源清单，请确认本地知识库服务已启动（start.bat）。")
-        return
+        st.warning("无法获取知识库来源清单，暂按内置来源列表显示，请确认本地知识库服务已启动（start.bat）。")
+        sources = FALLBACK_SOURCES
 
-    source_map = {s["code"]: s["name"] for s in sources}
-    all_codes = [s["code"] for s in sources]
-    default_order = [s["code"] for s in sorted(sources, key=lambda x: x.get("rank", 99))]
+    source_name = {s["code"]: s["name"] for s in sources}
+    self_code = _station_code(station, sources)
+    is_center = station == "调控中心"
 
-    enabled = bool(int(params.get("启用RAG", "1") or 0))
-    selected = [c for c in params.get("检索来源", "").split(",") if c] or list(all_codes)
-    order_codes = [c for c in params.get("来源顺序", "").split(",") if c]
-    # 兼容已存顺序里含已删除来源：只保留仍存在的，新来源按默认 rank 追加到末尾
-    order_codes = [c for c in order_codes if c in source_map]
-    for c in default_order:
-        if c not in order_codes:
-            order_codes.append(c)
-
-    st.toggle("启用知识库检索", value=enabled, key="rag_cfg_enabled",
+    enabled_key = f"rag_cfg_enabled_{station}"
+    if enabled_key not in st.session_state:
+        st.session_state[enabled_key] = enabled
+    st.toggle("启用知识库检索", key=enabled_key,
               help="开启后 A.I. 解析先检索知识库条款作为背景材料；关闭则只用题干和标准答案。")
 
-    st.markdown("#### 检索来源（白名单）")
-    st.markdown("只从勾选的来源检索；未勾选的来源不参与。")
-    picked = []
-    cols = st.columns(3)
-    for idx, code in enumerate(all_codes):
-        with cols[idx % 3]:
-            if st.checkbox(f"{source_map[code]}（{code}）", value=code in selected, key=f"rag_cfg_src_{code}"):
-                picked.append(code)
+    st.markdown("#### 来源权重")
+    st.markdown("权重范围 0~1：越大引用优先级越高；设为 0 表示该类来源不参与检索。"
+                "其他站室统一由一个权重控制。")
 
-    st.markdown("#### 来源优先顺序")
-    st.markdown("排在前面的来源引用优先级更高（权重按位置递减）。用箭头调整顺序。")
-    for pos, code in enumerate(list(order_codes)):
-        c1, c2, c3, c4 = st.columns([3, 1, 1, 1])
-        c1.markdown(f"**{pos + 1}.** {source_map.get(code, code)}（`{code}`）")
-        if c2.button("↑", key=f"rag_up_{code}", disabled=pos == 0):
-            order_codes = _move(order_codes, pos, -1)
-            st.rerun()
-        if c3.button("↓", key=f"rag_down_{code}", disabled=pos == len(order_codes) - 1):
-            order_codes = _move(order_codes, pos, 1)
-            st.rerun()
-        c4.markdown(f"`{1.0 / (1.0 + pos * 0.5):.2f}`")
+    current = {}
+    for key, label, _param_name, _default in WEIGHT_ITEMS:
+        if is_center and key == "DKZX":
+            # 调控中心站室：本站即调控中心体系，合并为一项
+            continue
+        if key == "self":
+            if is_center:
+                shown = "本站（调控中心体系 DKZX）"
+            elif self_code:
+                shown = f"本站（{source_name.get(self_code, self_code)} {self_code}）"
+            else:
+                shown = "本站（未匹配到本站来源，暂按其他站室处理）"
+        else:
+            shown = label
+        widget_key = f"rag_cfg_w_{station}_{key}"
+        if widget_key not in st.session_state:
+            st.session_state[widget_key] = float(weights[key])
+        current[key] = st.number_input(
+            shown,
+            min_value=0.0,
+            max_value=1.0,
+            step=0.05,
+            format="%.2f",
+            key=widget_key,
+        )
+
+    if is_center:
+        # 调控中心站室：本站权重直接作用于 DKZX
+        current["DKZX"] = current["self"]
+
+    expanded = expand_weights(station, current, sources)
+    preview = "  ".join(
+        f"{source_name.get(code, code)}({code})={value:.2f}"
+        for code, value in expanded.items()
+    )
+    st.caption("实际生效权重预览：" + preview)
 
     if st.button("保存设置", type="primary", key="rag_cfg_save"):
-        values = {
-            "启用RAG": "1" if st.session_state["rag_cfg_enabled"] else "0",
-            "检索来源": ",".join(picked),
-            "来源顺序": ",".join(order_codes),
-        }
+        values = {"启用RAG": "1" if st.session_state[enabled_key] else "0"}
+        for key, _label, param_name, _default in WEIGHT_ITEMS:
+            if is_center and key == "DKZX":
+                continue
+            values[param_name] = f"{current[key]:.2f}"
         _save_rag_params(station, values)
         updateKeyAction("保存知识库检索设置")
         st.success("已保存，下次解析即生效。")
