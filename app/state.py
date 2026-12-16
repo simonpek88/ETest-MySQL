@@ -82,6 +82,7 @@ class K:
     favCache = "favCache"
     lastStudyQid = "lastStudyQid"
     last_ai_analysis = "last_ai_analysis"
+    analysis_editor = "analysis_editor"
     sac_Analysis = "sac_Analysis"
     sac_recheck = "sac_recheck"
     tooltipColor = "tooltipColor"

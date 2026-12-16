@@ -11,6 +11,9 @@
    避免长解析稀释与公共单字造成的假阳性；题干与解析都不通时再判未命中。
 4. 低证据题单列：Top8 与题干/解析重叠极低的题标记 low_evidence，供人工复核，
    不强行计入命中。
+5. 选项文本包含增加"片段覆盖"兜底：选项与原文仅虚词/语序/表格字段（项目：…；
+   控制要求：…）不同时，整串包含会误判；对归一化后长度≥8 的选项，若其二字片段
+   在证据块中的覆盖率≥0.80 视为该选项有依据（对所有题统一生效，不针对单题）。
 
 检索条件与 v1 完全一致：同一题库、Top8、同一 BJ 权重、同一线上服务。
 """
@@ -38,6 +41,8 @@ TOP_K = 8
 KEYWORD_COVERAGE_THRESHOLD = 0.40
 ANALYSIS_BIGRAM_THRESHOLD = 0.34
 LOW_EVIDENCE_BIGRAM = 0.08
+OPTION_BIGRAM_THRESHOLD = 0.80
+OPTION_FUZZY_MIN_LEN = 8
 
 JUDGE_STOPWORDS = {
     "以下", "关于", "属于", "的是", "是否", "正确", "错误", "说法", "表述", "判断",
@@ -134,6 +139,18 @@ def overlap(a, b):
     return len(ga & gb) / len(ga)
 
 
+def option_supported(term, ntext):
+    """选项文本是否被证据块支持：先整串包含，再用二字片段覆盖率兜底。"""
+    if not term:
+        return False, 0.0
+    if term in ntext:
+        return True, 1.0
+    if len(term) < OPTION_FUZZY_MIN_LEN:
+        return False, 0.0
+    cov = overlap(term, ntext)
+    return cov >= OPTION_BIGRAM_THRESHOLD, cov
+
+
 def judge(q, text):
     """返回 (hit: bool, note: str, low_evidence: bool)。"""
     qtype = q.get("qType", "")
@@ -157,8 +174,15 @@ def judge(q, text):
             return hit, note, not matched
         letters = re.findall(r"[A-Z]", ans)
         terms = [norm(om[x]) for x in letters if x in om and norm(om[x])]
-        hit = any(t and t in ntext for t in terms)
-        return hit, "正确选项文本包含", overlap(question, text) < LOW_EVIDENCE_BIGRAM
+        best_cov = 0.0
+        for t in terms:
+            ok, cov = option_supported(t, ntext)
+            best_cov = max(best_cov, cov)
+            if ok:
+                note = "正确选项文本包含" if cov >= 1.0 else f"正确选项片段覆盖={cov:.3f}"
+                return True, note, overlap(question, text) < LOW_EVIDENCE_BIGRAM
+        return False, f"正确选项文本包含(最高片段覆盖={best_cov:.3f})", \
+            overlap(question, text) < LOW_EVIDENCE_BIGRAM
 
     if qtype == "判断题":
         coverage = keyword_coverage(question, text)

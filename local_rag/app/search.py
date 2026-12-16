@@ -422,7 +422,15 @@ class Index:
         deduped.sort(key=lambda p: (-p[1], p[0]))
 
         if rerank_on and deduped and top_k > 0:
-            cand = [i for i, _ in deduped[:conf["rerank_candidates"]]]
+            pool = [i for i, _ in deduped]
+            cand = pool[:conf["rerank_candidates"]]
+            # 多路召回保护：BM25 权重较高时 dense 独有的高相似块会被压出候选池，
+            # 保留 dense 前若干名直通 rerank 由重排模型裁决。
+            dense_keep = int(conf.get("rerank_dense_keep", 10) or 0)
+            if dense_keep > 0 and dense_idx:
+                chosen = set(cand)
+                protected = set(dense_idx[:dense_keep])
+                cand.extend(i for i in pool if i in protected and i not in chosen)
             rr = models.rerank(retrieval_query, [chunk_index_text(self.chunks[i]) for i in cand])
             ranked = sorted(zip(cand, rr), key=lambda p: (-p[1], p[0]))[:top_k]
             final = [i for i, _ in ranked]

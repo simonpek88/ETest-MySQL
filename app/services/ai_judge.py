@@ -92,6 +92,45 @@ def extractJsonObject(text):
     return json.loads(content[start:end + 1])
 
 
+_MARKDOWN_ESCAPE_RE = re.compile(r"\\(r\\n|n|r|t)")
+MANUAL_ANALYSIS_MARKER = "【人工解析】"
+_ANALYSIS_MARKER_PREFIXES = ("【AI解析", "【存疑")
+
+
+def normalize_markdown_text(text):
+    """还原模型在 JSON 中二次转义的字面量换行符/制表符，避免 Markdown 原样显示。"""
+    value = "" if text is None else str(text)
+    if "\\" not in value:
+        return value
+    replacements = {"n": "\n", "r": "\n", "r\\n": "\n", "t": "\t"}
+    return _MARKDOWN_ESCAPE_RE.sub(lambda m: replacements[m.group(1)], value)
+
+
+def editable_analysis_text(text):
+    """提取 qAnalysis 正文供人工编辑，去掉自动解析/人工解析标记行。"""
+    value = normalize_markdown_text(_toText(text)).strip()
+    if not value:
+        return ""
+    lines = value.splitlines()
+    while lines:
+        first = lines[0].strip()
+        if first == MANUAL_ANALYSIS_MARKER or first.startswith(_ANALYSIS_MARKER_PREFIXES):
+            lines.pop(0)
+            while lines and not lines[0].strip():
+                lines.pop(0)
+            continue
+        break
+    while lines:
+        last = lines[-1].strip()
+        if last == MANUAL_ANALYSIS_MARKER or last.startswith(_ANALYSIS_MARKER_PREFIXES):
+            lines.pop()
+            while lines and not lines[-1].strip():
+                lines.pop()
+            continue
+        break
+    return "\n".join(lines).strip()
+
+
 def _normalize_answer_value(value):
     text = _toText(value).upper()
     text = text.replace("；", ";").replace("，", ",").replace("、", ",")
@@ -161,7 +200,7 @@ def build_ai_analysis_content(question, options, qType, standardAnswer, qid="", 
     if include_answer:
         lines.append(f"【题库标准答案】{_toText(standardAnswer, '未提供')}")
     if include_existing:
-        lines.append(f"【已有解析】{_toText(existingAnalysis, '无')}")
+        lines.append(f"【已有解析】{normalize_markdown_text(_toText(existingAnalysis, '无'))}")
     # 关闭 RAG 时不输出该字段, 避免"未提供"字样干扰模型; 开启时才附带检索到的条款
     if _toText(context).strip():
         lines.append(f"【背景材料或题库依据】{_toText(context)}")
@@ -195,7 +234,7 @@ def aiAnalysisJson_AI(question, options, qType, standardAnswer, qid="", chapter=
             raw.get("answerCheck"), ("一致", "不一致", "存疑"), "存疑", "答案一致性"
         ),
         "conclusionAnswer": conclusion,
-        "analysisMarkdown": _toText(raw.get("analysisMarkdown")),
+        "analysisMarkdown": normalize_markdown_text(_toText(raw.get("analysisMarkdown"))),
         "hasEvidence": bool(raw.get("hasEvidence", False)),
         "_model": _toText(raw.get("_model"), AIModelName),
         "_blind": bool(blind),
@@ -243,7 +282,7 @@ def get_question_analysis(sourceTable, sourceID):
         return ""
     sql = f"SELECT qAnalysis FROM {source} WHERE ID = %s"
     rows = execute_sql(cur2, sql, (sourceID,))
-    return _toText(rows[0][0]) if rows else ""
+    return normalize_markdown_text(_toText(rows[0][0])) if rows else ""
 
 
 def save_question_analysis(sourceTable, sourceID, analysisText, modelName=""):
@@ -254,7 +293,7 @@ def save_question_analysis(sourceTable, sourceID, analysisText, modelName=""):
     if "【人工解析】" in get_question_analysis(source, sourceID):
         return False
     marker = f"【AI解析｜{_toText(modelName, 'AI')}｜{time.strftime('%Y-%m-%d %H:%M')}】"
-    content = marker + "\n" + _toText(analysisText)
+    content = marker + "\n" + normalize_markdown_text(_toText(analysisText))
     sql = f"UPDATE {source} SET qAnalysis = %s WHERE ID = %s"
     return execute_sql_and_commit(conn2, cur2, sql, (content, sourceID))
 
@@ -269,7 +308,7 @@ def save_doubt_analysis(sourceTable, sourceID, aiAnswer, standardAnswer, modelNa
     source = normalize_question_source_table(sourceTable)
     if not source or not sourceID:
         return False
-    if "【人工解析】" in get_question_analysis(source, sourceID):
+    if MANUAL_ANALYSIS_MARKER in get_question_analysis(source, sourceID):
         return False
     marker = (
         f"【存疑｜AI 依据 RAG 判断答案为 {_toText(aiAnswer, '未给出')}，"
@@ -281,6 +320,30 @@ def save_doubt_analysis(sourceTable, sourceID, aiAnswer, standardAnswer, modelNa
     else:
         sql = f"UPDATE {source} SET qAnalysis = %s WHERE ID = %s"
     return execute_sql_and_commit(conn2, cur2, sql, (marker, sourceID))
+
+
+def save_manual_analysis(sourceTable, sourceID, analysisText):
+    """管理员手工修改解析并强制保存，标记为人工解析并设为已审核。
+
+    questions / commquestions 同步清存疑并更新人工审核字段；
+    morepractise / favques 无审核字段，只保存 qAnalysis。
+    """
+    conn2, cur2 = session()
+    source = normalize_question_source_table(sourceTable)
+    if not source or not sourceID:
+        return False
+    body = normalize_markdown_text(_toText(analysisText)).strip()
+    if not body:
+        return False
+    content = MANUAL_ANALYSIS_MARKER + "\n" + body
+    if source in DOUBTABLE_SOURCES:
+        sql = (
+            f"UPDATE {source} SET qAnalysis = %s, doubtFlag = 0, "
+            "manualVerified = 1, auditStatus = '已审核' WHERE ID = %s"
+        )
+    else:
+        sql = f"UPDATE {source} SET qAnalysis = %s WHERE ID = %s"
+    return execute_sql_and_commit(conn2, cur2, sql, (content, sourceID))
 
 
 def delete_question_analysis(sourceTable, sourceID):

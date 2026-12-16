@@ -12,8 +12,11 @@ from commFunc import (execute_sql, execute_sql_and_commit, getParam,
 from commModules import reviseQues
 
 from app.services.ai_judge import (aiAnalysisJson_AI, delete_question_analysis,
-                                   get_question_analysis, is_answer_consistent,
-                                   save_doubt_analysis, save_question_analysis)
+                                  editable_analysis_text,
+                                  get_question_analysis, is_answer_consistent,
+                                  normalize_markdown_text,
+                                  save_doubt_analysis, save_manual_analysis,
+                                  save_question_analysis)
 from app.services.rag_client import retrieve_for_practice
 from app.config import APP_VERSION, LOGIN_TOKEN_KEY
 from app.db import session
@@ -621,13 +624,108 @@ def exam(row):
             help="开启后从本地知识库检索相关条款作为 A.I. 解析背景材料；关闭则只依据题干和标准答案。可随时切换对比。若服务未启动或未建索引，将无背景材料可用。",
         )
 
+        editorIdentity = f"{row[0]}:{analysisKey}"
         with col1:
             if existingAnalysis:
                 buttonAnalysis = st.button("显示答案解析")
             else:
                 buttonAnalysis = st.button("A.I.解析并保存" if canManageAnalysis else "A.I.临时解析")
         with col2:
-            buttonDelAnalysis = st.button("删除本题答案解析") if canManageAnalysis else False
+            if canManageAnalysis:
+                with st.container(horizontal=True):
+                    buttonDelAnalysis = st.button("删除本题答案解析")
+                    buttonEditAnalysis = (
+                        st.button("手工修改并强制保存")
+                        if sourceTable and sourceID
+                        and st.session_state.get(K.analysis_editor) != editorIdentity
+                        else False
+                    )
+            else:
+                buttonDelAnalysis = False
+                buttonEditAnalysis = False
+
+        def _sync_exam_and_state(savedAnalysis, toastText, aiAnswer=None, modelName=None, manual=False):
+            execute_sql_and_commit(
+                conn, cur,
+                f"UPDATE {st.session_state[K.examFinalTable]} SET qAnalysis = %s WHERE ID = %s",
+                (savedAnalysis, row[0]),
+            )
+            updateCachedAnalysis(row[0], savedAnalysis)
+            if K.deleted_analysis_keys in st.session_state:
+                st.session_state[K.deleted_analysis_keys].discard(analysisKey)
+            previous = st.session_state.get(K.last_ai_analysis)
+            sameQuestion = (
+                previous
+                and str(previous.get("qid", "")) == str(row[0])
+                and previous.get("sourceID") == sourceID
+            )
+            if aiAnswer is None:
+                aiAnswer = previous.get("aiAnswer", "人工解析") if sameQuestion else "人工解析"
+            if modelName is None:
+                modelName = previous.get("model", "人工") if sameQuestion else "人工"
+            st.session_state[K.last_ai_analysis] = {
+                "qid": row[0],
+                "sourceID": sourceID,
+                "standardAnswer": standardAnswer,
+                "aiAnswer": aiAnswer,
+                "analysis": savedAnalysis,
+                "model": modelName,
+                "manual": manual,
+            }
+            st.toast(toastText)
+
+        if buttonEditAnalysis:
+            lastGenerated = st.session_state.get(K.last_ai_analysis)
+            if (
+                lastGenerated
+                and str(lastGenerated.get("qid", "")) == str(row[0])
+                and lastGenerated.get("sourceID") == sourceID
+            ):
+                prefillAnalysis = editable_analysis_text(lastGenerated.get("analysis", existingAnalysis))
+            else:
+                prefillAnalysis = editable_analysis_text(existingAnalysis)
+            editorWidgetKey = f"analysisEditorText_{editorIdentity}"
+            st.session_state[K.analysis_editor] = editorIdentity
+            st.session_state[editorWidgetKey] = prefillAnalysis
+
+        if st.session_state.get(K.analysis_editor) == editorIdentity:
+            editorWidgetKey = f"analysisEditorText_{editorIdentity}"
+            if editorWidgetKey not in st.session_state:
+                st.session_state[editorWidgetKey] = editable_analysis_text(existingAnalysis)
+            with st.form(key=f"analysisEditorForm_{row[0]}"):
+                editedAnalysis = st.text_area(
+                    "解析内容（保存后标记为人工解析并设为已审核）",
+                    key=editorWidgetKey,
+                    height=280,
+                )
+                with st.container(horizontal=True):
+                    buttonForceSave = st.form_submit_button(
+                        "强制保存并审核", type="primary", icon=":material/save:"
+                    )
+                    buttonCancelEdit = st.form_submit_button("取消")
+            if buttonCancelEdit:
+                st.session_state.pop(K.analysis_editor, None)
+                st.rerun(scope="fragment")
+            if buttonForceSave:
+                if not str(editedAnalysis or "").strip():
+                    st.error("解析内容不能为空")
+                elif save_manual_analysis(sourceTable, sourceID, editedAnalysis):
+                    savedManual = get_question_analysis(sourceTable, sourceID)
+                    savedToast = (
+                        "人工解析已强制保存并设为已审核"
+                        if sourceTable in ("questions", "commquestions")
+                        else "人工解析已强制保存（该来源仅保存解析内容）"
+                    )
+                    _sync_exam_and_state(
+                        savedManual,
+                        savedToast,
+                        modelName="人工",
+                        manual=True,
+                    )
+                    st.session_state.pop(K.analysis_editor, None)
+                    st.rerun(scope="fragment")
+                else:
+                    st.error("强制保存失败，请检查题目来源信息")
 
         lastAnalysis = st.session_state.get(K.last_ai_analysis)
         if (
@@ -635,20 +733,27 @@ def exam(row):
             and str(lastAnalysis.get("qid", "")) == str(row[0])
             and lastAnalysis.get("sourceID") == sourceID
         ):
-            st.info("以下为刚才生成的 AI 解析。")
-            st.subheader(
-                f"标准答案：{lastAnalysis.get('standardAnswer', standardAnswer)}　｜　"
-                f"A.I.解析答案：{lastAnalysis.get('aiAnswer', '未提供')}",
-                divider="gray",
-            )
-            st.markdown(lastAnalysis.get("analysis", ""))
+            if lastAnalysis.get("manual"):
+                st.info("以下为人工修改并强制保存的解析。")
+                st.subheader(
+                    f"标准答案：{lastAnalysis.get('standardAnswer', standardAnswer)}",
+                    divider="gray",
+                )
+            else:
+                st.info("以下为刚才生成的 AI 解析。")
+                st.subheader(
+                    f"标准答案：{lastAnalysis.get('standardAnswer', standardAnswer)}　｜　"
+                    f"A.I.解析答案：{lastAnalysis.get('aiAnswer', '未提供')}",
+                    divider="gray",
+                )
+            st.markdown(normalize_markdown_text(lastAnalysis.get("analysis", "")))
             if st.button("收起本次解析"):
                 st.session_state.pop(K.last_ai_analysis, None)
                 st.rerun(scope="fragment")
 
         if buttonAnalysis and existingAnalysis:
             st.subheader(f"标准答案：{standardAnswer}", divider="gray")
-            st.markdown(existingAnalysis)
+            st.markdown(normalize_markdown_text(existingAnalysis))
         elif buttonAnalysis and AIModelFamily:
             useRAG = bool(st.session_state.get(K.analysis_rag, False))
             ragContext, ragRefs = "", []
@@ -700,27 +805,9 @@ def exam(row):
                             if ref.get("clause"):
                                 header += f" §{ref['clause']}"
                             st.markdown(header + "**")
-                            st.caption(ref.get("text", "")[:600])
+                            st.markdown(ref.get("text", "")[:600])
 
-                def _sync_exam_and_state(savedAnalysis, toastText):
-                    execute_sql_and_commit(
-                        conn, cur,
-                        f"UPDATE {st.session_state[K.examFinalTable]} SET qAnalysis = %s WHERE ID = %s",
-                        (savedAnalysis, row[0]),
-                    )
-                    updateCachedAnalysis(row[0], savedAnalysis)
-                    if K.deleted_analysis_keys in st.session_state:
-                        st.session_state[K.deleted_analysis_keys].discard(analysisKey)
-                    st.session_state[K.last_ai_analysis] = {
-                        "qid": row[0],
-                        "sourceID": sourceID,
-                        "standardAnswer": standardAnswer,
-                        "aiAnswer": aiAnswer,
-                        "analysis": savedAnalysis,
-                        "model": AIModelLabel,
-                    }
-                    st.toast(toastText)
-
+                analysisStored = False
                 if canManageAnalysis and flagAIUpdate and row[4] != "简答题" and sourceTable and sourceID:
                     if answerOk:
                         # 一致: 正常存 AI 解析
@@ -728,7 +815,10 @@ def exam(row):
                             _sync_exam_and_state(
                                 get_question_analysis(sourceTable, sourceID),
                                 "A.I.答案解析内容已更新至题库",
+                                aiAnswer=aiAnswer,
+                                modelName=AIModelLabel,
                             )
+                            analysisStored = True
                         else:
                             st.warning("题库中已有人工解析，AI 解析未覆盖。")
                     elif useRAG:
@@ -737,14 +827,30 @@ def exam(row):
                             _sync_exam_and_state(
                                 get_question_analysis(sourceTable, sourceID),
                                 "已标记存疑入库，等待管理员复核",
+                                aiAnswer=aiAnswer,
+                                modelName=AIModelLabel,
                             )
+                            analysisStored = True
                         else:
                             st.warning("题库中已有人工解析，未标记存疑。")
                     # 关闭 RAG 的不一致: 不入库
                 elif canManageAnalysis and row[4] == "简答题" and answerOk:
                     st.info("简答题不自动入库，如需保存请由管理员人工确认。")
+                if canManageAnalysis and not analysisStored and sourceTable and sourceID:
+                    # 未自动入库时保留本次生成结果，供“手工修改并强制保存”预填
+                    st.session_state[K.last_ai_analysis] = {
+                        "qid": row[0],
+                        "sourceID": sourceID,
+                        "standardAnswer": standardAnswer,
+                        "aiAnswer": aiAnswer,
+                        "analysis": analysisText,
+                        "model": AIModelLabel,
+                        "manual": False,
+                    }
         if buttonDelAnalysis:
             delAnalysis(row)
+        if st.session_state.get(K.analysis_editor) not in (None, editorIdentity):
+            st.session_state.pop(K.analysis_editor, None)
         lastAnalysis = st.session_state.get(K.last_ai_analysis)
         if lastAnalysis and str(lastAnalysis.get("qid", "")) != str(row[0]):
             st.session_state.pop(K.last_ai_analysis, None)

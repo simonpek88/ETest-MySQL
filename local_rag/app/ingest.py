@@ -852,6 +852,7 @@ def _md_body_to_text(lines):
 
 def parse_md_with_parents(path):
     """解析 Markdown 补充材料，按三级标题切知识点/流程卡。"""
+    path = Path(path)
     digest = _sha256(path)
     filename = path.name
     text = path.read_text(encoding="utf-8", errors="ignore")
@@ -957,6 +958,7 @@ def parse_md_with_parents(path):
 
 def parse_docx_with_parents(path):
     """解析单个 docx，返回 (chunks, table_parents)。"""
+    path = Path(path)
     filename = path.name
     digest = _sha256(path)
     doc = _open_docx_tolerant(path)
@@ -1173,16 +1175,17 @@ def refresh_manifest():
     """
     docs_root = resolve_docs_root()
     dir_sources = SETTINGS["data"]["docs_dirs"]
-    if not docs_root.exists():
-        raise FileNotFoundError(f"文档根目录不存在: {docs_root}")
+    if not docs_root.is_dir():
+        raise FileNotFoundError(f"文档根目录不存在或不是目录: {docs_root}")
 
     manifest = load_manifest()
     known = {(d["source"], d["file"]): d for d in manifest["documents"]}
+    scanned_dirs = []
 
     for dir_name, source in dir_sources.items():
         docs_dir = docs_root / dir_name
-        if not docs_dir.exists():
-            continue
+        if not docs_dir.is_dir():
+            raise FileNotFoundError(f"文档目录不存在或不是目录: {docs_dir}")
         present = set()
         paths = sorted(
             path for path in docs_dir.iterdir()
@@ -1197,7 +1200,18 @@ def refresh_manifest():
             key = (source, path.name)
             old = known.get(key)
             if old is None:
-                manifest["documents"].append({
+                entry = {
+                    "file": path.name,
+                    "source": source,
+                    "dir": dir_name,
+                    "sha256": digest,
+                    "format": file_format,
+                    "status": "active",
+                }
+                manifest["documents"].append(entry)
+                known[key] = entry
+            else:
+                old.update({
                     "file": path.name,
                     "source": source,
                     "dir": dir_name,
@@ -1205,16 +1219,24 @@ def refresh_manifest():
                     "format": file_format,
                     "status": "active",
                 })
-            else:
-                if old.get("sha256") != digest:
-                    old["sha256"] = digest
-                if old.get("format") != file_format:
-                    old["format"] = file_format
-        # 清理已从该目录删除的文档记录，避免 manifest 与磁盘长期不一致
+        scanned_dirs.append((source, dir_name, present))
+
+    # 清理已从扫描目录删除的文档记录；统一扫描后再清理，避免文件在同来源
+    # 不同目录间移动时，因目录遍历顺序不同导致记录被误删或保留错误路径。
+    for source, dir_name, present in scanned_dirs:
         manifest["documents"] = [
             d for d in manifest["documents"]
             if not (d.get("source") == source and d.get("dir") == dir_name
                     and d.get("file") not in present)
+        ]
+
+    # 清理 source_catalog 中已移除目录的过期记录，避免 manifest 指向不存在的目录
+    catalog = SETTINGS.get("source_catalog", [])
+    if catalog:
+        catalog_dirs = {item.get("dir") for item in catalog if item.get("dir")}
+        manifest["documents"] = [
+            d for d in manifest["documents"]
+            if d.get("dir") in catalog_dirs
         ]
 
     save_manifest(manifest)
@@ -1233,8 +1255,14 @@ def build_chunks_with_parents(source_codes=None):
     parents = []
     for doc in active:
         source = doc.get("source", "")
-        path = docs_root / doc.get("dir", "") / doc["file"]
-        if not path.exists():
+        dir_name = doc.get("dir", "")
+        file_name = doc.get("file", "")
+        if not dir_name or not file_name:
+            logger.warning("manifest 记录缺少路径字段，跳过: %s", doc)
+            continue
+        path = docs_root / dir_name / file_name
+        if not path.is_file():
+            logger.warning("文档文件不存在，跳过: %s", path)
             continue
         try:
             file_format = (doc.get("format") or path.suffix.lower().lstrip(".")).lower()

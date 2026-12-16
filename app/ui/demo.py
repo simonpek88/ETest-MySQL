@@ -481,7 +481,7 @@ def demo4():
                             f"（{scoreLabel} {ref['score']:.3f}）"
                         )
                         text = ref["text"]
-                        st.caption(text[:600] + ("..." if len(text) > 600 else ""))
+                        st.markdown(text[:600] + ("..." if len(text) > 600 else ""))
             if msg.get("error"):
                 if mode == "本地知识库问答":
                     st.caption("本次回答未能正常完成，请确认本地知识库检索服务已启动，或切换其他模式继续演示。")
