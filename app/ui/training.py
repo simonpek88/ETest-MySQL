@@ -326,6 +326,13 @@ def training():
                         generPack.append(ddCol1.checkbox(f"**:blue[{row[0]}]**", value=False))
                     ddCol2.slider("章节权重", min_value=1, max_value=10, value=row[1], step=1, key=f"tempCR_{row[2]}", on_change=updateCRTraining, label_visibility="collapsed")
                 if generButtonQues:
+                    # 点击生成题库时按当前站室+章节重算题量
+                    sql = ("UPDATE questionaff qa "
+                           "LEFT JOIN (SELECT StationCN, chapterName, COUNT(*) AS cnt FROM questions GROUP BY StationCN, chapterName) q "
+                           "ON q.StationCN = qa.StationCN AND q.chapterName = qa.chapterName "
+                           "SET qa.questionCount = COALESCE(q.cnt, 0) "
+                           "WHERE qa.StationCN = %s")
+                    execute_sql_and_commit(conn, cur, sql, (st.session_state[K.StationCN],))
                     st.session_state[K.examName] = "练习题库"
                     sql = ("UPDATE indivquescount set mcq = %s, mmcq = %s, tfq = %s, fibq = %s "
                            "where userName = %s")

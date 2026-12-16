@@ -2,6 +2,7 @@
 """题库录入、AI 出题与试题审核。"""
 import os
 import re
+import tempfile
 import time
 
 import streamlit as st
@@ -193,17 +194,19 @@ def AIGenerQues():
         if uploaded is not None:
             signature = (uploaded.name, uploaded.size)
             if st.session_state.get(K.ai_word_signature) != signature:
-                save_dir = f"{QUES_REFER}"
-                os.makedirs(save_dir, exist_ok=True)
-                wordPath = os.path.join(save_dir, f"{int(time.time())}_{uploaded.name}")
-                with open(wordPath, "wb") as f:
+                # 上传到系统临时目录，解析后即删，不落项目目录
+                suffix = os.path.splitext(uploaded.name)[1] or ".docx"
+                fd, wordPath = tempfile.mkstemp(prefix="ai_ques_", suffix=suffix)
+                with os.fdopen(fd, "wb") as f:
                     f.write(uploaded.getvalue())
                 try:
                     wordText = regFunc.extract_docx_text(wordPath)
                 except Exception as e:
                     st.error(f"Word解析失败: {e}")
                     wordText = ""
-                st.session_state[K.ai_word_path] = wordPath
+                finally:
+                    if os.path.exists(wordPath):
+                        os.remove(wordPath)
                 st.session_state[K.ai_word_text] = wordText
                 st.session_state[K.ai_word_chunks] = regFunc.split_text(wordText)
                 st.session_state[K.ai_word_signature] = signature
@@ -222,7 +225,7 @@ def AIGenerQues():
         ["单选题", "多选题", "判断题"],
     )
     if refSource == "上传Word文档":
-        quesCount = st.number_input("请输入要生成的题目数量", min_value=1, max_value=100, value=80, step=1, key="ai_ques_count_word")
+        quesCount = st.number_input("请输入要生成的题目数量", min_value=1, max_value=100, value=20, step=1, key="ai_ques_count_word")
     else:
         quesCount = st.number_input("请输入要生成的题目数量", min_value=1, max_value=20, value=10, step=1, key="ai_ques_count_text")
     if table is not None and chunks and AIModelNamePack != [] and quesTypePack != []:

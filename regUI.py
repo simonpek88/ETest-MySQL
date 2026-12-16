@@ -79,7 +79,7 @@ def _regImport(conn, cur):
     # 目标题量：按规章整体目标均分到各切片，小规章也能生成足够题目
     st.markdown("###### 目标题量（题库总量，按切片均分生成）")
     tc1, tc2, tc3 = st.columns(3)
-    target_single = tc1.number_input("单选目标数", 0, 200, 40, help="该规章题库单选题总量目标")
+    target_single = tc1.number_input("单选目标数", 0, 200, 20, help="该规章题库单选题总量目标")
     target_multi = tc2.number_input("多选目标数", 0, 200, 20)
     target_judge = tc3.number_input("判断目标数", 0, 200, 20)
 
