@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """离线评测：与线上共用 Index.retrieve，支持多路消融，无需启动服务。
 
-用法：
-    cd D:\\Local_RAG
+用法（项目根 或 本 tools/ 目录下均可）：
     python evaluate.py                         # dense / bm25 / rrf / rrf+source
     python evaluate.py --rerank                # 追加 rrf+rerank（加载 active_reranker）
     python evaluate.py --modes rrf+source,rrf+rerank
@@ -19,17 +18,21 @@ import argparse
 import json
 import os
 import re
+import sys
 import time
 import unicodedata
 from pathlib import Path
 
 import numpy as np
 
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from local_rag.app.config import DATA_ROOT, SETTINGS, data_path
 from local_rag.app.models import get_models
 from local_rag.app.search import Index
 
-ROOT = Path(__file__).resolve().parents[2]
 EVAL_PATH = DATA_ROOT / "eval_queries.jsonl"
 METRIC_KEYS = ("r8", "r20", "r30", "hit8", "mrr")
 

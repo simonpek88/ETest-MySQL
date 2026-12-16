@@ -1,0 +1,320 @@
+{
+  "generated_at": "2026-12-16 23:02:46",
+  "questions": "data\\test_bj_sop_30_20261216_203716.jsonl",
+  "judge_version": "v2",
+  "top_k": 8,
+  "weights": {
+    "BJ": 1.0
+  },
+  "elapsed_sec": 99.5,
+  "summary": {
+    "all": {
+      "total": 30,
+      "hit": 23,
+      "hit_rate": 0.7666666666666667,
+      "mrr": 0.675
+    },
+    "单选题": {
+      "total": 13,
+      "hit": 9,
+      "hit_rate": 0.6923076923076923,
+      "mrr": 0.6923076923076923
+    },
+    "多选题": {
+      "total": 8,
+      "hit": 5,
+      "hit_rate": 0.625,
+      "mrr": 0.4375
+    },
+    "判断题": {
+      "total": 7,
+      "hit": 7,
+      "hit_rate": 1.0,
+      "mrr": 0.9285714285714286
+    },
+    "填空题": {
+      "total": 2,
+      "hit": 2,
+      "hit_rate": 1.0,
+      "mrr": 0.625
+    }
+  },
+  "low_evidence_ids": [
+    1460,
+    1476,
+    1239,
+    1199
+  ],
+  "details": [
+    {
+      "ID": 1350,
+      "qType": "判断题",
+      "Question": "清管器作业中盘泵时严禁戴手套，防止手部被卷入设备部件引发机械伤害。",
+      "standardAnswer": "正确",
+      "hit_rank": 1,
+      "judge_note": "题干关键词覆盖=0.846,解析结论bigram=0.000",
+      "low_evidence": false
+    },
+    {
+      "ID": 1498,
+      "qType": "单选题",
+      "Question": "突发停电应急处置中，D岗发现停电后应当采取的行动是什么？",
+      "standardAnswer": "A",
+      "hit_rank": 0,
+      "judge_note": "",
+      "low_evidence": false
+    },
+    {
+      "ID": 1310,
+      "qType": "单选题",
+      "Question": "发现火情后，值班员应向带班员报告，同时还应采取的行动是？",
+      "standardAnswer": "B",
+      "hit_rank": 0,
+      "judge_note": "",
+      "low_evidence": false
+    },
+    {
+      "ID": 1460,
+      "qType": "单选题",
+      "Question": "北京站突发停电应急处置中，带班员的职责不包括",
+      "standardAnswer": "D",
+      "hit_rank": 0,
+      "judge_note": "否定式:相关选项命中=无",
+      "low_evidence": true
+    },
+    {
+      "ID": 1541,
+      "qType": "单选题",
+      "Question": "在油品泄漏应急处置闭环阶段，批准恢复北京站相关现场工作的岗位是哪个？",
+      "standardAnswer": "A",
+      "hit_rank": 1,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": false
+    },
+    {
+      "ID": 1244,
+      "qType": "单选题",
+      "Question": "关于电动阀门操作，下列说法符合参考资料要求的是哪一项？",
+      "standardAnswer": "B",
+      "hit_rank": 1,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": false
+    },
+    {
+      "ID": 1296,
+      "qType": "判断题",
+      "Question": "突发停电时，D岗确认停电范围、UPS、通讯和PLC状态后，应立即报告B岗，由B岗按责任链报告A岗。",
+      "standardAnswer": "错误",
+      "hit_rank": 1,
+      "judge_note": "题干关键词覆盖=0.818,解析结论bigram=0.000",
+      "low_evidence": false
+    },
+    {
+      "ID": 1476,
+      "qType": "多选题",
+      "Question": "根据北京站自控系统通讯故障应急处置方案，通讯设备故障可能造成的后果包括哪些？",
+      "standardAnswer": "A;B;C;D",
+      "hit_rank": 0,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": true
+    },
+    {
+      "ID": 1433,
+      "qType": "判断题",
+      "Question": "B岗在A岗不在岗时，可以在明确授权范围内代行相应职责。",
+      "standardAnswer": "正确",
+      "hit_rank": 1,
+      "judge_note": "题干关键词覆盖=0.500,解析结论bigram=0.000",
+      "low_evidence": false
+    },
+    {
+      "ID": 1551,
+      "qType": "多选题",
+      "Question": "根据参考资料，关于通讯或现场状态信息异常时的处置，下列说法正确的有哪些？",
+      "standardAnswer": "A;B;C;D;E",
+      "hit_rank": 2,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": false
+    },
+    {
+      "ID": 1237,
+      "qType": "单选题",
+      "Question": "关于北京站站控输油作业中A岗的职责，下列表述符合规程的是",
+      "standardAnswer": "C",
+      "hit_rank": 1,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": false
+    },
+    {
+      "ID": 1412,
+      "qType": "单选题",
+      "Question": "根据交接班作业主要风险分析表，过滤器、罐区或漩流器平台坠落风险由D岗执行，由哪个岗位监督？",
+      "standardAnswer": "B",
+      "hit_rank": 1,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": false
+    },
+    {
+      "ID": 44,
+      "qType": "判断题",
+      "Question": "漩流器阀门可以完全开启或完全关闭，但决不允许处于半开启状态。",
+      "standardAnswer": "正确",
+      "hit_rank": 1,
+      "judge_note": "题干关键词覆盖=0.875,解析结论bigram=0.000",
+      "low_evidence": false
+    },
+    {
+      "ID": 263,
+      "qType": "单选题",
+      "Question": "如自控系统出现故障，下列哪项操作是错误的",
+      "standardAnswer": "C",
+      "hit_rank": 1,
+      "judge_note": "否定式:相关选项命中=B",
+      "low_evidence": false
+    },
+    {
+      "ID": 1380,
+      "qType": "多选题",
+      "Question": "根据资料，关于接地电阻测试作业过程中“一人操作、一人复核”的要求，下列哪些说法正确？",
+      "standardAnswer": "A;B;D",
+      "hit_rank": 1,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": false
+    },
+    {
+      "ID": 1183,
+      "qType": "单选题",
+      "Question": "根据规程，当D岗发现油品泄漏后，首先应采取的措施是什么？",
+      "standardAnswer": "A",
+      "hit_rank": 1,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": false
+    },
+    {
+      "ID": 1239,
+      "qType": "单选题",
+      "Question": "关于作业准备阶段的检查确认，下列做法符合规程的是",
+      "standardAnswer": "C",
+      "hit_rank": 0,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": true
+    },
+    {
+      "ID": 1402,
+      "qType": "单选题",
+      "Question": "根据规程，北京站交接班作业中，负责批准交接开始的是哪个岗位？",
+      "standardAnswer": "A",
+      "hit_rank": 1,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": false
+    },
+    {
+      "ID": 28,
+      "qType": "填空题",
+      "Question": "调控中心控制室值班电话为()或是022-84967608",
+      "standardAnswer": "022-84967600",
+      "hit_rank": 1,
+      "judge_note": "填空答案文本包含",
+      "low_evidence": false
+    },
+    {
+      "ID": 1231,
+      "qType": "判断题",
+      "Question": "涉及机械、电气或其他危险能源时，任何人员均可盲目拉拽或直接接触带电人员进行施救。",
+      "standardAnswer": "错误",
+      "hit_rank": 1,
+      "judge_note": "题干关键词覆盖=0.615,解析结论bigram=0.000",
+      "low_evidence": false
+    },
+    {
+      "ID": 1470,
+      "qType": "多选题",
+      "Question": "根据旋流器运行作业主要风险分析表，人员从旋流器平台滑倒或坠落的原因包括哪些？",
+      "standardAnswer": "A;B;C",
+      "hit_rank": 2,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": false
+    },
+    {
+      "ID": 60,
+      "qType": "填空题",
+      "Question": "储油罐高低液位报警带油测试时必需个人防护用品：(),(),(),()。",
+      "standardAnswer": "防静电工作服;工作鞋;耐油手套;线手套",
+      "hit_rank": 4,
+      "judge_note": "填空答案文本包含",
+      "low_evidence": false
+    },
+    {
+      "ID": 1544,
+      "qType": "多选题",
+      "Question": "关于北京站主要工艺条件的控制要求，下列说法正确的有",
+      "standardAnswer": "A;B;C;D",
+      "hit_rank": 0,
+      "judge_note": "",
+      "low_evidence": false
+    },
+    {
+      "ID": 1411,
+      "qType": "单选题",
+      "Question": "根据参考资料，电源隔离应由哪类人员实施？",
+      "standardAnswer": "A",
+      "hit_rank": 1,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": false
+    },
+    {
+      "ID": 1563,
+      "qType": "判断题",
+      "Question": "作业准备阶段，D岗确认北京站现场联络方式和备用联络方式有效后，由C岗复核；联络不可靠时不得开展关键状态确认。",
+      "standardAnswer": "正确",
+      "hit_rank": 2,
+      "judge_note": "题干关键词覆盖=0.562,解析结论bigram=0.000",
+      "low_evidence": false
+    },
+    {
+      "ID": 1338,
+      "qType": "判断题",
+      "Question": "根据北京站清管器作业操作规程，清管器作业前，应由A岗（站室负责人）组织逐项确认操作前条件，全部满足后方可开始作业。",
+      "standardAnswer": "错误",
+      "hit_rank": 1,
+      "judge_note": "题干关键词覆盖=0.647,解析结论bigram=0.000",
+      "low_evidence": false
+    },
+    {
+      "ID": 1242,
+      "qType": "单选题",
+      "Question": "根据规程，关于过滤器压差和油罐液位的控制要求，下列表述正确的是",
+      "standardAnswer": "A",
+      "hit_rank": 1,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": false
+    },
+    {
+      "ID": 1199,
+      "qType": "多选题",
+      "Question": "关于作业前工器具与应急装备的配备要求，下列说法正确的有",
+      "standardAnswer": "A;B;C;D",
+      "hit_rank": 0,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": true
+    },
+    {
+      "ID": 1336,
+      "qType": "多选题",
+      "Question": "在自控系统通讯故障应急处置中，带班员的职责包括哪些？",
+      "standardAnswer": "A;B;C;D;E",
+      "hit_rank": 2,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": false
+    },
+    {
+      "ID": 1466,
+      "qType": "多选题",
+      "Question": "根据规程，发现火情后值班员和带班员的报告要求包括哪些？",
+      "standardAnswer": "A;B;C;D",
+      "hit_rank": 1,
+      "judge_note": "正确选项文本包含",
+      "low_evidence": false
+    }
+  ]
+}

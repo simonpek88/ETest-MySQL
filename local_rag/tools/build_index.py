@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """本地知识库索引构建 CLI。
 
-用法：
+用法（项目根 或 本 tools/ 目录下均可）：
   python build_index.py --help                   # 显示本帮助
   python build_index.py --rebuild all            # 全量重建（覆盖）；必须显式指定
   python build_index.py --reset                  # 只清空索引，不自动重建（重建需手动再运行）
@@ -17,6 +17,12 @@ import json
 import sys
 import time
 from collections import Counter
+from pathlib import Path
+
+# 兼容从项目根（python -m local_rag.tools.build_index）和本目录（python build_index.py）启动
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 import httpx
 import numpy as np
