@@ -1244,10 +1244,10 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('试题审核', icon='clipboard-check'),
                         sac.MenuItem('文件导出', icon='journal-arrow-down'),
                         sac.MenuItem('题库功能', icon='database-gear'),
+                        sac.MenuItem('规章管理', icon='journal-text'),
                         sac.MenuItem('参数设置', icon='gear'),
                         sac.MenuItem('知识库检索设置', icon='database-fill-gear'),
                         sac.MenuItem('数据库备份', icon='database-down'),
-                        sac.MenuItem('规章管理', icon='journal-text'),
                     ]),
                     sac.MenuItem('信息', icon='info-circle', children=[
                         sac.MenuItem('学习信息', icon='book'),
