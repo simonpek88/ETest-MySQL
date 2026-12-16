@@ -10,6 +10,7 @@ import streamlit_antd_components as sac
 
 import regFunc as rf
 
+from app.services.auto_audit import scan_and_approve_reg
 from app.state import K
 
 
@@ -179,6 +180,48 @@ def _advance_review(state, remaining):
         state["index"] = max(0, remaining - 1)
 
 
+def _reg_auto_audit_panel(conn, cur):
+    """自动审核工具区：用出题原文判定规章题，高置信者直接入库。"""
+    with st.container(border=True):
+        st.markdown("###### :material/smart_toy: 自动审核（高置信题目直接放行）")
+        st.caption(
+            "以本题生成时的原文切片为证据，判题口径与题库自动审核一致"
+            "（判断题另需题干关键词覆盖≥0.5）；命中即设为已审核并清空 A.I. 解析。"
+        )
+        rows = rf.get_review_questions(conn, cur, None)
+        if not rows:
+            st.info("当前没有待自动审核的规章试题")
+            return
+        st.caption(f"待扫描：{len(rows)} 道规章试题")
+        if st.button("开始自动审核", type="primary", key="reg_auto_audit_start"):
+            progress = st.progress(0.0, text="准备扫描...")
+            status = st.status("规章试题自动审核进行中", expanded=True)
+            approved = 0
+            failed = []
+            for ev in scan_and_approve_reg(
+                    rows, lambda qid: rf.review_question_auto(conn, cur, qid)):
+                if ev["type"] == "progress":
+                    approved = ev["approved"]
+                    progress.progress(ev["done"] / ev["total"],
+                                      text=f"已扫描 {ev['done']}/{ev['total']}，入库 {approved}")
+                    if ev["done"] % 25 == 0:
+                        status.write(f"第 {ev['done']}/{ev['total']} 题，已入库 {approved}")
+                elif ev["type"] == "error":
+                    st.error(ev["message"])
+                    return
+                elif ev["type"] == "done":
+                    failed = [d for d in ev["details"] if not d["passed"]]
+            progress.progress(1.0, text=f"扫描完成：{ev['total']} 题")
+            status.update(label=f"自动审核完成：入库 {approved} 道，未通过 {len(failed)} 道",
+                          state="complete")
+            st.success(
+                f"自动审核完成：扫描 {ev['total']} 道，入库 {approved} 道，未通过 {len(failed)} 道")
+            if failed:
+                with st.expander("查看未通过题目"):
+                    for d in failed[:100]:
+                        st.caption(f"ID {d['ID']}：{d.get('note', '')}")
+
+
 def _regReview(conn, cur):
     """管理员审核：只载入未审核内容，通过或保存后即变为已审核。"""
     st.markdown("##### 试题审核")
@@ -188,6 +231,7 @@ def _regReview(conn, cur):
         "div[data-testid='stMarkdownContainer'] li,"
         "label, input, textarea, button{font-size:16px!important;line-height:1.6!important}"
         "</style>", unsafe_allow_html=True)
+    _reg_auto_audit_panel(conn, cur)
     _init_review_state()
     stats = rf.get_audit_stats(conn, cur)
     st.caption(

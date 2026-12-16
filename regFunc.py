@@ -336,6 +336,10 @@ def ensure_reg_tables(conn, cur):
         _ensure_audit_column(conn, cur, table)
     _ensure_column(conn, cur, "reg_questions", "qContext", "TEXT COMMENT '本题生成时的切片原文'")
     _ensure_column(conn, cur, "reg_questions", "chunkNo", "INT DEFAULT 0 COMMENT '切片序号'")
+    _ensure_column(conn, cur, "reg_questions", "manualVerified",
+                   "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否人工审核: 0=自动审核放行, 1=人工审核确认'")
+    _ensure_column(conn, cur, "reg_points", "manualVerified",
+                   "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否人工审核: 0=自动审核放行, 1=人工审核确认'")
     return True
 
 
@@ -448,14 +452,14 @@ def get_point(conn, cur, point_id):
 
 def update_point(conn, cur, point_id, title, content):
     execute_sql_and_commit(conn, cur,
-        f"UPDATE reg_points SET pointTitle=%s, pointContent=%s, auditStatus='{AUDIT_REVIEWED}' WHERE ID=%s",
+        f"UPDATE reg_points SET pointTitle=%s, pointContent=%s, auditStatus='{AUDIT_REVIEWED}', manualVerified=1 WHERE ID=%s",
         (title, content, point_id))
 
 
 def review_point(conn, cur, point_id):
     """仅更新知识点审核状态，不改内容。"""
     execute_sql_and_commit(conn, cur,
-        f"UPDATE reg_points SET auditStatus='{AUDIT_REVIEWED}' WHERE ID=%s", (point_id,))
+        f"UPDATE reg_points SET auditStatus='{AUDIT_REVIEWED}', manualVerified=1 WHERE ID=%s", (point_id,))
 
 
 def get_review_points(conn, cur, reg_id=None):
@@ -523,14 +527,20 @@ def get_question(conn, cur, qid):
 def update_question(conn, cur, qid, question, qOption, qAnswer, qType, qAnalysis):
     execute_sql_and_commit(conn, cur,
         f"UPDATE reg_questions SET question=%s, qOption=%s, qAnswer=%s, qType=%s, qAnalysis=%s, "
-        f"auditStatus='{AUDIT_REVIEWED}' WHERE ID=%s",
+        f"auditStatus='{AUDIT_REVIEWED}', manualVerified=1 WHERE ID=%s",
         (question, qOption, qAnswer, qType, qAnalysis, qid))
 
 
 def review_question(conn, cur, qid):
     """仅更新题目审核状态，不改内容。"""
     execute_sql_and_commit(conn, cur,
-        f"UPDATE reg_questions SET auditStatus='{AUDIT_REVIEWED}' WHERE ID=%s", (qid,))
+        f"UPDATE reg_questions SET auditStatus='{AUDIT_REVIEWED}', manualVerified=1 WHERE ID=%s", (qid,))
+
+
+def review_question_auto(conn, cur, qid):
+    """自动审核：改审核状态并清空 A.I. 解析。"""
+    execute_sql_and_commit(conn, cur,
+        f"UPDATE reg_questions SET auditStatus='{AUDIT_REVIEWED}', qAnalysis='' WHERE ID=%s", (qid,))
 
 
 def get_review_questions(conn, cur, reg_id=None):

@@ -29,7 +29,9 @@ from app.ui.common import (ANSWER_WIDGET_PREFIXES, aboutInfo, aboutReadme,
 from app.ui.demo import demo1, demo2, demo3, demo4
 from app.ui.login import get_users_portrait, login, logout, restore_login_from_token
 from app.ui.query import displayKeyAction, page_query, userStatus
-from app.ui.questions import _ensure_question_audit_column, dbfunc, quesModify
+from app.ui.questions import (_ensure_question_audit_column,
+                              _ensure_question_manual_verified_column,
+                              dbfunc, quesModify)
 from app.ui.rag_settings import get_rag_enabled, page_rag_settings
 from app.ui.settings import (dbBackup, dboutput, ensureAIModelSubParams,
                              getAllStations, page_data_entry, page_settings,
@@ -1057,6 +1059,7 @@ def renderExamArea():
 
 _audit_conn, _audit_cur = session()
 _ensure_question_audit_column(_audit_conn, _audit_cur)
+_ensure_question_manual_verified_column(_audit_conn, _audit_cur)
 
 if st.session_state.get(K.pending_login_token):
     ls_set(LOGIN_TOKEN_KEY, st.session_state.pop(K.pending_login_token))

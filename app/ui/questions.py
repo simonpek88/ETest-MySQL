@@ -12,6 +12,8 @@ from docx import Document
 import regFunc
 from app.audit import updateKeyAction
 from app.db import session
+from app.services.auto_audit import scan_and_approve
+from app.ui.rag_settings import get_practice_weights
 from app.paths import QUES_REFER
 from app.state import K
 from app.ui.settings import (dbinput, delExamTable, delStaticExamTable,
@@ -441,6 +443,21 @@ def _ensure_question_audit_column(conn, cur):
                 f"ALTER TABLE {table} ADD KEY idx_auditStatus (auditStatus)")
 
 
+def _ensure_question_manual_verified_column(conn, cur):
+    """题库表幂等升级：questions / commquestions 增加人工审核确认标记列。"""
+    for table in ("questions", "commquestions"):
+        row = execute_sql(cur,
+            "SELECT COUNT(*) FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND COLUMN_NAME='manualVerified'",
+            (table,))
+        if not row or not row[0][0]:
+            execute_sql_and_commit(conn, cur,
+                f"ALTER TABLE {table} ADD COLUMN manualVerified TINYINT(1) NOT NULL "
+                "DEFAULT 0 COMMENT '是否人工审核: 0=自动审核放行, 1=人工审核确认'")
+            execute_sql_and_commit(conn, cur,
+                f"UPDATE {table} SET manualVerified=1 WHERE auditStatus='已审核'")
+
+
 def _ensure_question_doubt_column(conn, cur):
     """题库表幂等升级：questions / commquestions 增加 AI 盲测存疑标记列。"""
     for table in ("questions", "commquestions"):
@@ -510,6 +527,54 @@ def _advance_ques_review(remaining):
         state["index"] = max(0, remaining - 1)
 
 
+def _auto_audit_panel(conn, cur, station):
+    """自动审核工具区：扫描当前站室 AI 出题的未审核题，高置信者直接入库。"""
+    with st.container(border=True):
+        st.markdown("###### :material/smart_toy: 自动审核（高置信题目直接放行）")
+        st.caption(
+            "扫描当前站室所有 A.I. 出题的未审核题，命中 Top2（判断题另需题干关键词覆盖≥0.5）"
+            "即自动设为已审核，并清空 A.I. 解析；这些题标记为 manualVerified=0，便于今后人工复核。"
+        )
+        rows = execute_sql(cur,
+            "SELECT ID, Question, qOption, qAnswer, qType, qAnalysis FROM questions "
+            "WHERE auditStatus='未审核' AND StationCN=%s AND SourceType LIKE 'AI-LLM-%%' ORDER BY ID",
+            (station,))
+        if not rows:
+            st.info(f"当前站室 [{station}] 没有待自动审核的 A.I. 出题")
+            return
+        st.caption(f"待扫描：{len(rows)} 道 A.I. 出题（预计约 {len(rows)*4//60} 分钟）")
+        if st.button("开始自动审核", type="primary", key="auto_audit_start"):
+            weights = get_practice_weights(station)
+            def approve(qid):
+                execute_sql_and_commit(conn, cur,
+                    "UPDATE questions SET auditStatus='已审核', qAnalysis='' WHERE ID=%s", (qid,))
+            progress = st.progress(0.0, text="准备扫描...")
+            status = st.status("自动审核进行中", expanded=True)
+            approved = 0
+            failed = []
+            for ev in scan_and_approve(rows, weights, approve):
+                if ev["type"] == "progress":
+                    approved = ev["approved"]
+                    progress.progress(ev["done"] / ev["total"],
+                                      text=f"已扫描 {ev['done']}/{ev['total']}，入库 {approved}")
+                    if ev["done"] % 25 == 0:
+                        status.write(f"第 {ev['done']}/{ev['total']} 题，已入库 {approved}")
+                elif ev["type"] == "error":
+                    st.error(ev["message"])
+                    return
+                elif ev["type"] == "done":
+                    details = ev["details"]
+                    failed = [d for d in details if not d["passed"]]
+            progress.progress(1.0, text=f"扫描完成：{ev['total']} 题")
+            status.update(label=f"自动审核完成：入库 {approved} 道，未通过 {len(failed)} 道",
+                          state="complete")
+            st.success(f"自动审核完成：扫描 {ev['total']} 道，入库 {approved} 道（manualVerified=0），未通过 {len(failed)} 道")
+            if failed:
+                with st.expander("查看未通过题目"):
+                    for d in failed[:100]:
+                        st.caption(f"ID {d['ID']}：{d.get('note', '')}")
+
+
 def quesModify():
     """站室/公共题库审核：载入未审核题目及 AI 盲测存疑题目。"""
     conn, cur = session()
@@ -521,6 +586,7 @@ def quesModify():
         "div[data-testid='stMarkdownContainer'] li,"
         "label, input, textarea, button{font-size:16px!important;line-height:1.6!important}"
         "</style>", unsafe_allow_html=True)
+    _auto_audit_panel(conn, cur, st.session_state.get(K.StationCN, ""))
     _init_ques_review_state()
     state = st.session_state[K.ques_review]
 
@@ -612,12 +678,12 @@ def quesModify():
     c1, c2, c3, c4 = st.columns(4)
     if c1.button("通过", key=f"{key}_pass"):
         execute_sql_and_commit(conn, cur,
-            f"UPDATE {tablename} SET auditStatus='已审核', doubtFlag=0 WHERE ID=%s", (qid,))
+            f"UPDATE {tablename} SET auditStatus='已审核', doubtFlag=0, manualVerified=1 WHERE ID=%s", (qid,))
         _advance_ques_review(len(rows) - 1)
         st.rerun()
     if c2.button("保存并审核", type="primary", key=f"{key}_save"):
         execute_sql_and_commit(conn, cur,
-            f"UPDATE {tablename} SET Question=%s, qOption=%s, qAnswer=%s, qAnalysis='', auditStatus='已审核', doubtFlag=0 WHERE ID=%s",
+            f"UPDATE {tablename} SET Question=%s, qOption=%s, qAnswer=%s, qAnalysis='', auditStatus='已审核', doubtFlag=0, manualVerified=1 WHERE ID=%s",
             (st.session_state[f"{key}_q"], st.session_state[f"{key}_o"],
              st.session_state[f"{key}_a"], qid))
         clearModifyQues(qid, tablename, row[1:5])
@@ -631,8 +697,8 @@ def quesModify():
     if tablename == "questions" and c4.button("移至公共题库", key=f"{key}_move"):
         execute_sql_and_commit(conn, cur, "DELETE FROM questions WHERE ID=%s", (qid,))
         execute_sql_and_commit(conn, cur,
-            "INSERT INTO commquestions(Question, qOption, qAnswer, qType, qAnalysis, SourceType, auditStatus) "
-            "VALUES(%s,%s,%s,%s,'',%s,'未审核')",
+            "INSERT INTO commquestions(Question, qOption, qAnswer, qType, qAnalysis, SourceType, auditStatus, manualVerified) "
+            "VALUES(%s,%s,%s,%s,'',%s,'未审核',0)",
             (row[1], row[2], row[3], row[4], row[8]))
         clearModifyQues(qid, tablename, row[1:5])
         _advance_ques_review(len(rows) - 1)
@@ -652,8 +718,8 @@ def moveQM(quesID, tablename, mRow):
     conn, cur = session()
     sql = f"DELETE from {tablename} where ID = %s"
     execute_sql_and_commit(conn, cur, sql, (quesID,))
-    sql = ("INSERT INTO commquestions(Question, qOption, qAnswer, qType, qAnalysis, SourceType) "
-           "VALUES(%s, %s, %s, %s, %s, %s)")
+    sql = ("INSERT INTO commquestions(Question, qOption, qAnswer, qType, qAnalysis, SourceType, "
+           "auditStatus, manualVerified) VALUES(%s, %s, %s, %s, %s, %s, '未审核', 0)")
     execute_sql_and_commit(conn, cur, sql,
                            (mRow[0], mRow[1], mRow[2], mRow[3], mRow[4], mRow[7]))
     st.toast("试题移至公共题库成功")
