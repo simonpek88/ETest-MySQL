@@ -55,7 +55,7 @@ def load_token_counter():
             )
         except Exception as exc:  # pragma: no cover - 环境降级路径
             print(f"[warn] 无法加载 Qwen tokenizer，回退 BM25 分词计数: {exc}", file=sys.stderr)
-    from app.search import TokenizerSnapshot
+    from local_rag.app.search import TokenizerSnapshot
     snapshot = TokenizerSnapshot()
     return (lambda text: len(snapshot.tokenize(text)), "bm25_jieba_tokens_fallback")
 

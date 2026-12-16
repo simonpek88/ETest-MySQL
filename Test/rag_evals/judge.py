@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""判题口径 v2：更贴近"证据是否进入召回"，只输出本次 Hit/MRR，不覆盖 v1 脚本。
+"""规则判题：判断召回证据是否支持题目，输出本次 Hit/MRR。
 
-相对 v1 的改动（均为通用规则，不针对单题打补丁）：
+判题规则（均为通用规则，不针对单题打补丁）：
 1. 同义词归一化：读取 config/synonyms.txt，判定前把同组词归一到组内主词，
    使"防护镜"与原文"防护眼镜"视为同一证据。
 2. 否定式选择题（不属于/不包含/错误的是/不正确的是...）：不再要求"正确选项文本"
@@ -15,7 +15,7 @@
    控制要求：…）不同时，整串包含会误判；对归一化后长度≥8 的选项，若其二字片段
    在证据块中的覆盖率≥0.80 视为该选项有依据（对所有题统一生效，不针对单题）。
 
-检索条件与 v1 完全一致：同一题库、Top8、同一 BJ 权重、同一线上服务。
+检索条件：同一题库、Top8、同一 BJ 权重、同一线上服务。
 """
 import json
 import os
@@ -33,8 +33,8 @@ _config = os.environ.get("LOCAL_RAG_CONFIG", "").strip()
 CONFIG_DIR = (Path(_config).expanduser() if _config else DEFAULT_CONFIG).resolve().parent
 QUESTIONS = HERE / "data" / "test_bj_sop_30_20261216_203716.jsonl"
 SYNONYMS_FILE = CONFIG_DIR / "synonyms.txt"
-OUT_JSON = REPORT_DIR / "gte_latest_v2_eval.json"
-OUT_MD = REPORT_DIR / "gte_latest_v2_eval.md"
+OUT_JSON = REPORT_DIR / "rag_judge_eval.json"
+OUT_MD = REPORT_DIR / "rag_judge_eval.md"
 URL = "http://127.0.0.1:8765/v1/search"
 WEIGHTS = {"BJ": 1.0}
 TOP_K = 8
@@ -244,9 +244,9 @@ def main():
     payload = {
         "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "questions": str(QUESTIONS),
-        "judge_version": "v2",
-        "judge": ("synonym-normalized containment; negative-choice uses related-option evidence; "
-                  "judgment uses keyword coverage>=0.40 or analysis-conclusion bigram>=0.34"),
+        "judge": "evidence_rule",
+        "judge_detail": ("synonym-normalized containment; negative-choice uses related-option evidence; "
+                         "judgment uses keyword coverage>=0.40 or analysis-conclusion bigram>=0.34"),
         "synonyms_loaded": len(SYNONYM_MAP),
         "top_k": TOP_K,
         "weights": WEIGHTS,
@@ -259,12 +259,12 @@ def main():
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
     lines = [
-        "# GTE 最新评测结果（判题口径 v2）",
+        "# RAG 检索评测结果（规则判题）",
         "",
         f"- 生成时间：{payload['generated_at']}",
         f"- 题库：`{QUESTIONS}`（30 题）",
-        "- 检索：当前生产服务 GTE-Multilingual-Reranker-Base，Top8，BJ=1.0",
-        f"- 判题：v2（同义词归一化 / 否定式选项证据 / 判断题题干 bigram）",
+        "- 检索：当前本地 RAG 服务，Top8，BJ=1.0",
+        f"- 判题：证据匹配规则（同义词归一化 / 否定式选项证据 / 判断题题干 bigram）",
         f"- 同义词条目：{len(SYNONYM_MAP)}",
         "- 只报本次最新结果，不做对比",
         "",

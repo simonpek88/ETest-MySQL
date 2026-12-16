@@ -11,7 +11,7 @@ Windows PowerShell / cmd，工作目录 = 项目根；中文路径建议加 `-X 
 - 本地知识库服务（2026-12-16 起程序在项目内）：双击 `D:\Local_RAG\start_local_rag.bat`（经 junction `D:\Local_RAG\project` 切到项目根，再 `python -m uvicorn local_rag.app.main:app --host 127.0.0.1 --port 8765`）。**冷启动加载模型约 30 秒**，期间 `/health` 连不上正常。也可在项目根直接跑这条 uvicorn 命令。`GET http://127.0.0.1:8765/health` 看 index_exists/chunks/dimension。
 - 建索引用 CLI（项目根执行）：`python -m local_rag.tools.build_index --status` 看分布、`--rebuild 北京站SOP`（或 `BJ`）清除该来源重建并合并、`--reset` 全清、无参全量；带分批进度输出。HTTP `POST /v1/reindex` 会全量重建且自动 reload，但 CLI 重建后须重启服务才生效。
 - 切片审计：`python -m local_rag.tools.audit_chunks --source BJ --tag <标签>`，报告写本机 `D:\Local_RAG\reports\`（不进 Git）。
-- 评测（在 `Test/rag_evals/` 下）：`python judge_v2.py` 或 `python eval_questions.py <tag> <jsonl>`；抽样 `python make_bj_sample.py`（需 MySQL）。结果写脚本目录 `results/`。
+- 评测（在 `Test/rag_evals/` 下）：`python judge.py` 或 `python eval_questions.py <tag> <jsonl>`；抽样 `python make_bj_sample.py`（需 MySQL）。结果写脚本目录 `results/`。
 - `POST /v1/search` body `{"question":...,"chapter":"","top_k":8,"source":"北京站","mode":"rank"}`；`source` 站室名/来源代码，`mode`=`rank` 加权 / `filter` 过滤 / 空全开放。详见 `mem:local_rag`。
 - 最低语法校验：`python -X utf8 -m py_compile etest.py`；导入冒烟：`python -X utf8 -c "import etest"`。
 

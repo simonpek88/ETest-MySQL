@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """未审核题高置信自动审核。
 
-判题口径复用 Local_RAG 的 _eval_gte_latest_v2.py（与 rag-test MCP 一致），
+判题口径复用项目内规则判题脚本（Test/rag_evals/judge.py），
 检索走本地 RAG 服务 HTTP；不在本项目复制判题逻辑。
 
 判据：
@@ -16,8 +16,8 @@ from pathlib import Path
 
 import httpx
 
-LOCAL_RAG = Path(r"d:\Local_RAG")
-JUDGE_SCRIPT = LOCAL_RAG / "reports" / "_eval_gte_latest_v2.py"
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+JUDGE_SCRIPT = PROJECT_ROOT / "Test" / "rag_evals" / "judge.py"
 RAG_URL = "http://127.0.0.1:8765/v1/search"
 TIMEOUT = 30.0
 HIT_RANK_MAX = 2
@@ -28,7 +28,7 @@ _judge_mod = None
 
 
 def _get_judge_module():
-    """加载 Local_RAG 判题脚本（v2口径），单例缓存。"""
+    """加载项目内规则判题脚本，单例缓存。"""
     global _judge_mod
     if _judge_mod is None:
         if not JUDGE_SCRIPT.exists():

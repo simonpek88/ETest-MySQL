@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""随机 50 道未审核题的 RAG 评测（v2 口径，同 MCP rag_eval），只输出本次 Hit/MRR。
+"""随机 50 道未审核题的 RAG 评测（规则判题，同 MCP rag_eval），只输出本次 Hit/MRR。
 
-复用 _eval_gte_latest_v2.py 的 judge，检索 Top8 / BJ=1.0 / 当前生产服务。
+复用项目内 judge.py 的判题逻辑，检索 Top8 / BJ=1.0 / 当前生产服务。
 """
 import json
 import os
@@ -21,7 +21,7 @@ URL = "http://127.0.0.1:8765/v1/search"
 WEIGHTS = {"BJ": 1.0}
 TOP_K = 8
 
-import judge_v2 as ev2
+import judge as judge_mod
 
 questions = [json.loads(line) for line in open(QUESTIONS, encoding="utf-8") if line.strip()]
 print(f"questions={len(questions)}", flush=True)
@@ -40,7 +40,7 @@ with httpx.Client(trust_env=False, timeout=30) as client:
         best = (False, "", False)
         hit_rank = 0
         for i, text in enumerate(texts, 1):
-            h, note, low = ev2.judge(q, text)
+            h, note, low = judge_mod.judge(q, text)
             if h:
                 best = (h, note, low)
                 hit_rank = i
@@ -75,7 +75,7 @@ for qtype in ["单选题", "多选题", "判断题", "填空题"]:
 payload = {
     "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     "questions": str(QUESTIONS),
-    "judge_version": "v2",
+    "judge": "evidence_rule",
     "top_k": TOP_K, "weights": WEIGHTS,
     "elapsed_sec": round(elapsed, 1),
     "summary": summary,
@@ -88,12 +88,12 @@ mpath = REPORTS / f"eval_{TAG}_{ts}.md"
 jpath.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 lines = [
-    f"# RAG 评测（TAG={TAG}，判题 v2）",
+    f"# RAG 评测（TAG={TAG}，规则判题）",
     "",
     f"- 生成时间：{payload['generated_at']}",
     f"- 题库：`{QUESTIONS.name}`（{len(questions)} 题）",
     "- 检索：当前生产服务，Top8，BJ=1.0",
-    "- 判题：v2（同义词归一化 / 否定式选项证据 / 判断题实词覆盖）",
+    "- 判题：证据匹配规则（同义词归一化 / 否定式选项证据 / 判断题实词覆盖）",
     "- 只报本次最新结果，不做对比",
     "",
     "## Hit / MRR",

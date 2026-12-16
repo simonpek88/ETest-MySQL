@@ -17,9 +17,9 @@
 - 维护 CLI：`python -m local_rag.tools.build_index`：`--status` 看分布、`--rebuild <目录|缩写>` 清除该来源重建并合并、`--reset` 全清、无参全量（分批进度每 160 条）。**运行中服务有内存缓存 `_INDEX`，外部 CLI 重建后须重启服务；HTTP `/v1/reindex` 会自动 reload。**
 
 ## 评测（2026-12-16）
-- `Test/rag_evals/`：`judge_v2.py`（v2 判题口径）、`eval_questions.py`（评测入口，`python eval_questions.py <tag> <jsonl>`）、`make_bj_sample.py`（从 questions 随机抽样生成评测集）、`data/`（样例 jsonl）。均无硬编码绝对路径，词表从 `LOCAL_RAG_CONFIG` 所在目录读取，结果写脚本目录 `results/`。
+- `Test/rag_evals/`：`judge.py`（规则判题：证据匹配）、`eval_questions.py`（评测入口，`python eval_questions.py <tag> <jsonl>`）、`make_bj_sample.py`（从 questions 随机抽样生成评测集）、`data/`（样例 jsonl）。词表从 `LOCAL_RAG_CONFIG` 所在目录读取，结果写脚本目录 `results/`。
 - 北京站 30 题随机抽样评测：Hit 25/30 = 83.3%，MRR 0.651（判断 7/7、填空 2/2、单选 10/13、多选 6/8）；未命中 1498/1310/1476/1239/1199。根因是空壳附件标题块（BM25 同分 + reranker 虚高）挤占 Top8，正文块在索引里但被挤出——已按上一行修复切片侧，待重建索引后复测。
-- v2 判题：单选/多选依赖正确选项文本在召回切片出现，判断题干关键词覆盖/解析结论 bigram，填空答案文本包含；评测优先看人工依据是否进 Top8，再看 judge() 是否通过。
+- 规则判题（`judge.py`）：单选/多选依赖正确选项文本在召回切片出现，判断题干关键词覆盖/解析结论 bigram，填空答案文本包含；评测优先看人工依据是否进 Top8，再看 judge() 是否通过。
 
 ## 项目侧接入（etest.py + app/services）
 - `app/services/rag_client.py`：`retrieve_context(question, chapter, top_k=8, source="", mode="filter")` 走 httpx 调 `/v1/search`，MAX_CONTEXT_CHARS=4000，服务不可用/超时返回 ("",[])，调用方降级为无背景解析。`source` 为站室名（rank 模式）或来源代码（filter 模式），`mode` 为 `filter`/`rank`。

@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
 """本地知识库 RAG 检索服务（多来源）。
 
-启动：
-    cd D:\\Local_RAG
-    uvicorn app.main:app --host 127.0.0.1 --port 8765
+启动（在项目根目录执行）：
+    python -m uvicorn local_rag.app.main:app --host 127.0.0.1 --port 8765
 
 首次使用需先建索引：
     curl -X POST http://127.0.0.1:8765/v1/reindex

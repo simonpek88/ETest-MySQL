@@ -61,7 +61,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - 其他目录：`DB/MySQL_Backup/`、`Demo/`、`Documents/`、`ExamResult/`、`Fonts/`、`ID_Photos/`、`Images/`、`InputQues/`、`QuesDoc/`、`QuesRefer/`、`Test/`（`Audio/` 已删）。
 - `QuesRefer/`：**企业文档与知识库语料，仅本地保留，已从 Git 追踪移除**（`.gitignore` 排除）；多来源文献目录——`北京站SOP/`、`天津站SOP/`、`武清站SOP/`、`总控室SOP/`、`调控中心体系/`、`国家标准/`、`公司体系/`（文件均无"修订版"版本号，内容变更靠清索引重建）；另有体系规章/、规程/、知识点/。来源映射见本地服务 `settings.yaml` 的 `source_catalog`。规章上传不再写入项目目录，改用系统临时目录解析后即删（原 RegWord/ 备份机制已取消）；目标规范 `Local_RAG_Deployment.md` 已迁至 `Documents/` 并去除版本号。
 - `Documents/`：规范文档 `Local_RAG_Deployment.md`（入库）；`人员名单.xlsx` 为敏感文件，已 `.gitignore` 排除。
-- `Test/`：5 个 `_test_*.py` 手工场景脚本（`_test_alloc.py`/`_test_gener*.py`，无 pytest/unittest `def test_`），pytest 默认不收集；涉及组卷/答题时手动运行。保留追踪用于多电脑同步。`Test/rag_evals/`：本地 RAG 评测脚本（judge_v2 / eval_questions / make_bj_sample + `data/` 样例），2026-12-16 从 `D:\Local_RAG\reports` 迁入，详见 `mem:local_rag`。
+- `Test/`：5 个 `_test_*.py` 手工场景脚本（`_test_alloc.py`/`_test_gener*.py`，无 pytest/unittest `def test_`），pytest 默认不收集；涉及组卷/答题时手动运行。保留追踪用于多电脑同步。`Test/rag_evals/`：本地 RAG 评测脚本（judge / eval_questions / make_bj_sample + `data/` 样例），2026-12-16 从 `D:\Local_RAG\reports` 迁入，详见 `mem:local_rag`。
 - `.streamlit/`、`.playwright-mcp` 为本机缓存，已忽略。`.codebuddy/` 已不存在（旧记忆曾记载）。
 - **Streamlit 官方 agent skill（v1.68）**：`.agents/skills/developing-with-streamlit/` 与 `.claude/skills/developing-with-streamlit/` 均为符号链接 → `Streamlit 安装目录下的 .agents/skills/developing-with-streamlit`，是改 Streamlit 代码的标准参考（见 `mem:conventions`）。
 - ~~本地知识库服务在 `本地知识库服务目录/`~~ 已过时：2026-12-16 程序迁入项目 `local_rag/`，仅配置/模型/索引仍在 `D:\Local_RAG\`；FastAPI 8765 + ritrieve_zh_v1(1792维) + Qwen3-Reranker-0.6B。详见 `mem:local_rag`。
@@ -90,7 +90,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - 启动：`streamlit run etest.py --server.port 8501`（测试实例常用 8502）。
 - 备份/恢复：`python -X utf8 db_tool.py backup` / `python -X utf8 db_tool.py restore <时间戳>`。
 - 校验脚本：旧文档提到 `.git/check.py` / `check_sql.py` / `verify_move.py` / `calltest.py`，当前仓库不存在，不能依赖。最低限度用 `python -X utf8 -m py_compile etest.py` 与 `python -X utf8 -c "import etest"`。
-- 本地知识库服务：`uvicorn app.main:app --host 127.0.0.1 --port 8765`（服务目录下启动），`GET /health` 看索引状态；建索引用 CLI `python build_index.py`（`--status`/`--rebuild <目录|缩写>`/`--reset`），HTTP `POST /v1/reindex` 也可用但会全量重建。服务不在项目 git 内，运行中外部 CLI 重建须重启服务。详见 `mem:local_rag`。
+- 本地知识库服务（项目根启动）：`python -m uvicorn local_rag.app.main:app --host 127.0.0.1 --port 8765`，`GET /health` 看索引状态；建索引用 CLI `python -m local_rag.tools.build_index`（`--status`/`--rebuild <目录|缩写>`/`--reset`），HTTP `POST /v1/reindex` 也可用但会全量重建。程序在项目 `local_rag/` 内，运行中外部 CLI 重建须重启服务。详见 `mem:local_rag`。
 - 前端交互：用户明确要求**不用 Playwright 浏览器测试**。优先按 Streamlit 官方 skill 的 `references/testing.md` 用 agent API（`POST /_stcore/agent/interact`）或 `st.testing.v1.AppTest` 驱动；纯逻辑用 Python 脚本验证。测试账号：11255 朱红曼 / 总控室 / 密码 1234。
 
 ## 注意事项

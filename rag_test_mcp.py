@@ -2,15 +2,15 @@
 """本地 RAG 检索测试 MCP Server。
 
 检索走 HTTP（127.0.0.1:8765 独立服务进程，合理边界）；
-判题口径、同义词表、题库全部复用 d:\\Local_RAG 源码，不在本项目复制副本，
-保证评测口径与本地脚本始终一致。
+判题口径复用项目内 Test/rag_evals/judge.py（随 Git），同义词表与索引配置
+仍读取本机 d:\\Local_RAG\\config；默认评测题库使用项目内 Test/rag_evals/data。
 
 工具：
 - rag_status  服务健康与索引状态
 - rag_sources 索引来源列表
 - rag_search  检索测试（可带来源权重、阶段调试）
 - rag_diagnose 单题检索诊断（dense/BM25/RRF/重排各阶段）
-- rag_eval    批量评测（Hit@N / MRR@N，判题口径 v1/v2）
+- rag_eval    批量评测（Hit@N / MRR@N，规则判题）
 """
 import importlib.util
 import json
@@ -21,8 +21,13 @@ from typing import Optional
 import httpx
 from mcp.server.fastmcp import FastMCP
 
-# 本地 RAG 服务与源码绑定（二者强关联，作为单一事实来源）
+# 本地 RAG 服务仍读取本机配置/索引；判题脚本与测试题库随项目 Git 管理
+PROJECT_ROOT = Path(__file__).resolve().parent
 LOCAL_RAG_ROOT = Path(r"d:\Local_RAG")
+JUDGE_SCRIPT = PROJECT_ROOT / "Test" / "rag_evals" / "judge.py"
+DEFAULT_QUESTIONS = (
+    PROJECT_ROOT / "Test" / "rag_evals" / "data" / "test_bj_sop_30_20261216_203716.jsonl"
+)
 RAG_URL = "http://127.0.0.1:8765"
 TIMEOUT = 30.0
 
@@ -39,11 +44,9 @@ def _load_module(name: str, path: Path):
     return mod
 
 
-def _judge_modules():
-    """复用 Local_RAG 的判题脚本，口径与本地评测完全一致。"""
-    ev1 = _load_module("_etest_rag_eval_v1", LOCAL_RAG_ROOT / "reports" / "_eval_gte_latest.py")
-    ev2 = _load_module("_etest_rag_eval_v2", LOCAL_RAG_ROOT / "reports" / "_eval_gte_latest_v2.py")
-    return ev1, ev2
+def _load_judge():
+    """加载项目内规则判题脚本，口径与本地评测一致。"""
+    return _load_module("_etest_rag_judge", JUDGE_SCRIPT)
 
 
 # ---------------------------------------------------------------- HTTP 助手
@@ -71,7 +74,10 @@ def _search(question: str, top_k: int, weights, debug: bool = False) -> dict:
 
 
 def _err(e: Exception, need_source: bool = False) -> str:
-    hint = f"；也需确认 Local_RAG 源码目录存在：{LOCAL_RAG_ROOT}" if need_source else ""
+    hint = (
+        f"；也需确认项目内判题脚本/题库与本机配置目录存在：{JUDGE_SCRIPT.parent}、{LOCAL_RAG_ROOT}"
+        if need_source else ""
+    )
     return f"调用失败：{type(e).__name__}: {str(e)[:200]}（确认服务已启动：{RAG_URL}/health{hint}）"
 
 
@@ -150,28 +156,21 @@ def rag_diagnose(question: str, weights: Optional[dict] = None) -> str:
 
 
 @mcp.tool()
-def rag_eval(questions_path: str = "", judge: str = "v2", top_k: int = 8,
+def rag_eval(questions_path: str = "", top_k: int = 8,
              weights: Optional[dict] = None) -> str:
     """批量评测，只输出本次 Hit@N / MRR@N 与逐题命中排名，不做历史对比。
 
     参数：
-      questions_path 题库 jsonl 路径，默认用 Local_RAG 的北京站 30 题测试集
-      judge 判题口径：v2(默认，同义词归一+否定式+判断题实词覆盖) / v1(旧严格口径)
+      questions_path 题库 jsonl 路径，默认用项目内的北京站 30 题测试集
       top_k 召回条数（默认 8）
       weights 来源权重，默认 {"BJ":1.0}
     """
-    path = Path(questions_path or (LOCAL_RAG_ROOT / "data" / "test_base_bj_30.jsonl"))
-    judge_file = LOCAL_RAG_ROOT / "reports" / (
-        "_eval_gte_latest_v2.py" if judge == "v2" else "_eval_gte_latest.py"
-    ) if judge in ("v1", "v2") else None
+    path = Path(questions_path) if questions_path else DEFAULT_QUESTIONS
     try:
         questions = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-        ev1, ev2 = _judge_modules()
+        judge_mod = _load_judge()
     except Exception as e:
         return _err(e, need_source=True)
-
-    if judge not in ("v1", "v2"):
-        return "judge 只能是 v1 或 v2"
 
     w = weights if weights is not None else {"BJ": 1.0}
     details = []
@@ -182,11 +181,7 @@ def rag_eval(questions_path: str = "", judge: str = "v2", top_k: int = 8,
             hit_rank = 0
             note = ""
             for i, item in enumerate(results, 1):
-                if judge == "v2":
-                    hit, note, _ = ev2.judge(q, item.get("text", ""))
-                else:
-                    hit = ev1.is_hit(q, item.get("text", ""))
-                    note = "v1 口径" if hit else ""
+                hit, note, _ = judge_mod.judge(q, item.get("text", ""))
                 if hit:
                     hit_rank = i
                     break
@@ -218,8 +213,8 @@ def rag_eval(questions_path: str = "", judge: str = "v2", top_k: int = 8,
 
     payload = {
         "questions_file": str(path),
-        "judge": judge,
-        "judge_source": str(judge_file) if judge_file else "",
+        "judge": "evidence_rule",
+        "judge_source": str(JUDGE_SCRIPT),
         "top_k": top_k,
         "weights": w,
         "summary": summary,

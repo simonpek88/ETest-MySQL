@@ -121,7 +121,7 @@ CUDA 下 CrossEncoder 重排 20 条实测 8.8~9.0 秒，不重排检索 0.1 秒�
 ### 当前状态与待办
 
 - [ ] `data/` 已按用户要求清空（含备份），从干净状态开始；文档补齐后手工执行 `python build_index.py` 或按目录分批重建。
-- [ ] 重建后启动服务：`uvicorn app.main:app --host 127.0.0.1 --port 8765`。
+- [ ] 重建后启动服务（项目根执行）：`python -m uvicorn local_rag.app.main:app --host 127.0.0.1 --port 8765`。
 - [ ] `天津站操作规程.docx` 内嵌图片 CRC 损坏，已容错解析；建议重新保存该文件彻底修复。
 - [ ] 演示预案：全量索引从台式机拷贝；若领导要求现场演示生成，用小目录跑 `--rebuild`。加速方案见第 8 节 —— 笔记本改走 `torch.xpu`（Intel Arc 独显），不再默认 `device: cpu`，待笔记本落地验证。
 - [ ] 第一次文案改名（第 9 节）：`etest.py` 5 处 RAG 文案 + 1 处 SOP→知识库条款；不动数据。
