@@ -1,0 +1,171 @@
+# -*- coding: utf-8 -*-
+"""本地知识库 RAG 检索服务（多来源）。
+
+启动：
+    cd D:\\Local_RAG
+    uvicorn app.main:app --host 127.0.0.1 --port 8765
+
+首次使用需先建索引：
+    curl -X POST http://127.0.0.1:8765/v1/reindex
+"""
+import logging
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+from .config import SETTINGS, data_path
+from .search import build_index, get_index, reload_index
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+app = FastAPI(title="本地知识库 RAG 检索服务", version="0.2.0")
+
+
+@app.on_event("startup")
+def warmup():
+    """启动时预加载模型，避免首次检索请求等待数秒。"""
+    try:
+        from .models import get_models
+        models = get_models()
+        if SETTINGS["retrieval"].get("use_reranker"):
+            models.ensure_reranker()
+        logger.info("模型预加载完成（reranker loaded=%s）", models.reranker_loaded)
+    except Exception:
+        logger.exception("模型预加载失败")
+
+
+class SearchRequest(BaseModel):
+    question: str = Field(..., description="题干")
+    chapter: str = Field("", description="章节名，可选")
+    top_k: int = Field(0, ge=0, le=100, description="返回条数，0 表示用配置默认值")
+    source: str = Field("", description="站室名或来源代码；filter 模式为代码，rank 模式为站室名")
+    mode: str = Field("filter", description="filter=按来源过滤，rank=按来源加权排序，空=不限制")
+    sources: list[str] | None = Field(None, description="来源白名单（硬过滤，优先于 source）；显式传 [] 表示无可用来源")
+    weights: dict[str, float] | None = Field(
+        None,
+        description="显式来源权重：权重 > 0 的来源参与并加权，<= 0 或未列出的来源不参与；传 None/{} 表示不启用（走原有 mode/order 逻辑）",
+    )
+    order: list[str] | None = Field(None, description="rank 模式的来源顺序（权重按位置递减）；缺省用 source_rank")
+    debug: bool = Field(False, description="为 true 时返回各阶段候选与分数，便于排查")
+
+
+class HealthResponse(BaseModel):
+    status: str
+    index_exists: bool
+    chunks: int = 0
+    dimension: int = 0
+    index_id: str = ""
+    built_at: str = ""
+
+
+@app.get("/health", response_model=HealthResponse)
+def health():
+    chunk_path = data_path("chunks")
+    exists = chunk_path.exists()
+    chunks = 0
+    if exists:
+        import json
+        with open(chunk_path, "r", encoding="utf-8") as f:
+            chunks = len(json.load(f))
+    dimension = 0
+    if exists:
+        import numpy as np
+        vec_path = data_path("vectors")
+        if vec_path.exists():
+            dimension = int(np.load(vec_path, mmap_mode="r").shape[1])
+    index_id, built_at = "", ""
+    meta_path = data_path("index_meta")
+    if meta_path.exists():
+        try:
+            import json
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            index_id = meta.get("index_id", "")
+            built_at = meta.get("built_at", "")
+        except Exception:
+            logger.warning("index_meta 读取失败", exc_info=True)
+    return HealthResponse(status="ok", index_exists=exists, chunks=chunks, dimension=dimension,
+                          index_id=index_id, built_at=built_at)
+
+
+@app.get("/v1/sources")
+def sources():
+    """返回 source_catalog 来源清单，供 ETest 管理页动态生成配置项。"""
+    return {
+        "sources": [
+            {
+                "code": item["code"],
+                "name": item["name"],
+                "type": item.get("type", ""),
+                "rank": item.get("rank", 99),
+            }
+            for item in SETTINGS.get("source_catalog", [])
+        ]
+    }
+
+
+@app.post("/v1/reindex")
+def reindex():
+    try:
+        count = build_index()
+        return {"status": "ok", "chunks": count, "note": "索引已重建到磁盘，调用 /v1/reload 生效"}
+    except Exception as e:
+        logger.exception("reindex failed")
+        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}")
+
+
+@app.post("/v1/reload")
+def reload():
+    """手动重载：把磁盘索引读入服务内存，不重建；失败时保留旧内存索引。"""
+    try:
+        index = reload_index()
+        info = index.info()
+        return {"status": "ok", "chunks": len(index.chunks),
+                "index_id": info["index_id"], "built_at": info["built_at"],
+                "tokenizer": info["tokenizer"]}
+    except Exception as e:
+        logger.exception("reload failed")
+        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}")
+
+
+@app.get("/v1/index_count")
+def index_count():
+    """查看服务内存中当前索引条数（诊断用）。"""
+    try:
+        index = get_index()
+        return {"status": "ok", **index.info()}
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except Exception as e:
+        logger.exception("index_count failed")
+        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}")
+
+
+@app.post("/v1/search")
+def search(req: SearchRequest):
+    question = (req.question or "").strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="question 不能为空")
+    if req.mode not in ("", "filter", "rank"):
+        raise HTTPException(status_code=400, detail="mode 只能是 filter、rank 或空字符串")
+    if req.top_k < 0 or req.top_k > 100:
+        raise HTTPException(status_code=400, detail="top_k 必须在 0~100 之间")
+    query = f"{question} {req.chapter}".strip()
+    try:
+        results, debug = get_index().retrieve(
+            query, req.top_k or None, source=req.source, mode=req.mode,
+            sources=req.sources, order=req.order, weights=req.weights,
+            include_debug=req.debug,
+        )
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    payload = {
+        "results": results,
+        "count": len(results),
+        "query": query,
+    }
+    if debug is not None:
+        payload["debug"] = debug
+    return payload

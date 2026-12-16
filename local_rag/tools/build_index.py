@@ -1,0 +1,203 @@
+# -*- coding: utf-8 -*-
+"""本地知识库索引构建 CLI。
+
+用法：
+  python build_index.py --help                   # 显示本帮助
+  python build_index.py --rebuild all            # 全量重建（覆盖）；必须显式指定
+  python build_index.py --reset                  # 只清空索引，不自动重建（重建需手动再运行）
+  python build_index.py --status                 # 查看当前索引来源分布
+  python build_index.py --rebuild 北京站SOP      # 清除 BJ 旧索引并只重建该目录（合并回索引）
+  python build_index.py --rebuild BJ             # 同上，用缩写
+  python build_index.py 北京站SOP 总控室SOP      # 只刷新指定目录（不清旧，合并）
+  python build_index.py --reload                 # 通知服务重载内存索引
+
+不带参数不会重建索引，只打印用法。
+"""
+import json
+import sys
+import time
+from collections import Counter
+
+import httpx
+import numpy as np
+import yaml
+
+from local_rag.app.config import SETTINGS, data_path
+from local_rag.app.ingest import (build_chunks_with_parents, load_manifest,
+                                  load_table_parents, save_manifest, save_table_parents)
+from local_rag.app.models import get_models
+from local_rag.app.search import chunk_index_text, save_index_snapshot
+
+
+def resolve_dirs(args):
+    """目录名或缩写 -> (dirs, codes)，保持顺序并去重。"""
+    mapping = SETTINGS["data"]["docs_dirs"]
+    dirs, codes = [], []
+    for arg in args:
+        if arg in mapping:
+            d, c = arg, mapping[arg]
+        elif arg in mapping.values():
+            d = next(k for k, v in mapping.items() if v == arg)
+            c = arg
+        else:
+            raise ValueError(f"未知目录或缩写: {arg}（可选: {list(mapping)}）")
+        if d not in dirs:
+            dirs.append(d)
+            codes.append(c)
+    return dirs, codes
+
+
+def clear_sources(codes):
+    """从 manifest 和索引中移除指定来源。"""
+    manifest = load_manifest()
+    before = len(manifest["documents"])
+    manifest["documents"] = [d for d in manifest["documents"]
+                             if d.get("source") not in codes]
+    save_manifest(manifest)
+    print(f"manifest: {before} -> {len(manifest['documents'])} 条", flush=True)
+
+    chunk_path, vector_path = data_path("chunks"), data_path("vectors")
+    if chunk_path.exists() and vector_path.exists():
+        chunks = json.loads(chunk_path.read_text(encoding="utf-8"))
+        vectors = np.load(vector_path)
+        keep = [i for i, c in enumerate(chunks) if c.get("source") not in codes]
+        save_index_snapshot([chunks[i] for i in keep], vectors[keep])
+        print(f"索引: {len(chunks)} -> {len(keep)} 条", flush=True)
+
+    parents = [p for p in load_table_parents() if p.get("source") not in codes]
+    save_table_parents(parents)
+
+
+def build_with_progress(source_codes=None, merge=False):
+    """分批编码并打印进度；merge=True 时合并进现有索引。"""
+    chunks, parents = build_chunks_with_parents(source_codes)
+    if not chunks:
+        print("没有可索引的文档", flush=True)
+        return
+
+    print(f"切片完成: {len(chunks)} 条（表格父块 {len(parents)} 个），开始编码...",
+          flush=True)
+    models = get_models()
+    batch_size = int(SETTINGS["models"].get("embed_batch_size", 4))
+    vectors = []
+    t0 = time.time()
+    for start in range(0, len(chunks), batch_size):
+        batch = [chunk_index_text(c) for c in chunks[start:start + batch_size]]
+        vectors.extend(models.encode_documents(batch, batch_size=batch_size))
+        done = min(start + batch_size, len(chunks))
+        if done % 160 == 0 or done == len(chunks):
+            elapsed = time.time() - t0
+            speed = done / max(elapsed, 0.1)
+            eta = (len(chunks) - done) / max(speed, 0.1)
+            print(f"  进度 {done}/{len(chunks)} ({done * 100 // len(chunks)}%)  "
+                  f"已用 {elapsed:.0f}s  预计还需 {eta:.0f}s", flush=True)
+
+    new_vectors = np.vstack(vectors).astype(np.float32)
+    # 只有指定来源的局部刷新才合并；无条件合并会复制整库
+    merge = bool(merge and source_codes)
+    if merge:
+        chunk_path, vector_path = data_path("chunks"), data_path("vectors")
+        if chunk_path.exists() and vector_path.exists():
+            old_chunks = json.loads(chunk_path.read_text(encoding="utf-8"))
+            old_vectors = np.load(vector_path)
+            if old_vectors.ndim != 2 or old_vectors.shape[1] != new_vectors.shape[1]:
+                raise ValueError(
+                    f"向量维度不一致: 旧索引 {old_vectors.shape} vs 新切片 {new_vectors.shape}，"
+                    "请全量重建索引"
+                )
+            replaced = set(source_codes)
+            keep = [i for i, c in enumerate(old_chunks) if c.get("source") not in replaced]
+            chunks = [old_chunks[i] for i in keep] + chunks
+            new_vectors = np.vstack([old_vectors[keep], new_vectors]).astype(np.float32) if keep else new_vectors
+        replaced = set(source_codes)
+        parents = [p for p in load_table_parents()
+                   if p.get("source") not in replaced] + parents
+        print(f"合并后索引: {len(chunks)} 条，表格父块 {len(parents)} 个", flush=True)
+
+    save_index_snapshot(chunks, new_vectors)
+    save_table_parents(parents)
+    print(f"索引写入完成, 耗时 {time.time() - t0:.1f}s", flush=True)
+
+
+def status():
+    chunk_path = data_path("chunks")
+    if not chunk_path.exists():
+        print("索引不存在")
+        return
+    chunks = json.loads(chunk_path.read_text(encoding="utf-8"))
+    print(f"索引: {len(chunks)} 条")
+    print("来源分布:", dict(Counter(c.get("source") for c in chunks)))
+
+
+def main():
+    args = sys.argv[1:]
+    if "--help" in args or "-h" in args or not args:
+        print(__doc__)
+        return
+
+    if "--status" in args:
+        status()
+        return
+
+    if "--reload" in args:
+        base = f"http://{SETTINGS['server']['host']}:{SETTINGS['server']['port']}"
+        try:
+            before = httpx.get(f"{base}/v1/index_count", timeout=5, trust_env=False).json().get("chunks", -1)
+            print(f"重载前内存索引: {before} 条", flush=True)
+            resp = httpx.post(f"{base}/v1/reload", timeout=60, trust_env=False)
+            print(f"重载结果: {resp.json()}", flush=True)
+            after = httpx.get(f"{base}/v1/index_count", timeout=5, trust_env=False).json().get("chunks", -1)
+            print(f"重载后内存索引: {after} 条", flush=True)
+        except Exception as e:
+            print(f"重载失败（服务未启动？）: {type(e).__name__}: {e}", flush=True)
+        return
+
+    original_dirs = SETTINGS["data"]["docs_dirs"]
+
+    if "--reset" in args:
+        for key in ("manifest", "chunks", "vectors", "index_meta", "table_parents"):
+            p = data_path(key)
+            if p.exists():
+                p.unlink()
+        print("已清空索引，如需重建请手动运行: python build_index.py")
+        return
+
+    if "--rebuild" in args:
+        i = args.index("--rebuild")
+        targets = []
+        for a in args[i + 1:]:
+            if a.startswith("--"):
+                break
+            targets.append(a)
+        if not targets:
+            print("用法: python build_index.py --rebuild <目录名|缩写|all>")
+            return
+        if "all" in targets:
+            build_with_progress()
+            status()
+            return
+        dirs, codes = resolve_dirs(targets)
+        SETTINGS["data"]["docs_dirs"] = {d: original_dirs[d] for d in dirs}
+        try:
+            build_with_progress(source_codes=codes, merge=True)
+            status()
+        finally:
+            SETTINGS["data"]["docs_dirs"] = original_dirs
+        return
+
+    wanted = [a for a in args if not a.startswith("--")]
+    if wanted:
+        dirs, codes = resolve_dirs(wanted)
+        SETTINGS["data"]["docs_dirs"] = {d: original_dirs[d] for d in dirs}
+        try:
+            build_with_progress(source_codes=codes, merge=True)
+            status()
+        finally:
+            SETTINGS["data"]["docs_dirs"] = original_dirs
+        return
+
+    print(__doc__)
+
+
+if __name__ == "__main__":
+    main()

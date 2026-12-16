@@ -1,0 +1,492 @@
+# -*- coding: utf-8 -*-
+"""索引构建与混合检索：dense + BM25 + RRF + Reranker。"""
+import hashlib
+import json
+import logging
+import os
+import re
+import time
+import uuid
+from pathlib import Path
+
+import numpy as np
+from rank_bm25 import BM25Okapi
+import jieba
+
+from .config import CONFIG_DIR, SETTINGS, data_path
+from .ingest import build_chunks_with_parents, save_table_parents
+from .models import get_models
+
+logger = logging.getLogger(__name__)
+
+TOKEN_RE = re.compile(r"\d+(?:\.\d+)*\s*[a-zA-Z%℃]*|[a-zA-Z]+|[\u4e00-\u9fff]+")
+_CONFIG_DIR = CONFIG_DIR
+INDEX_FORMAT = 1
+
+# 纯标题块识别：文本只是章节/附件标题、没有正文。用于检索时过滤，避免
+# 重复标题（如多份“附件6：…通讯故障应急处置方案”）靠词面相似度挤占 TopK。
+_TITLE_NUM_RE = re.compile(
+    r"^(?:\d+(?:\.\d+)+(?!\d)|\d+\s|附件\s*[：:]?\s*(?:\d+|[一二三四五六七八九十]+)"
+    r"|附件[一二三四五六七八九十]+|附录\s*[A-Za-z一二三四五六七八九十]?"
+    r"|第[一二三四五六七八九十]+[章节]|目\s*录)"
+)
+
+
+def _norm_title(s):
+    return re.sub(r"[\s\W_]+", "", str(s or "")).lower()
+
+
+def _is_title_only_chunk(chunk):
+    """判断切片是否为空壳标题块（只含章节/附件标题，无正文语句）。
+
+    保守规则：长度短、不含句读（。；，！？）、不含表格符号，且文本等于
+    clause/section/heading_path 标题或符合编号标题格式；多行时要求每行都是标题。
+    """
+    raw = str(chunk.get("text") or "").strip()
+    if not raw or len(raw) > 60:
+        return False
+    if re.search(r"[。；;，,！？!?]", raw) or re.search(r"[√○×]", raw):
+        return False
+    t = _norm_title(raw)
+    if not t:
+        return False
+    cl = _norm_title(chunk.get("clause", ""))
+    sec = _norm_title(chunk.get("section", ""))
+    variants = {_norm_title(h) for h in (chunk.get("heading_path") or []) if _norm_title(h)}
+    if cl:
+        variants.add(cl)
+    if sec:
+        variants.add(sec)
+    if cl and sec:
+        variants.add(cl + sec)
+    if t in variants:
+        return True
+    if not _TITLE_NUM_RE.match(raw) or len(t) > 45:
+        return False
+    lines = [_norm_title(x) for x in raw.splitlines() if x.strip()]
+    if len(lines) > 1:
+        # 多行标题块：只接受每一行都像标题（编号标题或元数据标题），
+        # 避免把“标题 + 参与人员/编号”这类附带正文信息的块误判为纯标题。
+        return all(
+            (ln in variants) or bool(_TITLE_NUM_RE.match(x.strip()))
+            for x, ln in zip([y for y in raw.splitlines() if y.strip()], lines)
+        )
+    return True
+
+
+def _read_synonym_groups(path):
+    """读取业务同义词表；每组内任意词出现即以同组其它词扩展检索文本。"""
+    if not path.exists():
+        return []
+    groups = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        words = [w.strip() for w in line.split(",") if w.strip()]
+        unique = []
+        for w in words:
+            if w not in unique:
+                unique.append(w)
+        if len(unique) > 1:
+            groups.append(unique)
+    return groups
+
+
+_SYNONYM_GROUPS = _read_synonym_groups(_CONFIG_DIR / "synonyms.txt")
+
+
+def expand_synonyms(text):
+    """把文本中命中的业务同义词补齐到同组其它写法，只作用于检索侧。
+
+    用于 query（不改变文档向量/原文证据），让"防护镜"能命中正文里的"防护眼镜"。
+    """
+    text = str(text or "")
+    if not text or not _SYNONYM_GROUPS:
+        return text
+    extra = []
+    for group in _SYNONYM_GROUPS:
+        if any(word in text for word in group):
+            for word in group:
+                if word not in text and word not in extra:
+                    extra.append(word)
+    return (text + " " + " ".join(extra)).strip() if extra else text
+
+
+def _read_term_file(path):
+    if not path.exists():
+        return [], ""
+    raw = path.read_bytes()
+    terms = [l.strip() for l in raw.decode("utf-8").splitlines()
+             if l.strip() and not l.startswith("#")]
+    return terms, hashlib.sha256(raw).hexdigest()
+
+
+class TokenizerSnapshot:
+    """每次构建 Index 独立加载词表，reload 即生效且不叠加全局词典。"""
+
+    def __init__(self, config_dir=_CONFIG_DIR):
+        d = Path(config_dir)
+        userdict, self.userdict_sha256 = _read_term_file(d / "userdict.txt")
+        stopwords, self.stopwords_sha256 = _read_term_file(d / "stopwords.txt")
+        protected, self.protected_sha256 = _read_term_file(d / "protected_terms.txt")
+        pset = set(protected)
+        conflict = sorted(set(stopwords) & pset)
+        if conflict:
+            logger.warning("停用词与保护词冲突，已扣除: %s", conflict)
+        self.stopwords = frozenset(stopwords) - pset
+        self.jieba = jieba.Tokenizer()
+        for line in userdict:
+            parts = line.split()
+            if parts:
+                freq = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 3
+                self.jieba.add_word(parts[0], freq=freq)
+
+    def tokenize(self, text):
+        tokens = []
+        for part in TOKEN_RE.findall(text.lower()):
+            if re.match(r"^[\d]", part):
+                tokens.append(part.replace(" ", ""))
+            else:
+                tokens.extend(t for t in self.jieba.cut_for_search(part)
+                              if t.strip() and t not in self.stopwords)
+        return tokens
+
+    def info(self):
+        return {"mode": "jieba-cut_for_search",
+                "userdict_sha256": self.userdict_sha256,
+                "stopwords_sha256": self.stopwords_sha256,
+                "protected_sha256": self.protected_sha256}
+
+
+def _text_fingerprint(text):
+    norm = "\n".join(
+        l.rstrip() for l in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    ).strip()
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest()
+
+
+def chunk_index_text(chunk):
+    """用于向量、BM25 与重排的文本；兼容尚无 index_text 的旧切片。"""
+    return chunk.get("index_text") or chunk.get("original_text") or chunk.get("text", "")
+
+
+def chunk_display_text(chunk):
+    """返回给调用方的原文；兼容旧切片。"""
+    return chunk.get("original_text") or chunk.get("text", "")
+
+
+def chunk_dedup_key(chunk):
+    """检索去重键：同一逻辑文档 + 同一条款 + 正文指纹。
+
+    不同 SOP、不同条款下出现相同行时不能合并。
+    """
+    doc_id = chunk.get("file") or chunk.get("sha256") or chunk.get("source", "")
+    clause = (chunk.get("clause") or "").strip()
+    return (
+        chunk.get("source", ""),
+        doc_id,
+        clause,
+        _text_fingerprint(chunk_display_text(chunk)),
+    )
+
+
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def save_index_snapshot(chunks, vectors):
+    """原子写入 chunks/vectors，最后写 index_meta；读取端校验哈希拒绝混配快照。"""
+    chunks = list(chunks)
+    vectors = np.asarray(vectors, dtype=np.float32)
+    if vectors.ndim != 2 or len(chunks) != len(vectors):
+        raise ValueError(f"chunks/vectors 不一致: {len(chunks)} vs {vectors.shape}")
+    ids = [c.get("id") for c in chunks]
+    if len(set(ids)) != len(ids):
+        raise ValueError("chunk id 存在重复")
+    cp, vp, mp = data_path("chunks"), data_path("vectors"), data_path("index_meta")
+    ct, vt, mt = (Path(str(cp) + ".tmp"), Path(str(vp) + ".tmp"), Path(str(mp) + ".tmp"))
+    with open(ct, "w", encoding="utf-8") as f:
+        json.dump(chunks, f, ensure_ascii=False, indent=2)
+    with open(vt, "wb") as f:
+        np.save(f, vectors)
+    os.replace(vt, vp)
+    os.replace(ct, cp)
+    meta = {"index_format": INDEX_FORMAT, "index_id": uuid.uuid4().hex,
+            "built_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "chunks": len(chunks), "vector_rows": int(vectors.shape[0]),
+            "dimension": int(vectors.shape[1]),
+            "chunks_sha256": _sha256_file(cp), "vectors_sha256": _sha256_file(vp),
+            "embedding_model": SETTINGS.get("models", {}).get("embedding", ""),
+            "tokenizer_config": {
+                "userdict_sha256": _read_term_file(_CONFIG_DIR / "userdict.txt")[1],
+                "stopwords_sha256": _read_term_file(_CONFIG_DIR / "stopwords.txt")[1],
+                "protected_sha256": _read_term_file(_CONFIG_DIR / "protected_terms.txt")[1],
+            }}
+    with open(mt, "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=2)
+    os.replace(mt, mp)
+    return meta
+
+
+def _load_index_snapshot():
+    cp, vp, mp = data_path("chunks"), data_path("vectors"), data_path("index_meta")
+    if not cp.exists() or not vp.exists():
+        raise FileNotFoundError("索引未建立，请先调用 /v1/reindex")
+    meta = {}
+    if mp.exists():
+        meta = json.loads(mp.read_text(encoding="utf-8"))
+        if meta.get("chunks_sha256") and _sha256_file(cp) != meta["chunks_sha256"]:
+            raise ValueError("索引快照不一致：chunks.json 校验失败，请重新构建索引")
+        if meta.get("vectors_sha256") and _sha256_file(vp) != meta["vectors_sha256"]:
+            raise ValueError("索引快照不一致：vectors.npy 校验失败，请重新构建索引")
+    else:
+        logger.warning("缺少 index_meta.json，按旧格式加载（建议重新构建索引）")
+    chunks = json.loads(cp.read_text(encoding="utf-8"))
+    vectors = np.load(vp)
+    if not isinstance(chunks, list) or not chunks:
+        raise ValueError("索引 chunks 为空")
+    if vectors.ndim != 2 or vectors.shape[0] != len(chunks):
+        raise ValueError(f"索引快照不一致: chunks={len(chunks)}, vectors={vectors.shape}")
+    if not np.isfinite(vectors).all():
+        raise ValueError("向量中包含 NaN/Inf")
+    ids = [c.get("id") for c in chunks]
+    if len(set(ids)) != len(ids):
+        raise ValueError("chunk id 存在重复")
+    if meta and (meta.get("chunks") != len(chunks) or meta.get("vector_rows") != vectors.shape[0]):
+        raise ValueError("索引快照数量与 index_meta 不一致")
+    if meta.get("dimension") and meta["dimension"] != vectors.shape[1]:
+        raise ValueError("索引快照维度与 index_meta 不一致")
+    return chunks, vectors.astype(np.float32, copy=False), meta
+
+
+def build_index():
+    models = get_models()
+    chunks, parents = build_chunks_with_parents()
+    if not chunks:
+        return 0
+    vectors = models.encode_documents([chunk_index_text(c) for c in chunks])
+    save_index_snapshot(chunks, vectors)
+    save_table_parents(parents)
+    return len(chunks)
+
+
+class Index:
+    def __init__(self):
+        chunks, vectors, meta = _load_index_snapshot()
+        self.chunks, self.vectors, self.meta = chunks, vectors, meta
+        self.tokenizer = TokenizerSnapshot()
+        tokenized = [self.tokenizer.tokenize(chunk_index_text(c)) for c in self.chunks]
+        self.bm25 = BM25Okapi(tokenized)
+        postings = {}
+        for i, toks in enumerate(tokenized):
+            for tok in set(toks):
+                postings.setdefault(tok, []).append(i)
+        self.postings = {t: np.asarray(d, dtype=np.int64) for t, d in postings.items()}
+        self.text_keys = [_text_fingerprint(chunk_display_text(c)) for c in self.chunks]
+        self.title_only_mask = np.fromiter(
+            (_is_title_only_chunk(c) for c in self.chunks),
+            dtype=bool, count=len(self.chunks),
+        )
+
+    def info(self):
+        return {"chunks": len(self.chunks), "dimension": int(self.vectors.shape[1]),
+                "index_id": self.meta.get("index_id", ""),
+                "built_at": self.meta.get("built_at", ""),
+                "tokenizer": self.tokenizer.info()}
+
+    def _allowed_mask(self, mode, source, sources, weights=None):
+        n = len(self.chunks)
+        if weights:
+            # 显式权重：只保留权重 > 0 的来源（<=0 视为不参与检索）
+            wanted = {str(code) for code, w in weights.items() if float(w or 0) > 0}
+            if not wanted:
+                return np.zeros(n, dtype=bool)
+            return np.fromiter((c.get("source") in wanted for c in self.chunks),
+                               dtype=bool, count=n)
+        if sources is not None:
+            wanted = set(sources)
+            if not wanted:
+                return np.zeros(n, dtype=bool)
+            return np.fromiter((c.get("source") in wanted for c in self.chunks),
+                               dtype=bool, count=n)
+        if mode == "filter" and source:
+            return np.fromiter((c.get("source") == source for c in self.chunks),
+                               dtype=bool, count=n)
+        return np.ones(n, dtype=bool)
+
+    @staticmethod
+    def _eligible_top_k(scores, allowed, k):
+        if k <= 0:
+            return []
+        valid = allowed & np.isfinite(scores)
+        idx = np.flatnonzero(valid)
+        if idx.size == 0:
+            return []
+        order = np.lexsort((idx, -scores[idx]))
+        return idx[order[:k]].tolist()
+
+    def _bm25_candidates(self, query_tokens, allowed, k):
+        if k <= 0 or not query_tokens:
+            return [], {}
+        matched = np.zeros(len(self.chunks), dtype=bool)
+        for tok in set(query_tokens):
+            pos = self.postings.get(tok)
+            if pos is not None and pos.size:
+                matched[pos] = True
+        valid = allowed & matched
+        if not valid.any():
+            return [], {}
+        scores = self.bm25.get_scores(query_tokens)
+        idx = np.flatnonzero(valid & np.isfinite(scores))
+        if idx.size == 0:
+            return [], {}
+        order = np.lexsort((idx, -scores[idx]))
+        top = idx[order[:k]].tolist()
+        return top, {i: float(scores[i]) for i in top}
+
+    def retrieve(self, query, top_k=None, source="", mode="filter", sources=None, order=None,
+                 weights=None, use_dense=True, use_bm25=True, use_source_weight=True,
+                 use_dedup=True, use_reranker=None, query_vec=None, include_debug=False):
+        conf = SETTINGS["retrieval"]
+        top_k = conf["final_top_k"] if top_k is None else int(top_k)
+        if top_k < 0:
+            raise ValueError("top_k 不能为负")
+        rerank_on = conf.get("use_reranker", False) if use_reranker is None else bool(use_reranker)
+        models = get_models()
+        allowed = self._allowed_mask(mode, source, sources, weights=weights)
+        title_only_filtered = 0
+        if conf.get("filter_title_only", True):
+            filtered_allowed = allowed & ~self.title_only_mask
+            # 极端情况：过滤后一个可检索块都不剩，则退回不过滤，避免无结果
+            if filtered_allowed.any():
+                title_only_filtered = int((allowed & self.title_only_mask).sum())
+                allowed = filtered_allowed
+        retrieval_query = expand_synonyms(query)
+        query_tokens = self.tokenizer.tokenize(retrieval_query) if use_bm25 else []
+
+        dense_idx, dense_scores = [], {}
+        if use_dense:
+            if query_vec is None:
+                query_vec = models.encode_query(retrieval_query)
+            qvec = np.asarray(query_vec, dtype=np.float32)
+            if np.isfinite(qvec).all():
+                raw = self.vectors @ qvec
+                dense_idx = self._eligible_top_k(raw, allowed, conf["dense_top_k"])
+                dense_scores = {i: float(raw[i]) for i in dense_idx}
+
+        bm25_idx, bm25_scores = [], {}
+        if use_bm25:
+            bm25_idx, bm25_scores = self._bm25_candidates(query_tokens, allowed, conf["bm25_top_k"])
+
+        rrf = {}
+        k, bm_w = conf["rrf_k"], conf.get("bm25_weight", 1.0)
+        for rank, idx in enumerate(dense_idx, 1):
+            rrf[idx] = rrf.get(idx, 0.0) + 1.0 / (k + rank)
+        for rank, idx in enumerate(bm25_idx, 1):
+            rrf[idx] = rrf.get(idx, 0.0) + bm_w / (k + rank)
+
+        # 显式 weights 优先：只要传了非空 dict 就按来源过滤并加权，不再依赖 mode；
+        # weights 为 None 或 {} 时走原有 mode/order 逻辑（Demo 等开放检索不受影响）。
+        explicit_weights = bool(weights)
+        apply_weight = explicit_weights or (mode == "rank" and use_source_weight)
+        source_weights = {}
+        if explicit_weights:
+            source_weights = {str(code): float(w) for code, w in weights.items()}
+        elif apply_weight:
+            eff = order
+            if not eff:
+                rank_conf = SETTINGS.get("source_rank", {})
+                eff = rank_conf.get(source) or rank_conf.get("default") or []
+            for pos, code in enumerate(eff):
+                source_weights[code] = 1.0 / (1.0 + pos * 0.5)
+
+        seen, deduped, removed = set(), [], []
+        for i in sorted(rrf, key=lambda i: (-rrf[i], i)):
+            if not allowed[i]:
+                continue
+            c = self.chunks[i]
+            if use_dedup:
+                key = chunk_dedup_key(c)
+                if key in seen:
+                    removed.append({"idx": int(i), "evidence_id": c.get("id", ""), "reason": "duplicate"})
+                    continue
+                seen.add(key)
+            default_w = 0.0 if explicit_weights else 0.3
+            w = source_weights.get(c.get("source", ""), default_w) if apply_weight else 1.0
+            deduped.append((i, rrf[i] * w))
+        deduped.sort(key=lambda p: (-p[1], p[0]))
+
+        if rerank_on and deduped and top_k > 0:
+            cand = [i for i, _ in deduped[:conf["rerank_candidates"]]]
+            rr = models.rerank(retrieval_query, [chunk_index_text(self.chunks[i]) for i in cand])
+            ranked = sorted(zip(cand, rr), key=lambda p: (-p[1], p[0]))[:top_k]
+            final = [i for i, _ in ranked]
+            score_of = {i: float(s) for i, s in ranked}
+        else:
+            final = [i for i, _ in deduped[:top_k]]
+            score_of = {i: float(s) for i, s in deduped}
+
+        results = []
+        for idx in final:
+            c = self.chunks[idx]
+            item = {"evidence_id": c["id"], "text": chunk_display_text(c),
+                    "source": c["source"],
+                    "version": c.get("version", ""), "sha256": c.get("sha256", ""),
+                    "clause": c.get("clause", ""), "section": c.get("section", ""),
+                    "type": c.get("type", ""), "score": score_of[idx]}
+            if c.get("file"):
+                item["file"] = c["file"]
+            if c.get("row") is not None:
+                item["row"] = c["row"]
+            if c.get("parent_id"):
+                item["parent_id"] = c["parent_id"]
+            if c.get("heading_path"):
+                item["heading_path"] = c["heading_path"]
+            if c.get("table_title"):
+                item["table_title"] = c["table_title"]
+            results.append(item)
+        if not include_debug:
+            return results, None
+        debug = {
+            "allowed_count": int(allowed.sum()),
+            "title_only_filtered": title_only_filtered,
+            "query_tokens": query_tokens,
+            "dense": [{"idx": int(i), "evidence_id": self.chunks[i]["id"], "rank": r,
+                       "score": dense_scores[i]} for r, i in enumerate(dense_idx, 1)],
+            "bm25": [{"idx": int(i), "evidence_id": self.chunks[i]["id"], "rank": r,
+                      "score": bm25_scores[i]} for r, i in enumerate(bm25_idx, 1)],
+            "rrf": [{"idx": int(i), "evidence_id": self.chunks[i]["id"], "rrf": rrf[i]}
+                    for i in sorted(rrf, key=lambda i: (-rrf[i], i))],
+            "dedup_removed": removed,
+            "source_weights": source_weights,
+            "final": [{"idx": int(i), "evidence_id": self.chunks[i]["id"], "rank": r,
+                       "score": score_of[i]} for r, i in enumerate(final, 1)],
+        }
+        return results, debug
+
+    def search(self, query, top_k=None, source="", mode="filter", sources=None, order=None,
+               weights=None):
+        return self.retrieve(query, top_k=top_k, source=source, mode=mode,
+                             sources=sources, order=order, weights=weights)[0]
+
+
+_INDEX = None
+
+
+def get_index():
+    global _INDEX
+    if _INDEX is None:
+        _INDEX = Index()
+    return _INDEX
+
+
+def reload_index():
+    global _INDEX
+    new_index = Index()
+    _INDEX = new_index
+    return _INDEX
