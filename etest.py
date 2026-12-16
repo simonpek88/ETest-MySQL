@@ -1141,7 +1141,7 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('参数设置', icon='gear'),
                         sac.MenuItem('知识库检索设置', icon='database-fill-gear'),
                         sac.MenuItem('数据库备份', icon='database-down'),
-                        sac.MenuItem('规章录入', icon='journal-text'),
+                        sac.MenuItem('规章管理', icon='journal-text'),
                     ]),
                     sac.MenuItem('信息', icon='info-circle', children=[
                         sac.MenuItem('学习信息', icon='book'),
@@ -1295,7 +1295,7 @@ ROUTES = {
     "生成题库": page_generate,
     "选择考试": page_generate,
     "规章学习": page_reg_learn,
-    "规章录入": page_reg_admin,
+    "规章管理": page_reg_admin,
     "一键练习": smartTraining,
     "推荐题单": recommendedQuestions,
     "专项练习卷": specialPractice,

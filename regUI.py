@@ -9,6 +9,9 @@ import streamlit as st
 import streamlit_antd_components as sac
 
 import regFunc as rf
+from commModules import (answer_to_letters, fib_blank_count,
+                         letters_to_answer, normalize_fib_question,
+                         validate_edited_question)
 
 from app.services.auto_audit import scan_and_approve_reg
 from app.state import K
@@ -229,7 +232,7 @@ def _regReview(conn, cur):
         "<style>"
         "div[data-testid='stMarkdownContainer'] p,"
         "div[data-testid='stMarkdownContainer'] li,"
-        "label, input, textarea, button{font-size:16px!important;line-height:1.6!important}"
+        "label, input, textarea, button{font-size:18px!important;line-height:1.6!important}"
         "</style>", unsafe_allow_html=True)
     _reg_auto_audit_panel(conn, cur)
     _init_review_state()
@@ -292,10 +295,51 @@ def _regReview(conn, cur):
         if doubt_text:
             st.warning(doubt_text)
 
-        st.text_area("题目", value=question or "", key=f"rev_q_{obj_id}")
-        st.text_area("选项(分号分隔)", value=q_option or "", height=100, key=f"rev_o_{obj_id}")
-        st.text_input("答案(索引从0开始；单选填数字，0=A、1=B...；多选填0;1;2...；判断填0=错误、1=正确；填空用分号分隔)", value=q_answer or "", key=f"rev_a_{obj_id}")
+        st.text_input("ID", value=str(obj_id), disabled=True, key=f"rev_id_{obj_id}")
         st.text_input("题型", value=q_type or "-", disabled=True, key=f"rev_t_ro_{obj_id}")
+        question_new = st.text_area("题目", value=question or "", key=f"rev_q_{obj_id}")
+
+        opt_texts = [o for o in (q_option or "").split(";")]
+        option_count = len(opt_texts)
+        letter_options = [chr(65 + i) for i in range(option_count)]
+        if q_type in ("单选题", "多选题"):
+            edited_options = []
+            for i, opt_text in enumerate(opt_texts):
+                with st.container(horizontal=True, vertical_alignment="center", gap="xsmall"):
+                    st.html(f'<b style="font-size:18px">{chr(65 + i)}.</b>', width=24)
+                    edited_options.append(st.text_input(
+                        "选项", value=opt_text, label_visibility="collapsed",
+                        width=680, key=f"rev_o_{obj_id}_{i}"))
+            q_option_new = ";".join(edited_options)
+            default_answer = answer_to_letters(q_answer, q_type, option_count)
+            if q_type == "单选题":
+                chosen = st.segmented_control("答案", letter_options,
+                                              default=default_answer, key=f"rev_ans_{obj_id}") if letter_options else None
+            else:
+                chosen = st.pills("答案", letter_options, selection_mode="multi",
+                                  default=default_answer, key=f"rev_ans_{obj_id}", wrap=True)
+            q_answer_new = letters_to_answer(chosen, q_type)
+        elif q_type == "判断题":
+            q_option_new = ""
+            chosen = st.segmented_control("答案", ["正确", "错误"],
+                                          default=answer_to_letters(q_answer, q_type, 0),
+                                          key=f"rev_ans_{obj_id}")
+            q_answer_new = letters_to_answer(chosen, q_type)
+        elif q_type == "填空题":
+            q_option_new = ""
+            normalized_q = normalize_fib_question(question_new)
+            n_blanks = fib_blank_count(question_new)
+            defaults = answer_to_letters(q_answer, q_type, 0)
+            blank_values = [st.text_input(f"空 {i + 1}",
+                                          value=(defaults[i] if i < len(defaults) else ""),
+                                          key=f"rev_fib_{obj_id}_{i}")
+                            for i in range(max(1, n_blanks))]
+            q_answer_new = letters_to_answer(blank_values, q_type)
+            question_new = normalized_q
+        else:
+            q_option_new = q_option or ""
+            q_answer_new = str(q_answer or "")
+
         st.text_area("解析", value=q_analysis or "", height=120, key=f"rev_an_{obj_id}")
         st.caption(f"来源模型: {source_model or '-'}　生成时间: {_fmt_time(create_time)}　知识点ID: {point_id}　切片号: {chunk_no}")
 
@@ -309,10 +353,7 @@ def _regReview(conn, cur):
             with st.spinner("AI重新解析中..."):
                 result = rf.generate_reg_analysis(
                     cur, obj_id,
-                    st.session_state[f"rev_q_{obj_id}"],
-                    st.session_state[f"rev_o_{obj_id}"],
-                    st.session_state[f"rev_a_{obj_id}"],
-                    q_type, q_context, ana_model)
+                    question_new, q_option_new, q_answer_new, q_type, q_context, ana_model)
             if result.get("error"):
                 st.error(result["error"])
             else:
@@ -334,6 +375,10 @@ def _regReview(conn, cur):
             _advance_review(state, len(rows) - 1)
             st.rerun()
         if save_col.button("保存并审核", type="primary", key=f"rev_save_{obj_id}"):
+            ok, err = validate_edited_question(question_new, q_option_new, q_answer_new, q_type)
+            if not ok:
+                st.error(f"保存失败：{err}，请修改后再保存")
+                st.stop()
             cur_an = st.session_state[f"rev_an_{obj_id}"]
             ai_marked = st.session_state.get(f"rev_ai_marked_{obj_id}")
             if cur_an == ai_marked and ai_marked:
@@ -347,10 +392,7 @@ def _regReview(conn, cur):
             else:
                 final_an = cur_an
             rf.update_question(conn, cur, obj_id,
-                               st.session_state[f"rev_q_{obj_id}"],
-                               st.session_state[f"rev_o_{obj_id}"],
-                               st.session_state[f"rev_a_{obj_id}"],
-                               q_type, final_an)
+                               question_new, q_option_new, q_answer_new, q_type, final_an)
             _advance_review(state, len(rows) - 1)
             st.rerun()
     else:

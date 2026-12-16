@@ -21,7 +21,9 @@ from app.ui.settings import (dbinput, delExamTable, delStaticExamTable,
 from commFunc import (deepseek_AI_GenerQues, execute_sql,
                       execute_sql_and_commit, kimi_AI_GenerQues,
                       tongyi_AI_GenerQues, updateActionUser)
-from commModules import ClearTables, clearModifyQues
+from commModules import (ClearTables, answer_to_letters, clearModifyQues,
+                         fib_blank_count, letters_to_answer, normalize_fib_question,
+                         validate_edited_question)
 
 
 def dbfunc():
@@ -383,6 +385,7 @@ def AIGenerQues():
                                         print(f"debug: 题目:[{quesHeader}] 选项:[{qOption}], 标准答案:[{qAnswer}] 答题解析:[{qAnalysis}]")
                                     if quesType == "填空题":
                                         quesHeader = quesHeader.replace("选项未给出，需要学生在横线上填写正确答案。", "").replace("选项:", "")
+                                        quesHeader = normalize_fib_question(quesHeader)
                                 if qAnswer != "" and quesHeader != "" and len(str(qAnswer)) < 200 and len(quesHeader) < 200 and flagSuccess:
                                     if table == "公共题库":
                                         sql = "SELECT ID from commquestions where Question = %s and qType = %s"
@@ -584,7 +587,7 @@ def quesModify():
         "<style>"
         "div[data-testid='stMarkdownContainer'] p,"
         "div[data-testid='stMarkdownContainer'] li,"
-        "label, input, textarea, button{font-size:16px!important;line-height:1.6!important}"
+        "label, input, textarea, button{font-size:18px!important;line-height:1.6!important}"
         "</style>", unsafe_allow_html=True)
     _auto_audit_panel(conn, cur, st.session_state.get(K.StationCN, ""))
     _init_ques_review_state()
@@ -669,10 +672,56 @@ def quesModify():
                else f"公共题库　来源: {row[6]}")
     st.caption("通过：改审核状态并清除存疑标记；保存并审核：保存修改、清空解析、改为已审核并清除存疑标记")
 
-    st.text_area("题目", value=row[1] or "", key=f"{key}_q")
-    st.text_area("选项(分号分隔)", value=row[2] or "", height=100, key=f"{key}_o")
-    st.text_input("答案(索引从0开始；单选填数字，0=A、1=B...；多选填0;1;2...；判断填0=错误、1=正确；填空用分号分隔)", value=str(row[3] or ""), key=f"{key}_a")
-    st.text_input("题型", value=row[4] or "-", disabled=True, key=f"{key}_t")
+    q_type = row[4] or "-"
+    st.text_input("ID", value=str(qid), disabled=True, key=f"{key}_id")
+    st.text_input("题型", value=q_type, disabled=True, key=f"{key}_t")
+    question = st.text_area("题目", value=row[1] or "", key=f"{key}_q")
+
+    opt_texts = [o for o in (row[2] or "").split(";")]
+    option_count = len(opt_texts)
+    letter_options = [chr(65 + i) for i in range(option_count)]
+    if q_type in ("单选题", "多选题"):
+        edited_options = []
+        for i, opt_text in enumerate(opt_texts):
+            with st.container(horizontal=True, vertical_alignment="center", gap="xsmall"):
+                st.html(f'<b style="font-size:18px">{chr(65 + i)}.</b>', width=24)
+                edited_options.append(st.text_input(
+                    "选项", value=opt_text, label_visibility="collapsed",
+                    width=680, key=f"{key}_o{i}"))
+        q_option_new = ";".join(edited_options)
+        default_answer = answer_to_letters(row[3], q_type, option_count)
+        if q_type == "单选题":
+            if letter_options:
+                chosen = st.segmented_control("答案", letter_options,
+                                              default=default_answer, key=f"{key}_ans")
+            else:
+                chosen = None
+            q_answer_new = letters_to_answer(chosen, q_type)
+        else:
+            chosen = st.pills("答案", letter_options, selection_mode="multi",
+                              default=default_answer, key=f"{key}_ans", wrap=True)
+            q_answer_new = letters_to_answer(chosen, q_type)
+    elif q_type == "判断题":
+        q_option_new = ""
+        chosen = st.segmented_control("答案", ["正确", "错误"],
+                                      default=answer_to_letters(row[3], q_type, 0), key=f"{key}_ans")
+        q_answer_new = letters_to_answer(chosen, q_type)
+    elif q_type == "填空题":
+        q_option_new = ""
+        normalized_q = normalize_fib_question(question)
+        n_blanks = fib_blank_count(question)
+        defaults = answer_to_letters(row[3], q_type, 0)
+        blank_values = []
+        for i in range(max(1, n_blanks)):
+            blank_values.append(st.text_input(
+                f"空 {i + 1}", value=(defaults[i] if i < len(defaults) else ""),
+                key=f"{key}_fib{i}"))
+        q_answer_new = letters_to_answer(blank_values, q_type)
+        question = normalized_q
+    else:
+        q_option_new = row[2] or ""
+        q_answer_new = str(row[3] or "")
+
     st.text_area("答案解析(修改后将被清空)", value=row[5] or "", disabled=True, key=f"{key}_an")
 
     c1, c2, c3, c4 = st.columns(4)
@@ -682,10 +731,13 @@ def quesModify():
         _advance_ques_review(len(rows) - 1)
         st.rerun()
     if c2.button("保存并审核", type="primary", key=f"{key}_save"):
+        ok, err = validate_edited_question(question, q_option_new, q_answer_new, q_type)
+        if not ok:
+            st.error(f"保存失败：{err}，请修改后再保存")
+            st.stop()
         execute_sql_and_commit(conn, cur,
             f"UPDATE {tablename} SET Question=%s, qOption=%s, qAnswer=%s, qAnalysis='', auditStatus='已审核', doubtFlag=0, manualVerified=1 WHERE ID=%s",
-            (st.session_state[f"{key}_q"], st.session_state[f"{key}_o"],
-             st.session_state[f"{key}_a"], qid))
+            (question, q_option_new, q_answer_new, qid))
         clearModifyQues(qid, tablename, row[1:5])
         _advance_ques_review(len(rows) - 1)
         st.rerun()

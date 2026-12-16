@@ -1,6 +1,118 @@
 # coding utf-8
+import re
+
 from app.db import session
 from commFunc import execute_sql, execute_sql_and_commit
+
+
+def validate_edited_question(question, q_option, q_answer, q_type):
+    """人工审核保存前的题干/答案一致性把关。返回 (ok, 错误提示)。
+
+    重点防止审核人改动填空题挖空部位后，() 数量与答案数量不匹配——
+    练习侧按 count("()") 生成输入框、按答案数判分，不一致会直接报错。
+    """
+    q = (question or "").strip()
+    ans = str(q_answer if q_answer is not None else "").strip()
+    if not q:
+        return False, "题干不能为空"
+    if q_type == "填空题":
+        # 入库把关：全角括号与带空格括号一律拦截，必须是半角 ()
+        if "（" in q or "）" in q or re.search(r"\(\s+\)", q):
+            return False, "题干含全角（）或带空格的括号，请统一为半角 ()"
+        n_blanks = fib_blank_count(q)
+        parts = [p.strip() for p in ans.replace("；", ";").split(";")]
+        if n_blanks == 0:
+            return False, "填空题题干必须有半角空括号 () 标出挖空位置"
+        if n_blanks != len(parts):
+            return False, f"题干有 {n_blanks} 个空()，但答案填了 {len(parts)} 个，数量必须一致"
+        if any(p == "" for p in parts):
+            return False, "填空答案不能留空"
+        return True, ""
+    if q_type in ("单选题", "多选题", "判断题"):
+        if not ans:
+            return False, "答案不能为空"
+        if q_type == "判断题":
+            return (True, "") if ans in ("0", "1") else (False, "判断题答案只能是 0 或 1")
+        choices = [o for o in (q_option or "").split(";") if o.strip()]
+        if len(choices) < 2:
+            return False, "选择题至少需要 2 个选项"
+        indices = [int(p) for p in ans.split(";") if p.isdigit()]
+        if not indices or any(i < 0 or i >= len(choices) for i in indices):
+            return False, "答案下标超出选项范围"
+        return True, ""
+    return True, ""
+
+
+def normalize_fib_question(text):
+    """填空题题干括号归一化：全角（）及带空格的 ( ) → 半角 ()。
+
+    与 commModules.reviseQues / 练习侧 count("()") 口径一致：
+    练习做题与判分只认半角空括号，审核保存前先归一化，避免埋雷。
+    """
+    s = text or ""
+    s = s.replace("（", "(").replace("）", ")")
+    for padded in ("(  )", "(   )", "(    )", "(     )"):
+        s = s.replace(padded, "()")
+    for i in range(1, 6):
+        s = s.replace("( " + " " * i + ")", "()")
+    s = s.replace("( )", "()")
+    return s
+
+
+def fib_blank_count(question):
+    """题干里半角空括号 () 的个数（填空题空数）。"""
+    return normalize_fib_question(question).count("()")
+
+
+def answer_to_letters(q_answer, q_type, option_count):
+    """库存储值 → 界面选择值。
+
+    单选/多选：'0;2' → ['A', 'C']（option_count 决定字母范围）
+    判断题：'1'/'0' → '正确'/'错误'；填空题：'a;b' → ['a','b']
+    """
+    ans = str(q_answer if q_answer is not None else "").strip()
+    if q_type == "判断题":
+        return "正确" if ans == "1" else ("错误" if ans == "0" else None)
+    if q_type in ("单选题", "多选题"):
+        parts = [p.strip() for p in ans.split(";") if p.strip() != ""]
+        letters = []
+        for p in parts:
+            if p.isdigit():
+                i = int(p)
+                if 0 <= i < option_count:
+                    letters.append(chr(65 + i))
+        if q_type == "单选题":
+            return letters[0] if letters else None
+        return letters
+    return [p.strip() for p in ans.replace("；", ";").split(";") if p.strip() != ""]
+
+
+def letters_to_answer(selected, q_type):
+    """界面选择值 → 库存储值。selected 为字母或字母列表/填空文本列表。"""
+    if q_type == "判断题":
+        return "1" if selected == "正确" else ("0" if selected == "错误" else "")
+    if q_type in ("单选题", "多选题"):
+        items = selected if isinstance(selected, (list, tuple)) else ([selected] if selected else [])
+        return ";".join(str(ord(c) - 65) for c in items if isinstance(c, str) and "A" <= c <= "Z")
+    items = selected if isinstance(selected, (list, tuple)) else [selected]
+    return ";".join(str(x).strip() for x in items if str(x).strip() != "")
+
+
+def format_choice_preview(q_option, q_answer, q_type):
+    """只读预览：把选项/答案格式化为带字母的可读文本，不参与入库。"""
+    opt = (q_option or "").strip()
+    ans = str(q_answer if q_answer is not None else "").strip()
+    if q_type == "判断题":
+        label = "正确" if ans == "1" else ("错误" if ans == "0" else ans)
+        return f"答案：{label}"
+    if q_type in ("单选题", "多选题"):
+        choices = [o.strip() for o in opt.split(";") if o.strip()]
+        letters = [f"{chr(65 + i)}. {c}" for i, c in enumerate(choices)]
+        parts = [p.strip() for p in ans.split(";") if p.strip() != ""]
+        answer_letters = "".join(chr(65 + int(p)) for p in parts if p.isdigit() and int(p) < len(choices)) or ans
+        head = "　".join(letters) if letters else "（无选项文本）"
+        return f"{head} ｜ 答案：{answer_letters}"
+    return f"答案：{ans}"
 
 
 def getVerInfo():
@@ -165,23 +277,23 @@ def clearModifyQues(quesID, tablename, mRow):
 
 
 def reviseQues():
-    # 替换中文括号为英文括号
-    conn3, cur3 = session()
-    for table_name in ["questions", "commquestions"]:
-        # 替换全角括号
-        for char_pair in [['（', '('], ['）', ')']]:
-            # 使用 CONCAT 匹配包含通配符的模式，并使用 %s 占位符
-            sql = f"UPDATE {table_name} SET Question = REPLACE(Question, %s, %s) WHERE qType = '填空题' AND Question LIKE CONCAT('%%', %s, '%%')"
-            params = (char_pair[0], char_pair[1], char_pair[0])
-            execute_sql_and_commit(conn3, cur3, sql, params)
+    """填空题题干括号归一化：全角（）与带空格括号 → 半角 ()。
 
-    # 替换带空格的括号为标准括号
-    for table_name in ["questions", "commquestions"]:
-        for space_parentheses in ['( )', '(  )', '(   )', '(    )']:
-            # 使用 CONCAT 进行模式匹配
-            sql = f"UPDATE {table_name} SET Question = REPLACE(Question, %s, '()') WHERE qType = '填空题' AND Question LIKE CONCAT('%%', %s, '%%')"
-            params = (space_parentheses, space_parentheses)
-            execute_sql_and_commit(conn3, cur3, sql, params)
+    统一覆盖 questions / commquestions / reg_questions，空格范围 1~6，
+    与 normalize_fib_question 口径一致；练习/判分只认半角 ()。
+    """
+    conn3, cur3 = session()
+    for table_name in ("questions", "commquestions", "reg_questions"):
+        col = "question" if table_name == "reg_questions" else "Question"
+        for full, half in (("（", "("), ("）", ")")):
+            sql = (f"UPDATE {table_name} SET {col}=REPLACE({col}, %s, %s) "
+                   f"WHERE qType='填空题' AND LOCATE(_utf8mb4%s, {col})>0")
+            execute_sql_and_commit(conn3, cur3, sql, (full, half, full))
+        for n in range(1, 7):
+            padded = "( " + " " * (n - 1) + ")"
+            sql = (f"UPDATE {table_name} SET {col}=REPLACE({col}, %s, '()') "
+                   f"WHERE qType='填空题' AND LOCATE(%s, {col})>0")
+            execute_sql_and_commit(conn3, cur3, sql, (padded, padded))
 
 
 def getStationCNALL(flagALL=False):
