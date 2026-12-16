@@ -14,6 +14,7 @@
 - `app/audit.py`：`updateKeyAction()` 写 `keyactionlog`。
 - `app/ui/`：9 个页面模块；`app/services/`：`export.py`、`ai_judge.py`、`ability_profile.py`、`rag_client.py`（本地 RAG 检索 HTTP 客户端）。
 - 根目录：`commFunc.py`（加密/AI 出题/组卷/SQL helper）、`commModules.py`（版本与题库维护）、`regFunc.py`/`regUI.py`（规章学习）、`face_login.py`、`gd_weather.py`（在用）、`hf_weather.py`（未引用）、`project_rag.py`、`db_tool.py`、`gen_badges.py`、`mysql_pool.py`（本地配置，不入 git）。
+- `local_rag/`（2026-12-16 迁入）：本地知识库检索服务程序（app/ + tools/），随项目 Git 同步；配置/模型/索引留本机 `D:\Local_RAG\`。`Test/rag_evals/`：RAG 评测脚本。详见 `mem:local_rag`。
 
 ## 不变量
 - 业务 DB 访问统一 `app.db.session()`；CLI 工具直接用 `mysql_pool.get_connection()`；值一律 `%s` 绑定；动态表名/列名先校验并反引号包裹。
@@ -28,4 +29,4 @@
 - 代码约定：`mem:conventions`
 - 常用命令：`mem:suggested_commands`
 - 完成检查：`mem:task_completion`
-- 本地知识库多来源检索 + 盲测存疑质检（独立服务在 本地知识库服务）：`mem:local_rag`；改造交接见项目根 `Handout.md`
+- 本地知识库多来源检索 + 盲测存疑质检（程序在 `local_rag/`，配置/模型/索引在本机 `D:\Local_RAG\`）：`mem:local_rag`；改造交接见项目根 `Handout.md`

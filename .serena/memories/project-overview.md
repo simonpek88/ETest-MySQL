@@ -1,7 +1,7 @@
 # ETest-MySQL 项目概览
 
 > 本文件随代码一起版本化（`.serena/memories/`）。结构或约定变更后必须同步更新再 push，其他电脑 clone/pull 后即可获得最新项目认知。
-> 最近一次全面核对：2026-12-14（本地知识库多来源改造、source_catalog 主表、--rebuild CLI、取消版本号、绝对路径清理、Handout.md 重写；QuesRefer 移出 Git 追踪、sourceFile 字段清除、Audio 音效删除、版本号纠错 1.10→1.15、qAnswer 0-based 规则）。
+> 最近一次全面核对：2026-12-16（本地 RAG 程序迁入项目 `local_rag/`，配置/模型/索引留本机；docs_root 相对路径；空壳标题块切片侧过滤；新增 `Test/rag_evals/`）。此前 12-14 全面核对：本地知识库多来源改造、source_catalog 主表、--rebuild CLI、取消版本号、QuesRefer 移出 Git、qAnswer 0-based 规则。
 
 ## 用途
 调控中心安全生产业务考培系统（E-Test）。Streamlit Web 应用，提供账号/人脸登录、考试、普通与智能练习、题库管理与审核、错题/关注题集、规章学习、A.I. 出题与解析、学习画像、排行/证书徽章、培训看板、系统管理、数据库备份、知识库 Q&A。
@@ -39,7 +39,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `export.py`（446 行）：考试成绩 Excel、题库 Word、答题记录 Excel 导出。
 - `ai_judge.py`（675 行）：A.I. JSON 判分/解析簇，对外 `*_Json_AI`、`is_answer_consistent`、`save_question_analysis`/`save_doubt_analysis`、解析持久化；含盲测 prompt `AI_ANALYSIS_BLIND_PROMPT`、选项映射 `_map_answer_to_option_letter`。
 - `ability_profile.py`（311 行）：用户能力画像簇（规范化、渲染、持久化、读取）。
-- `rag_client.py`：本地知识库检索 HTTP 客户端 `retrieve_context(question, chapter, top_k, source, mode)` + `index_status()`，服务在 `本地知识库服务`，超时/不可用降级；详见 `mem:local_rag`。
+- `rag_client.py`：本地知识库检索 HTTP 客户端 `retrieve_context(question, chapter, top_k, source, mode)` + `index_status()`，服务由项目内 `local_rag/` 提供，超时/不可用降级；详见 `mem:local_rag`。
 
 ### 根目录模块
 - `commFunc.py`（941 行）：AES 加解密与密钥、A.I. 出题调用、组卷/自适应组卷、动态考试表 `CreateExamTable`、SQL helper、共享 helper `_toText`/`_toNumber` 等。业务簇不要继续堆回此文件。
@@ -52,15 +52,19 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `gen_badges.py`（117 行）：pybadges 生成 SVG 徽章到 `Images/badges/`，用 `package_info` 去重。
 - `gd_weather.py`（122 行）在用；`hf_weather.py`（384 行）零引用，备用。
 
+### 本地知识库服务（2026-12-16 迁入项目）
+- `local_rag/`（顶层包，随项目 Git 同步）：`app/`（config/ingest/main/models/search/__init__，检索服务本体）、`tools/`（build_index.py 建索引 CLI、evaluate.py 离线评测、audit_chunks.py 切片审计）。import 一律 `local_rag.app.*`，避免与项目已有 `app/` 包撞名。
+- 配置/词表/`models/`/`data/` 留本机 `D:\Local_RAG\`，**不进 Git、不进 OneDrive**；`docs_root: "QuesRefer"` 为相对路径按项目根解析。启动用 `D:\Local_RAG\start_local_rag.bat`（通过 junction `D:\Local_RAG\project` 切到项目根）。详见 `mem:local_rag`。
+
 ### 资源与测试目录
 - `MyComponentsScript/*.txt`：嵌入 Streamlit 的 HTML 片段。`Clock-Big-Circle.txt` 已删除，旧的大小写路径坑不再存在。
 - 其他目录：`DB/MySQL_Backup/`、`Demo/`、`Documents/`、`ExamResult/`、`Fonts/`、`ID_Photos/`、`Images/`、`InputQues/`、`QuesDoc/`、`QuesRefer/`、`Test/`（`Audio/` 已删）。
 - `QuesRefer/`：**企业文档与知识库语料，仅本地保留，已从 Git 追踪移除**（`.gitignore` 排除）；多来源文献目录——`北京站SOP/`、`天津站SOP/`、`武清站SOP/`、`总控室SOP/`、`调控中心体系/`、`国家标准/`、`公司体系/`（文件均无"修订版"版本号，内容变更靠清索引重建）；另有体系规章/、规程/、知识点/。来源映射见本地服务 `settings.yaml` 的 `source_catalog`。规章上传不再写入项目目录，改用系统临时目录解析后即删（原 RegWord/ 备份机制已取消）；目标规范 `Local_RAG_Deployment.md` 已迁至 `Documents/` 并去除版本号。
 - `Documents/`：规范文档 `Local_RAG_Deployment.md`（入库）；`人员名单.xlsx` 为敏感文件，已 `.gitignore` 排除。
-- `Test/`：5 个 `_test_*.py` 手工场景脚本（`_test_alloc.py`/`_test_gener*.py`，无 pytest/unittest `def test_`），pytest 默认不收集；涉及组卷/答题时手动运行。保留追踪用于多电脑同步。
+- `Test/`：5 个 `_test_*.py` 手工场景脚本（`_test_alloc.py`/`_test_gener*.py`，无 pytest/unittest `def test_`），pytest 默认不收集；涉及组卷/答题时手动运行。保留追踪用于多电脑同步。`Test/rag_evals/`：本地 RAG 评测脚本（judge_v2 / eval_questions / make_bj_sample + `data/` 样例），2026-12-16 从 `D:\Local_RAG\reports` 迁入，详见 `mem:local_rag`。
 - `.streamlit/`、`.playwright-mcp` 为本机缓存，已忽略。`.codebuddy/` 已不存在（旧记忆曾记载）。
 - **Streamlit 官方 agent skill（v1.68）**：`.agents/skills/developing-with-streamlit/` 与 `.claude/skills/developing-with-streamlit/` 均为符号链接 → `Streamlit 安装目录下的 .agents/skills/developing-with-streamlit`，是改 Streamlit 代码的标准参考（见 `mem:conventions`）。
-- **本地知识库服务在 `本地知识库服务目录/`**（项目外、OneDrive 外，不入 git）：FastAPI 8765 + Qwen3-Embedding/Reranker-0.6B + 索引 data/ + CLI `build_index.py`；不在本项目目录内。详见 `mem:local_rag`。
+- ~~本地知识库服务在 `本地知识库服务目录/`~~ 已过时：2026-12-16 程序迁入项目 `local_rag/`，仅配置/模型/索引仍在 `D:\Local_RAG\`；FastAPI 8765 + ritrieve_zh_v1(1792维) + Qwen3-Reranker-0.6B。详见 `mem:local_rag`。
 
 ## 版本号机制
 - 常量在 `app/config.py`（`APP_VERSION = "1.15"`）。`getVerInfo()` 返回 `(verinfo, verLM, likeCM)` = (`SUM(pyMC)`, `MAX(pyLM)`, 平均评分)；**building = `SUM(pyMC)`**（第一个返回值），不是三者相加。`updatePyFileinfo()` 按文件 mtime 变化给 `pyMC` +1。

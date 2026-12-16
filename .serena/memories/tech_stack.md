@@ -16,8 +16,8 @@
 - 判分/评测/画像的结构化 JSON 调用已迁至 `app/services/ai_judge.py` 与 `app/services/ability_profile.py`，核心为 `_callAIModelJson` + `extractJsonObject`，再渲染 Markdown；不要只按旧记忆在 `commFunc.py` 找判分簇。
 - 文生图：阿里云 dashscope `ImageSynthesis`（通义万相）。
 
-## 本地知识库（项目外服务，2026-12-13 新增，12-14 升级多来源）
-- 服务在 `本地知识库服务目录/`（不入 git/OneDrive）：Python + FastAPI + uvicorn，模型 Qwen3-Embedding-0.6B + Qwen3-Reranker-0.6B（safetensors，SentenceTransformer/CrossEncoder，GPU float16 或 CPU，GTX 1660 Ti 不支持 bf16）；检索 = 向量 + jieba/BM25 + RRF + 来源加权/过滤（+ 可选 rerank，默认关）。
-- 依赖：sentence-transformers、rank-bm25、jieba、fastapi、uvicorn、python-docx、numpy、pyyaml、httpx（见 `本地知识库服务的 requirements.txt`），**不在本项目 requirements.txt**。
-- 项目侧只通过 httpx 调 `http://127.0.0.1:8765`（`app/services/rag_client.py`），无本地模型依赖；知识库来自 `QuesRefer/` 下 7 个来源目录（BJ/TJ/WQ/ZKS/DKZX/GJBZ/GSTX，见 `source_catalog`），无 GPU 环境把 `device` 设 `cpu`。完整设计见 `mem:local_rag`。
+## 本地知识库（2026-12-16 程序迁入项目 `local_rag/`）
+- 服务程序在项目内 `local_rag/app/`（随 Git 同步）：Python + FastAPI + uvicorn，import 用 `local_rag.app.*`；配置/词表/模型/索引留本机 `D:\Local_RAG\`（不入 git/OneDrive）。台式机模型 ritrieve_zh_v1（1792 维）+ Qwen3-Reranker-0.6B（safetensors，SentenceTransformer/CrossEncoder，GPU float16，GTX 1660 Ti 不支持 bf16）；检索 = 向量 + jieba/BM25 + RRF + 来源加权/过滤 + rerank。
+- 依赖：torch/transformers/sentence-transformers/rank-bm25/jieba/fastapi/uvicorn/python-docx/numpy/pyyaml/httpx 装在共用 `K:\Python311`（台式机 3.11、笔记本 3.13），**不在本项目 requirements.txt，无独立 requirements、不用 venv**。
+- 项目侧只通过 httpx 调 `http://127.0.0.1:8765`（`app/services/rag_client.py`）；知识库来自 `QuesRefer/` 下 7 个来源目录（BJ/TJ/WQ/ZKS/DKZX/GJBZ/GSTX，见 `source_catalog`）。完整设计见 `mem:local_rag`。
 - 注意：safetensors 不能用 llama.cpp 直接加载（llama 只读 GGUF）；模型本机已下载，别再找 llama 运行命令。

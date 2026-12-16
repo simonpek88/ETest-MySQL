@@ -1,15 +1,25 @@
 # 本地知识库检索 + 盲测存疑质检
 
-> 2026-12-13 建立，12-14 升级为多来源。用于练习解析与知识库 Q&A Demo 的「本地知识库问答」模式；规章学习、AI 出题不接此链路。完整交接见项目根 `Handout.md`。
+> 2026-12-13 建立，12-14 升级为多来源，12-16 程序迁入项目。用于练习解析与知识库 Q&A Demo 的「本地知识库问答」模式；规章学习、AI 出题不接此链路。完整交接见项目根 `Handout.md`。
 
-## 架构（服务在项目外，OneDrive 之外）
-- 检索服务部署在 `本地知识库服务目录/`（**不入本项目 git、不在 OneDrive**），FastAPI `127.0.0.1:8765`，启动 `本地知识库服务的启动脚本`（uvicorn app.main:app）。服务目录固定；`docs_root` 指向的 `QuesRefer/` 随机器不同，换机器改 `settings.yaml` 的 `docs_root` + `device`（无 GPU 用 `cpu`）。
-- 服务端文件：`app/main.py`（/health、/v1/reindex、/v1/search，启动预热加载模型）、`app/ingest.py`（docx 按条款切片、表格扁平化、manifest、按来源编号）、`app/search.py`（向量+BM25+RRF+来源加权/过滤+可选 rerank）、`app/models.py`（SentenceTransformer + CrossEncoder）、`app/config.py`（`_derive_views` 从 source_catalog 派生三视图）、`config/settings.yaml`、`data/`（chunks.json、vectors.npy、manifest.yaml）、`build_index.py`（CLI，带进度）。
-- 模型：`Qwen3-Embedding-0.6B` + `Qwen3-Reranker-0.6B`，safetensors，GPU 用 `device="cuda"` + float16（GTX 1660 Ti 是 Turing 不支持 bf16）；CPU 设 `device: cpu`。**llama.cpp 加载不了 safetensors，别用 llama。** 索引文件机器无关，可 GPU 机建好拷 CPU 机用（模型须一致）。
+## 架构（程序随项目走 Git，配置/模型/索引留本机）—— 2026-12-16 迁移后
+- **程序在项目内**：`local_rag/`（顶层包），`git pull` 同步；`local_rag/app/` 六个文件（config/ingest/main/models/search/__init__）、`local_rag/tools/`（build_index.py、evaluate.py、audit_chunks.py）。import 一律 `local_rag.app.*`（项目根已有 `app/` 包，直接用 `app.*` 会撞名）。
+- **配置/模型/索引留本机** `D:\Local_RAG\`（**不入 Git、不进 OneDrive**）：`config/settings.yaml` 等 yaml、词表（userdict/stopwords/protected_terms/synonyms）、`models/`、`data/`（chunks.json、vectors.npy、manifest.yaml、index_meta.json）。两台电脑各自维护，不随项目同步。
+- **找配置**：`local_rag/app/config.py` 优先读环境变量 `LOCAL_RAG_CONFIG` 指向的 yaml，未设则回退 `D:\Local_RAG\config\settings.yaml`；词表目录 `CONFIG_DIR` 跟随 yaml 所在目录；`docs_root` 支持相对路径，按项目根（`config.py` 的 `parents[2]`）解析——台式机 `settings.yaml` 已改为 `docs_root: "QuesRefer"`。笔记本不重建索引，`docs_root` 用不到，保持原样即可。
+- **启动**：`D:\Local_RAG\start_local_rag.bat`（本机文件，手工复制，两台各自维护），内容为 `cd /d "%~dp0project"` + `python -m uvicorn local_rag.app.main:app --host 127.0.0.1 --port 8765`。`project` 是每台电脑建一次的 junction（`mklink /J "D:\Local_RAG\project" "<项目根>"`），这样 bat 三行纯 ASCII、两台通用。冷启动加载模型约 30 秒，期间 `/health` 连不上是正常的。**不要改回写死中文路径 + chcp（实测 cd 会失败）**。
+- **两台电脑分工**：台式机改代码+重建索引 → 手工复制 `data/` + `models/` 到笔记本；笔记本 `git pull` 拿程序，用 `settings.yaml` 手工改成与台式机相同的模型和维度（笔记本不重建、只服务演示，`settings_XPU.yaml` 是残留文件不用）。**索引不跨不同维度/模型混用**：台式机 embedding 是 `ritrieve_zh_v1`（1792 维），向量 `index_meta.json` 记录模型与 sha256，服务启动三重校验不一致直接拒绝加载。
+- FastAPI `127.0.0.1:8765`：`/health`、`/v1/search`、`/v1/reindex`；服务端文件职责：`main.py`（启动预热加载模型）、`ingest.py`（docx 按条款切片、表格扁平化、manifest、按来源编号）、`search.py`（向量+BM25+RRF+来源加权/过滤+可选 rerank）、`models.py`（SentenceTransformer + CrossEncoder）、`config.py`（`_derive_views` 从 source_catalog 派生三视图）。
+- 模型：台式机 `ritrieve_zh_v1`（1792 维）+ `Qwen3-Reranker-0.6B`，safetensors，GPU `device="cuda"` + float16（GTX 1660 Ti 是 Turing 不支持 bf16）。**llama.cpp 加载不了 safetensors，别用 llama。** 当前 `settings.yaml`：BM25 权重 4.0、rerank qwen3 开启、`rerank_candidates: 30`、`final_top_k: 8`。文档编码用空 prompt，query 用 prompt_name="query"。
 - 知识库：`settings.yaml` 的 `source_catalog` 是唯一对应表（dir/code/name/type/rank），派生 `docs_dirs`/`sources`/`source_rank`。7 来源：BJ/TJ/WQ/ZKS（考试站室）、DKZX（调控中心，管理机构）、GJBZ 国家标准、GSTX 公司体系；TG/BF 在 `extra_sources` 备用。文件均已去掉"修订版"版本号。项目侧 `QuesRefer/` 整体已移出 Git 追踪（企业文档仅本地保留）；规章上传不再写入 `RegWord/`，改用系统临时目录解析后即删。
 - 索引规则：chunk id 按来源独立编号（`BJ-0001`/`TJ-0001`）；去重键 `(source,正文前200字)` 来源内去重、跨来源保留；**版本号与 supersede 已取消**，内容变更就地更新 sha256，更新靠清除该来源后 `--rebuild`；docx 内嵌图片 CRC 损坏时容错解析只取正文。
-- 检索调优：jieba 分词 + 数字/单位整体保留；过滤空壳标题切片；BM25 权重 4.0；`use_reranker: false`（CUDA 重排 20 条实测 8.8~9.0 秒，不重排 0.1 秒，效果无标注集验证）；final_top_k=8。文档编码用空 prompt，query 用 prompt_name="query"。
-- 维护 CLI（`build_index.py`，分批进度每 160 条）：`--status` 看分布、`--rebuild <目录|缩写>` 清除该来源重建并合并、`--reset` 全清、无参全量。**运行中服务有内存缓存 `_INDEX`，外部 CLI 重建后须重启服务；HTTP `/v1/reindex` 会自动 reload。**
+- **空壳标题块修复（2026-12-16）**：`ingest.py` 的 `_is_bare_heading_chunk()` 在 `flush()` 成块时过滤"只有附件/附录标题、无正文"的块（含两行拆分的 `附件 6\n方案名`、手动换行拼多条标题），标题仍经 `heading_path` 进入正文块 `index_text`，出处不丢。窄规则：无句读/表格符号、首行是附件/附录标题、其余为无自身编号短行；带句读或编号的正文一律保留。检索侧 `filter_title_only: true` 只覆盖单行标题，两行形态靠切片侧补。诊断命令：`python -m local_rag.tools.audit_chunks --source BJ --tag xxx`（报告写本机 `data.root` 同级 `reports/`，不进 Git）。
+- 检索调优：jieba 分词 + 数字/单位整体保留；BM25 权重 4.0；final_top_k=8。jieba 默认词典在 `import jieba` 时加载（在模型预热之前），用户词表 + BM25 索引在首次检索（`get_index()`）时懒加载，与模型加载互不依赖。
+- 维护 CLI：`python -m local_rag.tools.build_index`：`--status` 看分布、`--rebuild <目录|缩写>` 清除该来源重建并合并、`--reset` 全清、无参全量（分批进度每 160 条）。**运行中服务有内存缓存 `_INDEX`，外部 CLI 重建后须重启服务；HTTP `/v1/reindex` 会自动 reload。**
+
+## 评测（2026-12-16）
+- `Test/rag_evals/`：`judge_v2.py`（v2 判题口径）、`eval_questions.py`（评测入口，`python eval_questions.py <tag> <jsonl>`）、`make_bj_sample.py`（从 questions 随机抽样生成评测集）、`data/`（样例 jsonl）。均无硬编码绝对路径，词表从 `LOCAL_RAG_CONFIG` 所在目录读取，结果写脚本目录 `results/`。
+- 北京站 30 题随机抽样评测：Hit 25/30 = 83.3%，MRR 0.651（判断 7/7、填空 2/2、单选 10/13、多选 6/8）；未命中 1498/1310/1476/1239/1199。根因是空壳附件标题块（BM25 同分 + reranker 虚高）挤占 Top8，正文块在索引里但被挤出——已按上一行修复切片侧，待重建索引后复测。
+- v2 判题：单选/多选依赖正确选项文本在召回切片出现，判断题干关键词覆盖/解析结论 bigram，填空答案文本包含；评测优先看人工依据是否进 Top8，再看 judge() 是否通过。
 
 ## 项目侧接入（etest.py + app/services）
 - `app/services/rag_client.py`：`retrieve_context(question, chapter, top_k=8, source="", mode="filter")` 走 httpx 调 `/v1/search`，MAX_CONTEXT_CHARS=4000，服务不可用/超时返回 ("",[])，调用方降级为无背景解析。`source` 为站室名（rank 模式）或来源代码（filter 模式），`mode` 为 `filter`/`rank`。
