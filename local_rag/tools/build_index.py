@@ -10,9 +10,11 @@
   python build_index.py --rebuild BJ             # 同上，用缩写
   python build_index.py 北京站SOP 总控室SOP      # 只刷新指定目录（不清旧，合并）
   python build_index.py --reload                 # 通知服务重载内存索引
-  python build_index.py --docs 北京站SOP          # 只导出题库人工解析为站室 md 补充材料
+  python build_index.py --docs 北京站SOP [目录名|缩写 ...]  # 导出题库人工解析为站室 md 补充材料
 
---docs 只写 md 文件，不重建索引；重建仍用 --rebuild 北京站SOP。
+--docs <目录名|缩写> [目录名|缩写 ...]：把 questions 表中带【人工解析】标记的题目导出为
+  对应站室目录下的「<目录名>_题库解析补充.md」。只写 md 文件，不重建索引、不重载服务；
+  需要入库时再单独执行 python build_index.py --rebuild <目录名|缩写>。
 不带参数不会重建索引，只打印用法。
 """
 import json

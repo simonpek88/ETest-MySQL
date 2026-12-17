@@ -23,6 +23,11 @@ from typing import Optional
 import httpx
 from mcp.server.fastmcp import FastMCP
 
+# 统一 UTF-8 输出，避免 Windows 默认 GBK 导致中文结果打印时 UnicodeEncodeError
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 # 本地 RAG 服务仍读取本机配置/索引；判题脚本与测试题库随项目 Git 管理
 PROJECT_ROOT = Path(__file__).resolve().parent
 LOCAL_RAG_ROOT = Path(r"d:\Local_RAG")
@@ -32,11 +37,43 @@ DEFAULT_QUESTIONS = (
 )
 RAG_URL = "http://127.0.0.1:8765"
 TIMEOUT = 30.0
+# rag_config 不可用时的兜底权重（北京站生产默认配置）
+DEFAULT_WEIGHTS = {
+    "BJ": 1.0, "TJ": 0.4, "WQ": 0.4, "ZKS": 0.4,
+    "DKZX": 0.85, "GSTX": 0.75, "GJBZ": 0.7,
+}
+STATION_NAMES = ("北京站", "天津站", "武清站", "总控室", "调控中心")
 
 # 所有工具共享一个连接，避免每次请求重建 TCP；本文件不启动服务、不重载索引
 _CLIENT = httpx.Client(trust_env=False, timeout=TIMEOUT)
 
 mcp = FastMCP("rag-test")
+
+
+def _station_from_path(path: Path) -> str:
+    """从 test_<站室>_<题数>.jsonl 推断站室，识别不了就按北京站处理。"""
+    for station in STATION_NAMES:
+        if station in path.stem:
+            return station
+    return "北京站"
+
+
+def _default_weights(path: Path) -> dict:
+    """默认权重：本站优先（=1.0）+ 该站室 rag_config 中用户自定义的其余来源权重。"""
+    station = _station_from_path(path)
+    try:
+        if str(PROJECT_ROOT) not in sys.path:
+            sys.path.insert(0, str(PROJECT_ROOT))
+        from app.ui.rag_settings import get_practice_weights, _fetch_sources, _station_code
+        weights = get_practice_weights(station)
+        if not weights:
+            return dict(DEFAULT_WEIGHTS)
+        self_code = _station_code(station, _fetch_sources() or [])
+        if self_code:
+            weights[self_code] = 1.0
+        return weights
+    except Exception:
+        return dict(DEFAULT_WEIGHTS)
 
 
 def _load_module(name: str, path: Path):
@@ -218,26 +255,35 @@ def _semantic_hint(q, results, judge_mod):
 
 @mcp.tool()
 def rag_eval(questions_path: str = "", top_k: int = 8,
-             weights: Optional[dict] = None) -> str:
+             weights: Optional[dict] = None,
+             offset: int = 0, limit: int = 0) -> str:
     """批量评测，只输出本次 Hit@N / MRR@N 与逐题命中排名，不做历史对比。
 
     参数：
       questions_path 题库 jsonl 路径，默认用 Test/rag_evals/data/test_北京站_30.jsonl
       top_k 召回条数（默认 8）
-      weights 来源权重，默认 {"BJ":1.0}
+      weights 来源权重；不传时按题库站室读取 rag_config 用户权重并保证本站为 1.0，
+               读取失败回退内置默认（BJ 1.0 / TJ,WQ,ZKS 0.4 / DKZX 0.85 / GSTX 0.75 / GJBZ 0.7）
+      offset 从第几题开始（0-based，默认 0），用于长测试集分批串行评测
+      limit  本次最多评测题数（默认 0=全部）
     """
     path = Path(questions_path).expanduser() if questions_path else DEFAULT_QUESTIONS
     if not path.is_file():
         return f"找不到题库文件：{path}（请用 questions_path 指定一个 jsonl 文件）"
     if top_k < 1:
         return "top_k 必须 >= 1"
+    if offset < 0:
+        return "offset 必须 >= 0"
+    if limit < 0:
+        return "limit 必须 >= 0"
     try:
         questions = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         judge_mod = _load_judge()
     except Exception as e:
         return _err(e, need_source=True)
 
-    w = weights if weights is not None else {"BJ": 1.0}
+    questions = questions[offset:] if not limit else questions[offset:offset + limit]
+    w = weights if weights is not None else _default_weights(path)
 
     def evaluate_one(q):
         data = _search(q.get("Question", ""), top_k, w, False)
@@ -296,6 +342,8 @@ def rag_eval(questions_path: str = "", top_k: int = 8,
         "judge": "evidence_rule",
         "judge_source": str(JUDGE_SCRIPT),
         "top_k": top_k,
+        "offset": offset,
+        "limit": limit,
         "weights": w,
         "elapsed_sec": round(elapsed, 1),
         "summary": summary,

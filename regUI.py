@@ -340,7 +340,7 @@ def _regReview(conn, cur):
             q_option_new = q_option or ""
             q_answer_new = str(q_answer or "")
 
-        st.text_area("解析", value=q_analysis or "", height=120, key=f"rev_an_{obj_id}")
+        st.text_area("解析", value=q_analysis or "", height=300, key=f"rev_an_{obj_id}")
         st.caption(f"来源模型: {source_model or '-'}　生成时间: {_fmt_time(create_time)}　知识点ID: {point_id}　切片号: {chunk_no}")
 
         model_options = ["DeepSeek", "通义千问", "Kimi"]
