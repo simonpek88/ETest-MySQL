@@ -522,7 +522,7 @@ def actionQuesModify(row):
 def _init_ques_review_state():
     key = "ques_review"
     if key not in st.session_state:
-        st.session_state[key] = {"table": "questions", "station": "", "chapter": "", "index": 0}
+        st.session_state[key] = {"table": "questions", "chapter": "", "index": 0}
 
 
 def _advance_ques_review(remaining):
@@ -595,11 +595,13 @@ def quesModify():
     state = st.session_state[K.ques_review]
 
     review_where = "(auditStatus='未审核' OR doubtFlag=1)"
+    station = str(st.session_state.get(K.StationCN, "") or "")
     stat_rows = execute_sql(cur,
-        f"SELECT 'questions', COUNT(*) FROM questions WHERE {review_where} "
-        f"UNION ALL SELECT 'commquestions', COUNT(*) FROM commquestions WHERE {review_where}")
+        f"SELECT 'questions', COUNT(*) FROM questions WHERE {review_where} AND StationCN=%s "
+        f"UNION ALL SELECT 'commquestions', COUNT(*) FROM commquestions WHERE {review_where}",
+        (station,))
     stat = {r[0]: r[1] for r in stat_rows}
-    st.caption(f"待复核（未审核+存疑）：站室题库 {stat.get('questions', 0)} 道 / 公共题库 {stat.get('commquestions', 0)} 道")
+    st.caption(f"待复核（未审核+存疑）：本站室题库 {stat.get('questions', 0)} 道 / 公共题库 {stat.get('commquestions', 0)} 道")
 
     table_choice = st.selectbox("选择题库", ["站室题库", "公共题库"],
                                 index=0 if state["table"] == "questions" else 1,
@@ -607,34 +609,17 @@ def quesModify():
     tablename = "questions" if table_choice == "站室题库" else "commquestions"
     if state["table"] != tablename:
         state["table"] = tablename
-        state["station"] = ""
         state["chapter"] = ""
         state["index"] = 0
-        for widget_key in ("qrev_station", "qrev_chapter"):
-            if widget_key in st.session_state:
-                del st.session_state[widget_key]
+        if K.qrev_chapter in st.session_state:
+            del st.session_state[K.qrev_chapter]
 
-    station = ""
     chapter = ""
     if tablename == "questions":
-        stations = [r[0] for r in execute_sql(cur,
-            f"SELECT DISTINCT StationCN FROM questions "
-            f"WHERE {review_where} AND StationCN IS NOT NULL ORDER BY StationCN")]
-        station = st.selectbox("站室", [""] + stations, key="qrev_station")
-        if state["station"] != station:
-            state["station"] = station
-            state["chapter"] = ""
-            state["index"] = 0
-            if K.qrev_chapter in st.session_state:
-                del st.session_state[K.qrev_chapter]
         chapter_sql = (f"SELECT DISTINCT chapterName FROM questions "
-                       f"WHERE {review_where} AND chapterName IS NOT NULL")
-        chapter_params = []
-        if station:
-            chapter_sql += " AND StationCN=%s"
-            chapter_params.append(station)
-        chapter_sql += " ORDER BY chapterName"
-        chapters = [r[0] for r in execute_sql(cur, chapter_sql, tuple(chapter_params))]
+                       f"WHERE {review_where} AND chapterName IS NOT NULL AND StationCN=%s "
+                       f"ORDER BY chapterName")
+        chapters = [r[0] for r in execute_sql(cur, chapter_sql, (station,))]
         chapter = st.selectbox("章节", [""] + chapters, key="qrev_chapter")
     if state["chapter"] != chapter:
         state["chapter"] = chapter
