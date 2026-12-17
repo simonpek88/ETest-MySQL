@@ -2,8 +2,8 @@
 
 - E-Test 考培系统
 
-    ![E-Test ver](https://img.shields.io/badge/ver-1.15.5062-blue.svg)
-    ![E-Test updated](https://img.shields.io/badge/updated-2026/12/13%2022:05-orange.svg)
+    ![E-Test ver](https://img.shields.io/badge/ver-1.15.5131-blue.svg)
+    ![E-Test updated](https://img.shields.io/badge/updated-2026/12/17%2012:26-orange.svg)
     ![E-Test build](https://img.shields.io/badge/build-passing-green.svg)
 
 ## 简介
