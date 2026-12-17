@@ -162,6 +162,8 @@ def page_rag_settings():
                 "其他站室统一由一个权重控制。")
 
     current = {}
+    weight_cols = st.columns(3)
+    slot = 0
     for key, label, _param_name, _default in WEIGHT_ITEMS:
         if is_center and key == "DKZX":
             # 调控中心站室：本站即调控中心体系，合并为一项
@@ -178,14 +180,16 @@ def page_rag_settings():
         widget_key = f"rag_cfg_w_{station}_{key}"
         if widget_key not in st.session_state:
             st.session_state[widget_key] = float(weights[key])
-        current[key] = st.number_input(
-            shown,
-            min_value=0.0,
-            max_value=1.0,
-            step=0.05,
-            format="%.2f",
-            key=widget_key,
-        )
+        with weight_cols[slot % 3]:
+            current[key] = st.number_input(
+                shown,
+                min_value=0.0,
+                max_value=1.0,
+                step=0.05,
+                format="%.2f",
+                key=widget_key,
+            )
+        slot += 1
 
     if is_center:
         # 调控中心站室：本站权重直接作用于 DKZX

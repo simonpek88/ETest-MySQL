@@ -59,18 +59,15 @@ def _station_from_path(path: Path) -> str:
 
 
 def _default_weights(path: Path) -> dict:
-    """默认权重：本站优先（=1.0）+ 该站室 rag_config 中用户自定义的其余来源权重。"""
+    """默认权重：与练习 A.I. 解析完全一致，直接沿用该站室 rag_config 的用户权重。"""
     station = _station_from_path(path)
     try:
         if str(PROJECT_ROOT) not in sys.path:
             sys.path.insert(0, str(PROJECT_ROOT))
-        from app.ui.rag_settings import get_practice_weights, _fetch_sources, _station_code
+        from app.ui.rag_settings import get_practice_weights
         weights = get_practice_weights(station)
         if not weights:
             return dict(DEFAULT_WEIGHTS)
-        self_code = _station_code(station, _fetch_sources() or [])
-        if self_code:
-            weights[self_code] = 1.0
         return weights
     except Exception:
         return dict(DEFAULT_WEIGHTS)
@@ -262,7 +259,7 @@ def rag_eval(questions_path: str = "", top_k: int = 8,
     参数：
       questions_path 题库 jsonl 路径，默认用 Test/rag_evals/data/test_北京站_30.jsonl
       top_k 召回条数（默认 8）
-      weights 来源权重；不传时按题库站室读取 rag_config 用户权重并保证本站为 1.0，
+      weights 来源权重；不传时按题库站室读取 rag_config 用户权重（与练习解析一致，本站权重也取用户设置值），
                读取失败回退内置默认（BJ 1.0 / TJ,WQ,ZKS 0.4 / DKZX 0.85 / GSTX 0.75 / GJBZ 0.7）
       offset 从第几题开始（0-based，默认 0），用于长测试集分批串行评测
       limit  本次最多评测题数（默认 0=全部）
