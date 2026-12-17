@@ -203,14 +203,6 @@ def ClearTables():
         """
         cur3.execute(sql_delete_questionaff)
 
-        # 删除不在 questions 表中的 chapterName
-        sql_delete_invalid_chapters = """
-            DELETE FROM questionaff
-            WHERE chapterName NOT IN ('公共题库', '错题集', '关注题集')
-            AND chapterName NOT IN (SELECT DISTINCT(chapterName) FROM questions);
-        """
-        cur3.execute(sql_delete_invalid_chapters)
-
         # 更新 users 表中的用户中文名，去除空格
         sql_update_users = """
             UPDATE users

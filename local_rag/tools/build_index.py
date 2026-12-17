@@ -10,7 +10,9 @@
   python build_index.py --rebuild BJ             # 同上，用缩写
   python build_index.py 北京站SOP 总控室SOP      # 只刷新指定目录（不清旧，合并）
   python build_index.py --reload                 # 通知服务重载内存索引
+  python build_index.py --docs 北京站SOP          # 只导出题库人工解析为站室 md 补充材料
 
+--docs 只写 md 文件，不重建索引；重建仍用 --rebuild 北京站SOP。
 不带参数不会重建索引，只打印用法。
 """
 import json
@@ -28,11 +30,32 @@ import httpx
 import numpy as np
 import yaml
 
-from local_rag.app.config import SETTINGS, data_path
+from local_rag.app.config import SETTINGS, data_path, docs_root
 from local_rag.app.ingest import (build_chunks_with_parents, load_manifest,
                                   load_table_parents, save_manifest, save_table_parents)
 from local_rag.app.models import get_models
 from local_rag.app.search import chunk_index_text, save_index_snapshot
+
+MANUAL_MARKER = "【人工解析】"
+
+
+def strip_analysis_marker(text):
+    """去掉 qAnalysis 首尾的人工/AI 标记行，只留正文。"""
+    value = (text or "").strip()
+    if "\\n" in value:
+        value = value.replace("\\\\n", "\n").replace("\\n", "\n")
+    lines = value.splitlines()
+    while lines and (lines[0].strip() == MANUAL_MARKER
+                     or lines[0].strip().startswith(("【AI解析", "【存疑"))):
+        lines.pop(0)
+        while lines and not lines[0].strip():
+            lines.pop(0)
+    while lines and (lines[-1].strip() == MANUAL_MARKER
+                     or lines[-1].strip().startswith(("【AI解析", "【存疑"))):
+        lines.pop()
+        while lines and not lines[-1].strip():
+            lines.pop()
+    return "\n".join(lines).strip()
 
 
 def resolve_dirs(args):
@@ -125,6 +148,48 @@ def build_with_progress(source_codes=None, merge=False):
     print(f"索引写入完成, 耗时 {time.time() - t0:.1f}s", flush=True)
 
 
+def export_manual_analysis(dirs):
+    """从 questions 表导出带【人工解析】标记的题，写入对应站室目录的 md 文件。"""
+    catalog = {item["dir"]: item for item in SETTINGS.get("source_catalog", [])}
+    from mysql_pool import get_connection
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        for dir_name in dirs:
+            item = catalog.get(dir_name, {})
+            station = item.get("name", "")
+            if item.get("type") != "station" or not station:
+                print(f"跳过 {dir_name}: 非站室目录或未配置站室名", flush=True)
+                continue
+            cur.execute(
+                "SELECT chapterName, qAnalysis FROM questions "
+                "WHERE StationCN = %s AND qAnalysis LIKE %s ORDER BY chapterName, ID",
+                (station, f"%{MANUAL_MARKER}%"),
+            )
+            rows = cur.fetchall()
+            lines = [f"# {station}题库人工解析", ""]
+            section = ""
+            for index, (chapter, analysis) in enumerate(rows, 1):
+                if chapter != section:
+                    section = chapter
+                    lines.extend([f"## {chapter}", ""])
+                body = strip_analysis_marker(analysis)
+                lines.append(f"### 知识点{index}")
+                lines.append("")
+                lines.append(body if body else "（解析为空）")
+                lines.append("")
+            target = docs_root() / dir_name / f"{dir_name}_题库解析补充.md"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("\n".join(lines), encoding="utf-8")
+            print(f"{dir_name}({station}): 导出 {len(rows)} 条 -> {target}", flush=True)
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def status():
     chunk_path = data_path("chunks")
     if not chunk_path.exists():
@@ -189,6 +254,23 @@ def main():
             status()
         finally:
             SETTINGS["data"]["docs_dirs"] = original_dirs
+        return
+
+    if "--docs" in args:
+        i = args.index("--docs")
+        targets = []
+        for a in args[i + 1:]:
+            if a.startswith("--"):
+                break
+            targets.append(a)
+        if not targets:
+            print("用法: python build_index.py --docs <目录名|缩写>")
+            return
+        try:
+            dirs, _ = resolve_dirs(targets)
+            export_manual_analysis(dirs)
+        except ValueError as exc:
+            print(exc)
         return
 
     wanted = [a for a in args if not a.startswith("--")]
