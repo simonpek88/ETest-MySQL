@@ -55,7 +55,7 @@ class Models:
 
     @staticmethod
     def _dtype_kwargs(device, dtype):
-        if device != "cuda" or not dtype:
+        if device not in ("cuda", "xpu") or not dtype:
             return {}
         mapping = {
             "float16": torch.float16,

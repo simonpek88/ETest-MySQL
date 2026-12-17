@@ -2,8 +2,8 @@
 
 - E-Test 考培系统
 
-    ![E-Test ver](https://img.shields.io/badge/ver-1.15.5131-blue.svg)
-    ![E-Test updated](https://img.shields.io/badge/updated-2026/12/17%2012:26-orange.svg)
+    ![E-Test ver](https://img.shields.io/badge/ver-1.15.5146-blue.svg)
+    ![E-Test updated](https://img.shields.io/badge/updated-2026/12/17%2017:14-orange.svg)
     ![E-Test build](https://img.shields.io/badge/build-passing-green.svg)
 
 ## 简介
@@ -40,13 +40,13 @@ E-Test 考培系统是一个前端基于 Streamlit、后端基于 Python 数据�
       ![Python](https://img.shields.io/badge/Python-3.11.9-blue.svg)
       ![MySQL](https://img.shields.io/badge/MySQL-8.4.9-blue.svg)
       ![Streamlit](https://img.shields.io/badge/Streamlit-1.68.0-blue.svg)
-      ![Pandas](https://img.shields.io/badge/Pandas-2.3.1-blue.svg)
-      ![Plotly](https://img.shields.io/badge/Plotly-6.2.0-blue.svg)
-      ![Openai](https://img.shields.io/badge/Openai-1.98.0-blue.svg)
+      ![Pandas](https://img.shields.io/badge/Pandas-2.3.3-blue.svg)
+      ![Plotly](https://img.shields.io/badge/Plotly-6.9.0-blue.svg)
+      ![Openai](https://img.shields.io/badge/Openai-1.109.1-blue.svg)
       ![Folium](https://img.shields.io/badge/Folium-0.20.0-blue.svg)
       ![Python-docx](https://img.shields.io/badge/Python_docx-1.2.0-blue.svg)
       ![Openpyxl](https://img.shields.io/badge/Openpyxl-3.1.5-blue.svg)
-      ![XlsxWriter](https://img.shields.io/badge/XlsxWriter-3.2.5-blue.svg)
+      ![XlsxWriter](https://img.shields.io/badge/XlsxWriter-3.3.5-blue.svg)
     - 或使用提供的requirements.txt文件自动安装
       - `pip install -r requirements.txt`
 6. 运行程序
