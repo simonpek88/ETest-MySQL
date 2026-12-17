@@ -161,7 +161,9 @@ def parse_generated_questions(raw):
             qAnswer = "1" if ("正确" in ans_raw or re.search(r"(^|[^A-H])A([^A-H]|$)", ans_raw)) else "0"
             qOption = "正确;错误"
 
-        qAnalysis = body[pos_an + 4:].strip().strip("-").strip()
+        # 标签固定为 4 字「试题解析」；只剥其后紧跟的冒号/空白，
+        # 不动正文内部标点（如「第三条规定：」「资料7.7.6规定：」）。
+        qAnalysis = re.sub(r"^[\s:：]+", "", body[pos_an + 4:])
         question = question.replace("\n", "").replace("**", "").strip()
         qAnalysis = qAnalysis.replace("**", "").strip()
 

@@ -14,7 +14,9 @@
 """
 import importlib.util
 import json
+import re
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -26,10 +28,13 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 LOCAL_RAG_ROOT = Path(r"d:\Local_RAG")
 JUDGE_SCRIPT = PROJECT_ROOT / "Test" / "rag_evals" / "judge.py"
 DEFAULT_QUESTIONS = (
-    PROJECT_ROOT / "Test" / "rag_evals" / "data" / "test_bj_sop_30_20261216_203716.jsonl"
+    PROJECT_ROOT / "Test" / "rag_evals" / "data" / "test_北京站_30.jsonl"
 )
 RAG_URL = "http://127.0.0.1:8765"
 TIMEOUT = 30.0
+
+# 所有工具共享一个连接，避免每次请求重建 TCP；本文件不启动服务、不重载索引
+_CLIENT = httpx.Client(trust_env=False, timeout=TIMEOUT)
 
 mcp = FastMCP("rag-test")
 
@@ -52,17 +57,15 @@ def _load_judge():
 # ---------------------------------------------------------------- HTTP 助手
 
 def _get(path: str) -> dict:
-    with httpx.Client(trust_env=False, timeout=TIMEOUT) as client:
-        resp = client.get(RAG_URL + path)
-        resp.raise_for_status()
-        return resp.json()
+    resp = _CLIENT.get(RAG_URL + path)
+    resp.raise_for_status()
+    return resp.json()
 
 
 def _post(path: str, payload: dict) -> dict:
-    with httpx.Client(trust_env=False, timeout=TIMEOUT) as client:
-        resp = client.post(RAG_URL + path, json=payload)
-        resp.raise_for_status()
-        return resp.json()
+    resp = _CLIENT.post(RAG_URL + path, json=payload)
+    resp.raise_for_status()
+    return resp.json()
 
 
 def _search(question: str, top_k: int, weights, debug: bool = False) -> dict:
@@ -78,20 +81,36 @@ def _err(e: Exception, need_source: bool = False) -> str:
         f"；也需确认项目内判题脚本/题库与本机配置目录存在：{JUDGE_SCRIPT.parent}、{LOCAL_RAG_ROOT}"
         if need_source else ""
     )
-    return f"调用失败：{type(e).__name__}: {str(e)[:200]}（确认服务已启动：{RAG_URL}/health{hint}）"
+    return f"调用失败：{type(e).__name__}: {str(e)[:200]}（请确认服务已启动：{RAG_URL}/health；本工具不会自动启动服务{hint}）"
 
 
 # ---------------------------------------------------------------- MCP 工具
 
 @mcp.tool()
 def rag_status() -> str:
-    """查看本地 RAG 服务健康状态与当前索引信息（条数/维度/模型/分词配置）。"""
+    """查看本地 RAG 服务健康状态与当前索引信息（条数/维度/模型/分词配置）。
+
+    只读检查，不会重载索引或启动服务；两份索引不一致时给出明确提示。
+    """
     try:
         health = _get("/health")
         count = _get("/v1/index_count")
-        return json.dumps({"health": health, "index": count}, ensure_ascii=False, indent=2)
     except Exception as e:
         return _err(e)
+
+    same = (health.get("index_id") or "") == (count.get("index_id") or "")
+    payload = {
+        "health": health,
+        "index": count,
+        "index_consistent": same,
+        "note": "health=服务已加载的索引（检索/评测实际使用这份）；index=磁盘索引。本工具不会自动重载索引或启动服务。",
+    }
+    if not same:
+        payload["warning"] = (
+            "服务已加载的索引与磁盘索引不一致（index_id / chunks / built_at 不同），"
+            "评测结果以服务已加载的为准。请自行决定何时重启服务或重建索引。"
+        )
+    return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
 @mcp.tool()
@@ -155,17 +174,63 @@ def rag_diagnose(question: str, weights: Optional[dict] = None) -> str:
         return _err(e)
 
 
+def _semantic_hint(q, results, judge_mod):
+    """对判题未命中的题做只读诊断：TopN 里是否有语义依据但判题口径没认出来。
+
+    不改变命中/排名，只返回线索：题干实词覆盖率、正确选项片段覆盖率的最高值，
+    以及达标时的提示文字。阈值刻意放松（宁可多报供人工复核），故只作提示用。
+    """
+    if not results:
+        return None
+    question = q.get("Question", "")
+    ans = str(q.get("standardAnswer", "")).strip()
+    om = judge_mod.option_map(q)
+    letters = re.findall(r"[A-Z]", ans)
+    opt_terms = [judge_mod.norm(om[x]) for x in letters if x in om and judge_mod.norm(om[x])]
+
+    best_qcov, best_qid = 0.0, ""
+    best_optcov, best_oid = 0.0, ""
+    for item in results:
+        text = item.get("text", "")
+        eid = item.get("evidence_id", "")
+        cov = judge_mod.keyword_coverage(question, text)
+        if cov > best_qcov:
+            best_qcov, best_qid = cov, eid
+        ntext = judge_mod.norm(text)
+        for term in opt_terms:
+            _, ocov = judge_mod.option_supported(term, ntext)
+            if ocov > best_optcov:
+                best_optcov, best_oid = ocov, eid
+
+    reasons = []
+    if best_qcov >= 0.40:
+        reasons.append("题干实词覆盖")
+    if best_optcov >= 0.25:
+        reasons.append("正确选项片段覆盖")
+    return {
+        "max_qcover": round(best_qcov, 3),
+        "qcover_evidence_id": best_qid,
+        "max_opt_bigram": round(best_optcov, 3),
+        "opt_evidence_id": best_oid,
+        "hint": "判题未命中但可能有依据：" + "+".join(reasons) if reasons else "",
+    }
+
+
 @mcp.tool()
 def rag_eval(questions_path: str = "", top_k: int = 8,
              weights: Optional[dict] = None) -> str:
     """批量评测，只输出本次 Hit@N / MRR@N 与逐题命中排名，不做历史对比。
 
     参数：
-      questions_path 题库 jsonl 路径，默认用项目内的北京站 30 题测试集
+      questions_path 题库 jsonl 路径，默认用 Test/rag_evals/data/test_北京站_30.jsonl
       top_k 召回条数（默认 8）
       weights 来源权重，默认 {"BJ":1.0}
     """
-    path = Path(questions_path) if questions_path else DEFAULT_QUESTIONS
+    path = Path(questions_path).expanduser() if questions_path else DEFAULT_QUESTIONS
+    if not path.is_file():
+        return f"找不到题库文件：{path}（请用 questions_path 指定一个 jsonl 文件）"
+    if top_k < 1:
+        return "top_k 必须 >= 1"
     try:
         questions = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         judge_mod = _load_judge()
@@ -173,29 +238,43 @@ def rag_eval(questions_path: str = "", top_k: int = 8,
         return _err(e, need_source=True)
 
     w = weights if weights is not None else {"BJ": 1.0}
-    details = []
+
+    def evaluate_one(q):
+        data = _search(q.get("Question", ""), top_k, w, False)
+        results = data.get("results", [])
+        hit_rank = 0
+        note = ""
+        low_evidence = False
+        for i, item in enumerate(results, 1):
+            hit, cur_note, low = judge_mod.judge(q, item.get("text", ""))
+            if hit:
+                hit_rank = i
+                note = cur_note
+                low_evidence = low
+                break
+            if low and not note:
+                note = cur_note
+                low_evidence = True
+        row = {
+            "ID": q.get("ID"),
+            "qType": q.get("qType"),
+            "Question": q.get("Question"),
+            "hit_rank": hit_rank,
+            "judge_note": note,
+            "low_evidence": low_evidence,
+            "top1_evidence_id": results[0].get("evidence_id") if results else "",
+            "top1_text": (results[0].get("text") or "")[:100] if results else "",
+        }
+        if hit_rank == 0:
+            row["semantic_hint"] = _semantic_hint(q, results, judge_mod)
+        return row
+
+    started = time.time()
     try:
-        for q in questions:
-            data = _search(q.get("Question", ""), top_k, w, False)
-            results = data.get("results", [])
-            hit_rank = 0
-            note = ""
-            for i, item in enumerate(results, 1):
-                hit, note, _ = judge_mod.judge(q, item.get("text", ""))
-                if hit:
-                    hit_rank = i
-                    break
-            details.append({
-                "ID": q.get("ID"),
-                "qType": q.get("qType"),
-                "Question": q.get("Question"),
-                "hit_rank": hit_rank,
-                "judge_note": note,
-                "top1_evidence_id": results[0].get("evidence_id") if results else "",
-                "top1_text": (results[0].get("text") or "")[:100] if results else "",
-            })
+        details = [evaluate_one(q) for q in questions]
     except Exception as e:
         return _err(e)
+    elapsed = time.time() - started
 
     def summarize(rows):
         if not rows:
@@ -212,13 +291,20 @@ def rag_eval(questions_path: str = "", top_k: int = 8,
             summary[qtype] = summarize(rows)
 
     payload = {
+        "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "questions_file": str(path),
         "judge": "evidence_rule",
         "judge_source": str(JUDGE_SCRIPT),
         "top_k": top_k,
         "weights": w,
+        "elapsed_sec": round(elapsed, 1),
         "summary": summary,
         "missed_ids": [r["ID"] for r in details if r["hit_rank"] == 0],
+        "low_evidence_ids": [r["ID"] for r in details if r["low_evidence"] and r["hit_rank"] == 0],
+        "semantic_hint_ids": [
+            r["ID"] for r in details
+            if r["hit_rank"] == 0 and (r.get("semantic_hint") or {}).get("hint")
+        ],
         "details": details,
     }
     return json.dumps(payload, ensure_ascii=False, indent=2)

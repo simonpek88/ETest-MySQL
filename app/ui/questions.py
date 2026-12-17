@@ -12,6 +12,7 @@ from docx import Document
 import regFunc
 from app.audit import updateKeyAction
 from app.db import session
+from app.services.ai_judge import editable_analysis_text, save_manual_analysis
 from app.services.auto_audit import scan_and_approve
 from app.ui.rag_settings import get_practice_weights
 from app.paths import QUES_REFER
@@ -722,7 +723,11 @@ def quesModify():
         q_option_new = row[2] or ""
         q_answer_new = str(row[3] or "")
 
-    st.text_area("答案解析(修改后将被清空)", value=row[5] or "", disabled=True, key=f"{key}_an")
+    analysis_key = f"{key}_an"
+    if analysis_key not in st.session_state:
+        st.session_state[analysis_key] = editable_analysis_text(row[5])
+    st.text_area("答案解析(可编辑，保存后标记为人工解析)", key=analysis_key)
+    st.caption("若填写了解析，请点「保存并审核」写入；点「通过」仅改审核状态，会放弃本次解析编辑、不改动原解析。")
 
     c1, c2, c3, c4 = st.columns(4)
     if c1.button("通过", key=f"{key}_pass"):
@@ -735,9 +740,16 @@ def quesModify():
         if not ok:
             st.error(f"保存失败：{err}，请修改后再保存")
             st.stop()
-        execute_sql_and_commit(conn, cur,
-            f"UPDATE {tablename} SET Question=%s, qOption=%s, qAnswer=%s, qAnalysis='', auditStatus='已审核', doubtFlag=0, manualVerified=1 WHERE ID=%s",
-            (question, q_option_new, q_answer_new, qid))
+        edited_analysis = str(st.session_state.get(analysis_key, "") or "").strip()
+        if edited_analysis:
+            execute_sql_and_commit(conn, cur,
+                f"UPDATE {tablename} SET Question=%s, qOption=%s, qAnswer=%s, auditStatus='已审核', doubtFlag=0, manualVerified=1 WHERE ID=%s",
+                (question, q_option_new, q_answer_new, qid))
+            save_manual_analysis(tablename, qid, edited_analysis)
+        else:
+            execute_sql_and_commit(conn, cur,
+                f"UPDATE {tablename} SET Question=%s, qOption=%s, qAnswer=%s, qAnalysis='', auditStatus='已审核', doubtFlag=0, manualVerified=1 WHERE ID=%s",
+                (question, q_option_new, q_answer_new, qid))
         clearModifyQues(qid, tablename, row[1:5])
         _advance_ques_review(len(rows) - 1)
         st.rerun()
