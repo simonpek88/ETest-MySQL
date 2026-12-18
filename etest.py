@@ -7,6 +7,7 @@ import streamlit_antd_components as sac
 from streamlit_extras.metric_cards import style_metric_cards
 
 import profAdminUI
+import profPracUI
 import profUI
 import regUI
 from commFunc import (execute_sql, execute_sql_and_commit, getParam,
@@ -1313,7 +1314,8 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('生成题库', icon='list-task'),
                         sac.MenuItem('题库练习', icon='pencil-square'),
                         sac.MenuItem('规章学习', icon='book'),
-                        sac.MenuItem('职鉴学习', icon='award'),
+                        sac.MenuItem('职鉴理论学习', icon='award'),
+                        sac.MenuItem('职鉴实操模拟', icon='pencil-square'),
                         sac.MenuItem('知识库Q&A', icon='robot'),
                     ]),
                     sac.MenuItem('智能练习', icon='magic', children=[
@@ -1364,7 +1366,8 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('生成题库', icon='list-task'),
                         sac.MenuItem('题库练习', icon='pencil-square'),
                         sac.MenuItem('规章学习', icon='book'),
-                        sac.MenuItem('职鉴学习', icon='award'),
+                        sac.MenuItem('职鉴理论学习', icon='award'),
+                        sac.MenuItem('职鉴实操模拟', icon='pencil-square'),
                         sac.MenuItem('知识库Q&A', icon='robot'),
                     ]),
                     sac.MenuItem('智能练习', icon='magic', children=[
@@ -1436,6 +1439,11 @@ def page_prof_learn():
     profUI.profLearnPage(conn, cur)
 
 
+def page_prof_prac():
+    conn, cur = session()
+    profPracUI.profPracPage(conn, cur)
+
+
 def page_prof_admin():
     conn, cur = session()
     profAdminUI.profAdminPage(conn, cur)
@@ -1490,6 +1498,8 @@ ROUTES = {
     "选择考试": page_generate,
     "规章学习": page_reg_learn,
     "职鉴学习": page_prof_learn,
+    "职鉴理论学习": page_prof_learn,
+    "职鉴实操模拟": page_prof_prac,
     "职鉴管理": page_prof_admin,
     "规章管理": page_reg_admin,
     "一键练习": smartTraining,

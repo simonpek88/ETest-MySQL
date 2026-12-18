@@ -7,3 +7,4 @@ baseFontSize = 18
 
 [server]
 port = 8501
+enableStaticServing = true

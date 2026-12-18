@@ -18,6 +18,7 @@ IMAGES = ROOT / "Images"
 CERT_IMAGES = IMAGES / "Certificate"  # 证书图片输出目录
 COMPONENTS = ROOT / "MyComponentsScript"
 FONTS = ROOT / "Fonts"
+PRAC_ROOT = ROOT / "static" / "prof_PRAC"
 DLIB_DIR = ROOT / "dlib"
 DEMO = ROOT / "Demo"
 

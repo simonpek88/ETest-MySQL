@@ -24,9 +24,12 @@ class K:
     reg_review = "reg_review"
     # 职鉴学习（profUI）与职鉴管理（profAdminUI）
     prof_practice = "prof_practice"
+    prof_ready = "prof_ready"
     prof_review = "prof_review"
     prof_import_summary = "prof_import_summary"
     prof_import_signature = "prof_import_signature"
+    prof_prac_trade = "prof_prac_trade"
+    prof_prac_level = "prof_prac_level"
     # A.I. 与缓存
     aiOptionCache = "aiOptionCache"
     aiProviderChoice = "aiProviderChoice"

@@ -18,7 +18,15 @@ PRE_DOUBT = "存疑"
 MASTERY_LEVELS = ("掌握", "熟悉", "了解")
 Q_TYPES = ("单选题", "多选题", "判断题")
 
-TRADES = ("飞机加油", "储运", "特种设备修理", "化验", "计量统计", "电气仪表")
+# (工种名称, 英文缩写)
+TRADES = (
+    ("飞机加油", "AF"),
+    ("储运", "ST"),
+    ("特种设备修理", "SE"),
+    ("化验", "LAB"),
+    ("计量统计", "MS"),
+    ("电气仪表", "EI"),
+)
 # (页面显示名称, 国家职业资格等级编码)
 # 5=初级工, 4=中级工, 3=高级工, 2=技师, 1=高级技师
 LEVELS = (
@@ -57,9 +65,11 @@ def ensure_prof_tables(conn, cur):
         """CREATE TABLE IF NOT EXISTS prof_trade (
             ID INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
             tradeName VARCHAR(50) NOT NULL COMMENT '工种名称',
+            tradeCode VARCHAR(10) DEFAULT '' COMMENT '工种英文缩写',
             sortOrder INT DEFAULT 0,
             createTime INT,
-            UNIQUE KEY uk_prof_trade_name (tradeName)
+            UNIQUE KEY uk_prof_trade_name (tradeName),
+            UNIQUE KEY uk_prof_trade_code (tradeCode)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
         """CREATE TABLE IF NOT EXISTS prof_level (
             ID INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -152,6 +162,7 @@ def ensure_prof_tables(conn, cur):
         execute_sql_and_commit(conn, cur, sql)
 
     extra_columns = [
+        ("prof_trade", "tradeCode", "VARCHAR(10) DEFAULT '' COMMENT '工种英文缩写'"),
         ("prof_level", "levelCode", "INT NOT NULL DEFAULT 0 COMMENT '国家职业资格等级编码'"),
         ("prof_point", "moduleName", "VARCHAR(100) DEFAULT '' COMMENT '模块'"),
         ("prof_point", "categoryName", "VARCHAR(50) DEFAULT '' COMMENT '大类'"),
@@ -186,11 +197,16 @@ def ensure_prof_tables(conn, cur):
         execute_sql_and_commit(conn, cur, "DELETE FROM prof_trade WHERE tradeName=%s", (old_name,))
 
     now = int(time.time())
-    for sort_order, name in enumerate(TRADES, start=1):
+    for sort_order, (name, code) in enumerate(TRADES, start=1):
         execute_sql_and_commit(
             conn, cur,
-            "INSERT IGNORE INTO prof_trade(tradeName, sortOrder, createTime) VALUES(%s,%s,%s)",
-            (name, sort_order, now),
+            "INSERT IGNORE INTO prof_trade(tradeName, tradeCode, sortOrder, createTime) VALUES(%s,%s,%s,%s)",
+            (name, code, sort_order, now),
+        )
+        execute_sql_and_commit(
+            conn, cur,
+            "UPDATE prof_trade SET tradeCode=%s, sortOrder=%s WHERE tradeName=%s",
+            (code, sort_order, name),
         )
     for sort_order, (name, level_code) in enumerate(LEVELS, start=1):
         execute_sql_and_commit(
@@ -277,7 +293,7 @@ def backfill_prof_categories(conn, cur):
 def get_trades(conn, cur):
     return execute_sql(
         cur,
-        "SELECT ID, tradeName, sortOrder FROM prof_trade ORDER BY sortOrder, ID",
+        "SELECT ID, tradeName, tradeCode, sortOrder FROM prof_trade ORDER BY sortOrder, ID",
     )
 
 

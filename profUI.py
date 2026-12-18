@@ -22,9 +22,11 @@ def _init_practice_state():
 
 
 def profLearnPage(conn, cur):
-    st.subheader(":green[职鉴学习]", divider="blue")
+    st.subheader(":green[职鉴理论学习]", divider="blue")
     st.caption("仅用于理论知识学习和练习，不组织考试，不记录成绩。")
-    pf.ensure_prof_tables(conn, cur)
+    if K.prof_ready not in st.session_state:
+        pf.ensure_prof_tables(conn, cur)
+        st.session_state[K.prof_ready] = True
     _init_practice_state()
 
     trades = pf.get_trades(conn, cur)
@@ -53,17 +55,19 @@ def profLearnPage(conn, cur):
     trade_id = next(r[0] for r in trades if r[1] == trade_name)
     level_id = next(r[0] for r in levels if r[1] == level_name)
 
-    tab1, tab2 = st.tabs(["知识点", "练习"])
-    with tab1:
-        pts = pf.get_points(conn, cur, trade_id, level_id, keyword or None, category)
-        if not pts:
-            st.info("当前筛选条件下暂无已审核知识点，请联系管理员导入学习资料。")
-        for p in pts:
-            with st.expander(f"**{p[1]}**", expanded=False):
-                st.markdown(p[2])
+    tab1, tab2 = st.tabs(["知识点", "练习"], on_change="rerun")
+    if tab1.open:
+        with tab1:
+            pts = pf.get_points(conn, cur, trade_id, level_id, keyword or None, category)
+            if not pts:
+                st.info("当前筛选条件下暂无已审核知识点，请联系管理员导入学习资料。")
+            for p in pts:
+                with st.expander(f"**{p[1]}**", expanded=False):
+                    st.markdown(p[2])
 
-    with tab2:
-        _profPractice(conn, cur, trade_id, level_id, category)
+    if tab2.open:
+        with tab2:
+            _profPractice(conn, cur, trade_id, level_id, category)
 
 
 def _ans_display(qAnswer, qType):
@@ -90,7 +94,6 @@ def _profPractice(conn, cur, trade_id, level_id, category):
         state["answers"] = {}
         state["submitted"] = False
         state["combo"] = combo
-        st.rerun()
     elif not state["questions"]:
         state["questions"] = pf.draw_practice_questions(
             conn, cur, trade_id, level_id, N_SINGLE, N_MULTI, N_JUDGE, category
@@ -117,7 +120,7 @@ def _profPractice(conn, cur, trade_id, level_id, category):
                 with st.container(border=True):
                     st.markdown(f"**第{idx+1}题 [{qType}]** {question}")
                     options = qOption.split(";") if qOption else []
-                    answer_key = f"profans_{trade_id}_{level_id}_{qid}"
+                    answer_key = f"profans_{trade_id}_{level_id}_{category}_{qid}"
                     if qType == "多选题":
                         picked = []
                         for i, o in enumerate(options):
