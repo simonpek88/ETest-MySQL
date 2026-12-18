@@ -25,7 +25,8 @@ vsc-extensions.txt
 
 # ===== 本地产物：日志、缓存、AI/调试目录 =====
 *.log
-.codebuddy/
+.codebuddy/*
+!.codebuddy/skills/
 .claude
 CacheData/
 Test/
