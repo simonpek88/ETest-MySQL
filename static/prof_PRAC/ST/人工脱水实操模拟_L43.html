@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>人工脱水实操模拟 · 航空油料储运员</title>
+<style>
+:root{
+  --ink:#0d1b2a; --ink2:#3b4a5a; --muted:#7b8898;
+  --bg:#eceff4; --card:#ffffff; --line:#dde3ea;
+  --brand:#0f3b5f; --brand2:#1a5c8f; --accent:#c8811a;
+  --ok:#1c7f57; --bad:#b93a2b; --warn:#b3760f;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;
+  background:var(--bg); color:var(--ink); font-size:14px; line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3,p{margin:0}
+button{font-family:inherit}
+
+/* ===== 顶栏 ===== */
+.hdr{
+  display:flex; align-items:center; justify-content:space-between; gap:16px;
+  padding:12px 22px; background:var(--brand); color:#fff;
+  position:sticky; top:0; z-index:20;
+  box-shadow:0 2px 10px rgba(13,27,42,.18);
+}
+.brand{display:flex; align-items:center; gap:12px}
+.logo{
+  width:38px; height:38px; border-radius:9px; flex:0 0 auto;
+  background:linear-gradient(140deg,#e2a13a,#b06f12);
+  display:flex; align-items:center; justify-content:center;
+  font-size:13px; font-weight:700; letter-spacing:1px; color:#21160a;
+}
+.brand h1{font-size:16px; font-weight:600; letter-spacing:.3px}
+.brand p{font-size:12.5px; color:#9fb6cc; letter-spacing:.4px}
+.hdr-right{display:flex; align-items:center; gap:18px}
+.mode{display:flex; background:rgba(255,255,255,.1); border-radius:8px; padding:3px}
+.mode button{
+  border:0; background:transparent; color:#c3d4e4; font-size:12.5px;
+  padding:5px 13px; border-radius:6px; cursor:pointer;
+}
+.mode button.on{background:#fff; color:var(--brand); font-weight:600}
+.stat{display:flex; align-items:baseline; gap:5px; font-size:12px; color:#9fb6cc}
+.stat b{font-size:16px; color:#fff; font-weight:600; font-variant-numeric:tabular-nums}
+.stat i{font-style:normal; font-size:11px; color:#7c93a9}
+
+/* ===== 主体 ===== */
+.wrap{
+  display:grid; grid-template-columns:minmax(320px,1fr) minmax(360px,480px);
+  gap:18px; padding:18px 22px 40px; max-width:1240px; margin:0 auto;
+  align-items:start;
+}
+.stage{
+  background:var(--card); border-radius:14px; border:1px solid var(--line);
+  overflow:hidden; position:sticky; top:78px;
+  box-shadow:0 1px 3px rgba(13,27,42,.05);
+}
+.stage-inner svg{display:block; width:100%; height:auto}
+.stage-cap{
+  padding:9px 16px; font-size:12px; color:var(--muted);
+  border-top:1px solid var(--line); background:#fafbfc;
+}
+.side{display:flex; flex-direction:column; gap:14px}
+
+.card{
+  background:var(--card); border:1px solid var(--line); border-radius:14px;
+  box-shadow:0 1px 3px rgba(13,27,42,.05);
+}
+.step{padding:18px 18px 16px}
+.step-head{display:flex; gap:12px; align-items:flex-start; margin-bottom:12px}
+.step-no{
+  flex:0 0 auto; width:34px; height:34px; border-radius:9px;
+  background:#eef3f8; color:var(--brand2); font-weight:700; font-size:13px;
+  display:flex; align-items:center; justify-content:center;
+  font-variant-numeric:tabular-nums;
+}
+.step-head h2{font-size:15.5px; font-weight:600; letter-spacing:.2px}
+.step-head p{font-size:12.5px; color:var(--muted); margin-top:2px}
+.teach{
+  font-size:12.5px; color:#6b5320; background:#fdf6e7; border:1px solid #f0e0bd;
+  border-radius:9px; padding:9px 12px; margin-bottom:12px;
+}
+.teach.hidden{display:none}
+.teach b{color:#8a6512}
+
+.action{display:flex; flex-direction:column; gap:10px}
+.choices{display:flex; flex-direction:column; gap:8px}
+.choice{
+  display:flex; gap:10px; align-items:flex-start; text-align:left;
+  border:1px solid var(--line); background:#fff; border-radius:10px;
+  padding:11px 13px; cursor:pointer; font-size:13.5px; color:var(--ink2);
+  transition:border-color .15s, background .15s, transform .1s;
+}
+.choice:hover:not(:disabled){border-color:#b9cade; background:#f8fafc}
+.choice:disabled{cursor:default}
+.choice .k{
+  flex:0 0 auto; width:20px; height:20px; border-radius:5px; background:#eef3f8;
+  color:#6f849a; font-size:11px; font-weight:700; display:flex;
+  align-items:center; justify-content:center; margin-top:1px;
+}
+.choice.ok{border-color:#9ed0b8; background:#f1f9f5}
+.choice.ok .k{background:var(--ok); color:#fff}
+.choice.bad{border-color:#e5b0a8; background:#fcf2f0}
+.choice.bad .k{background:var(--bad); color:#fff}
+.choice.dim{opacity:.55}
+
+.chips{display:flex; flex-wrap:wrap; gap:8px}
+.chip{
+  border:1px solid var(--line); background:#fff; border-radius:20px;
+  padding:7px 15px; cursor:pointer; font-size:13px; color:var(--ink2);
+  transition:all .15s;
+}
+.chip:hover{border-color:#b9cade}
+.chip.on{background:var(--brand); border-color:var(--brand); color:#fff}
+.chip.ok{border-color:#9ed0b8; background:#eaf6f0; color:#14664a}
+.chip.bad{border-color:#e5b0a8; background:#fbeeec; color:#8f2a1c}
+
+.btn{
+  border:1px solid var(--line); background:#fff; color:var(--ink2);
+  border-radius:9px; padding:10px 18px; font-size:13.5px; cursor:pointer;
+  transition:all .15s; align-self:flex-start;
+}
+.btn:hover{border-color:#b9cade; background:#f8fafc}
+.btn.primary{background:var(--brand); border-color:var(--brand); color:#fff; font-weight:500}
+.btn.primary:hover{background:var(--brand2); border-color:var(--brand2)}
+.btn:disabled{opacity:.5; cursor:default}
+.nav{margin-top:4px}
+
+.feedback{
+  margin-top:12px; border-radius:10px; padding:11px 13px; font-size:13px;
+  border:1px solid var(--line); background:#f8fafc; color:var(--ink2);
+}
+.feedback.hidden{display:none}
+.feedback.good{border-color:#9ed0b8; background:#f1f9f5; color:#14664a}
+.feedback.bad{border-color:#e5b0a8; background:#fcf2f0; color:#8f2a1c}
+.feedback.warn{border-color:#f0e0bd; background:#fdf8ec; color:#7a5b12}
+.feedback b{font-weight:600}
+.feedback .pts{float:right; font-weight:700; font-variant-numeric:tabular-nums}
+
+/* ===== 下尺小游戏 ===== */
+.meters{display:flex; gap:10px; margin-bottom:10px}
+.meters > div{
+  flex:1; background:#f6f9fc; border:1px solid var(--line); border-radius:10px;
+  padding:9px 12px;
+}
+.meters span{display:block; font-size:11px; color:var(--muted); letter-spacing:.3px}
+.meters b{font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; color:var(--brand)}
+.meters i{font-style:normal; font-size:11px; color:var(--muted); margin-left:3px}
+.gbar{position:relative; height:10px; border-radius:6px; background:#e8edf3; overflow:hidden; margin-bottom:14px}
+.gfill{height:100%; width:0%; background:var(--ok); transition:width .08s linear, background .2s}
+.gmark{position:absolute; top:-2px; bottom:-2px; left:41.6%; width:2px; background:#b93a2b}
+.slabel{display:block; font-size:12px; color:var(--muted); margin-bottom:6px}
+input[type=range]{
+  width:100%; accent-color:var(--brand); margin:0 0 10px;
+}
+.tip{font-size:12px; color:var(--muted); background:#f6f9fc; border-radius:8px; padding:8px 11px}
+
+/* ===== 读数尺 ===== */
+.rulerbox{display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap}
+.rulerbox svg{flex:0 0 auto; background:#fff; border:1px solid var(--line); border-radius:9px}
+.field{display:flex; flex-direction:column; gap:6px; flex:1 1 160px; min-width:160px}
+.field label{font-size:12px; color:var(--muted)}
+.field .row{display:flex; gap:8px; align-items:center}
+input[type=text],input[type=number]{
+  flex:1; min-width:0; border:1px solid var(--line); border-radius:9px;
+  padding:9px 12px; font-size:15px; color:var(--ink);
+  font-variant-numeric:tabular-nums; outline:none; background:#fff;
+}
+input:focus{border-color:var(--brand2); box-shadow:0 0 0 3px rgba(26,92,143,.1)}
+.unit{font-size:12px; color:var(--muted)}
+.readonly{background:#f4f6f9; color:var(--ink2)}
+
+/* ===== 日志 ===== */
+.logcard{padding:14px 16px 8px}
+.log-head{font-size:12px; color:var(--muted); letter-spacing:.5px; margin-bottom:8px; font-weight:600}
+.log{max-height:240px; overflow:auto; display:flex; flex-direction:column; gap:1px}
+.lrow{display:flex; gap:9px; align-items:baseline; font-size:12.5px; padding:5px 0; border-bottom:1px dashed #eef1f5}
+.lrow:last-child{border-bottom:0}
+.lrow .dot{width:6px; height:6px; border-radius:50%; flex:0 0 auto; margin-top:6px}
+.dot.g{background:var(--ok)} .dot.r{background:var(--bad)} .dot.y{background:var(--warn)}
+.lrow .nm{flex:1; color:var(--ink2); min-width:0}
+.lrow .sc{font-variant-numeric:tabular-nums; font-weight:600; font-size:12px; color:var(--muted)}
+.lrow .sc.full{color:var(--ok)}
+.lrow .sc.zero{color:var(--bad)}
+.log-empty{font-size:12.5px; color:#a8b3c0; padding:8px 0}
+
+/* ===== 报告 ===== */
+.overlay{
+  position:fixed; inset:0; background:rgba(13,27,42,.55); z-index:50;
+  display:flex; align-items:center; justify-content:center; padding:24px;
+  backdrop-filter:blur(3px);
+}
+.overlay.hidden{display:none}
+.report{
+  background:#fff; border-radius:16px; width:min(720px,100%); max-height:88vh;
+  overflow:auto; box-shadow:0 24px 60px rgba(13,27,42,.3);
+}
+.rhead{padding:26px 30px 20px; border-bottom:1px solid var(--line); display:flex; gap:22px; align-items:center}
+.ring{flex:0 0 auto; width:104px; height:104px; position:relative}
+.ring svg{transform:rotate(-90deg)}
+.ring .num{
+  position:absolute; inset:0; display:flex; flex-direction:column;
+  align-items:center; justify-content:center;
+}
+.ring .num b{font-size:30px; font-weight:700; letter-spacing:-1px; line-height:1}
+.ring .num span{font-size:10.5px; color:var(--muted); letter-spacing:1px}
+.rhead h3{font-size:17px; font-weight:600}
+.rhead p{font-size:12.5px; color:var(--muted); margin-top:3px}
+.verdict{
+  display:inline-block; font-size:12px; padding:3px 10px; border-radius:6px;
+  margin-top:8px; font-weight:600;
+}
+.verdict.pass{background:#eaf6f0; color:#14664a}
+.verdict.fail{background:#fbeeec; color:#8f2a1c}
+.rbody{padding:20px 30px 28px}
+.grp{font-size:12.5px; color:var(--muted); letter-spacing:1px; margin:16px 0 7px; font-weight:600}
+.grp:first-child{margin-top:0}
+.tbl{width:100%; border-collapse:collapse; font-size:13px}
+.tbl td{padding:6px 0; border-bottom:1px solid #f2f5f8; vertical-align:top}
+.tbl td.n{color:var(--ink2)}
+.tbl td.s{text-align:right; width:74px; font-variant-numeric:tabular-nums; font-weight:600; color:var(--ink)}
+.tbl td.s.low{color:var(--bad)}
+.tbl td.nt{width:100%; font-size:12.5px; color:var(--muted); display:block; padding-top:1px}
+.major{
+  margin-top:18px; background:#fcf2f0; border:1px solid #e5b0a8;
+  border-radius:10px; padding:12px 15px; font-size:12.5px; color:#8f2a1c;
+}
+.major b{display:block; margin-bottom:4px}
+.major ul{margin:0; padding-left:18px}
+.rfoot{padding:0 30px 26px; display:flex; gap:10px}
+
+.choice.sel{border-color:var(--brand2); background:#eef5fb}
+.hintline{font-size:12px; color:var(--muted); margin:2px 0 8px}
+.datatbl{width:100%; border-collapse:collapse; font-size:13px; margin:4px 0 10px}
+.datatbl td{padding:5px 0; border-bottom:1px solid #f2f5f8; color:var(--ink2)}
+.datatbl td.v{text-align:right; font-variant-numeric:tabular-nums; font-weight:600; color:var(--ink)}
+/* ===== 右栏字号微调 ===== */
+.wrap{grid-template-columns:minmax(320px,1fr) minmax(380px,520px); max-width:1300px}
+.side .step-head h2{font-size:17px}
+.side .step-head p{font-size:13.5px}
+.side .step-no{font-size:14px; width:36px; height:36px}
+.side .teach{font-size:13.5px; line-height:1.65}
+.side .choice{font-size:15px; line-height:1.55; padding:12px 14px}
+.side .choice .k{font-size:12px; width:21px; height:21px}
+.side .chip{font-size:14.5px; padding:8px 16px}
+.side .btn{font-size:14.5px; padding:11px 20px}
+.side .feedback{font-size:14px; line-height:1.6}
+.side .meters span,.side .meters i{font-size:12px}
+.side .meters b{font-size:24px}
+.side .slabel{font-size:13px}
+.side .tip{font-size:13px; line-height:1.6}
+.side .field label{font-size:13px}
+.side input[type=text],.side input[type=number]{font-size:16.5px}
+.side .unit{font-size:13px}
+.side .log-head{font-size:12.5px}
+.side .lrow{font-size:13.5px}
+.side .lrow .sc{font-size:13px}
+.side .log-empty{font-size:13.5px}
+.side .hintline{font-size:13px}
+.side .datatbl{font-size:14px}
+
+/* ===== 右栏字号第二轮放大（反馈区 / 操作记录 / 报告） ===== */
+.side .feedback{font-size:15.5px; line-height:1.72; padding:14px 16px}
+.side .feedback .pts{font-size:16px}
+.side .log-head{font-size:14px; letter-spacing:.4px; margin-bottom:10px}
+.side .lrow{font-size:14.5px; padding:7px 0; gap:10px}
+.side .lrow .sc{font-size:14px}
+.side .lrow .nm span{font-size:14.5px; color:#8b98a8; line-height:1.55; display:inline-block; margin-top:2px}
+.side .log-empty{font-size:14.5px; padding:10px 0}
+.side .log{max-height:300px}
+.side .btn{font-size:15.5px; padding:12px 22px}
+.side .card.step{padding:20px 20px 18px}
+.tbl{font-size:14px}
+.tbl td.nt{font-size:12.5px}
+.rhead p{font-size:13.5px}
+.grp{font-size:12.5px}
+
+/* ===== 操作记录第三轮放大 ===== */
+.side .log-head{font-size:15.5px; color:var(--ink2); letter-spacing:.6px; font-weight:700; margin-bottom:12px}
+.side .lrow{font-size:16px; padding:10px 0; gap:11px}
+.side .lrow .nm{font-size:16px; line-height:1.5}
+.side .lrow .nt2{font-size:14.5px; color:#8b98a8; line-height:1.55; display:inline-block; margin-top:2px}
+.side .lrow .sc{font-size:15.5px}
+.side .log{max-height:340px}
+.side .log-empty{font-size:15.5px; padding:12px 0}
+
+</style>
+</head>
+<body>
+
+<header class="hdr">
+  <div class="brand">
+    <div class="logo">航油</div>
+    <div>
+      <h1>人工脱水实操模拟</h1>
+      <p>航空油料储运员 · 操作技能练习</p>
+    </div>
+  </div>
+  <div class="hdr-right">
+    <div class="mode">
+      <button data-mode="practice" class="on">练习模式</button>
+      <button data-mode="teach">教学模式</button>
+    </div>
+    <div class="stat"><span>用时</span><b id="timer">00:00</b></div>
+    <div class="stat"><span>得分</span><b id="liveScore">0</b><i>/100</i></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="stage">
+    <div class="stage-inner" id="scene"></div>
+    <div class="stage-cap" id="sceneCap">罐区</div>
+  </section>
+
+  <section class="side">
+    <div class="card step">
+      <div class="step-head">
+        <span class="step-no" id="stepNo">01</span>
+        <div style="min-width:0">
+          <h2 id="stepTitle"></h2>
+          <p id="stepDesc"></p>
+        </div>
+      </div>
+      <div id="teachHint" class="teach hidden"></div>
+      <div id="action" class="action"></div>
+      <div id="feedback" class="feedback hidden"></div>
+    </div>
+
+    <div class="card logcard">
+      <div class="log-head">操作记录 / 评分依据</div>
+      <div id="log" class="log"><div class="log-empty">尚未开始操作</div></div>
+    </div>
+  </section>
+</main>
+
+<div id="overlay" class="overlay hidden"><div class="report" id="report"></div></div>
+
+<script>
+/* =========================================================
+   1. 评分项配置（分值与名称可在此直接改）
+   ========================================================= */
+const ITEMS = {
+  order:     {max:5,  group:'一、作业前确认', name:'作业依据确认'},
+  waterGauge:{max:5,  group:'一、作业前确认', name:'脱水前测水高'},
+  settle:    {max:5,  group:'一、作业前确认', name:'罐内状态确认'},
+  sewage:    {max:5,  group:'一、作业前确认', name:'污水去向确认'},
+  ground:    {max:5,  group:'二、现场安全',   name:'静电接地'},
+  stand:     {max:5,  group:'二、现场安全',   name:'站位选择'},
+  watch:     {max:5,  group:'二、现场安全',   name:'专人监护'},
+  tool:      {max:5,  group:'二、现场安全',   name:'器具准备'},
+  valveOrder:{max:5,  group:'三、脱水操作',   name:'开阀顺序'},
+  principle: {max:5,  group:'三、脱水操作',   name:'开度控制原则'},
+  openCtl:   {max:8,  group:'三、脱水操作',   name:'开场小开度控制'},
+  oilSpot:   {max:12, group:'三、脱水操作',   name:'见油花及时关阀'},
+  enough:    {max:10, group:'三、脱水操作',   name:'脱水是否充分'},
+  shut:      {max:4,  group:'四、收尾与记录', name:'关阀确认'},
+  recheck:   {max:4,  group:'四、收尾与记录', name:'脱水后复测'},
+  restore:   {max:4,  group:'四、收尾与记录', name:'现场恢复'},
+  record:    {max:4,  group:'四、收尾与记录', name:'填写脱水记录'},
+  report:    {max:4,  group:'四、收尾与记录', name:'汇报与交接'}
+};
+
+/* =========================================================
+   2. 本次作业参数（每次随机）
+   ========================================================= */
+const RUN = (function(){
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  return {
+    tankNo: 'T-0' + pick([1, 2, 3]),
+    wind: pick(['东南', '西南', '东北', '西北']),
+    waterH: pick([28, 35, 42, 50]),
+    waterVol: pick([1.4, 1.8, 2.2]),
+    afterH: pick([3, 4, 5])
+  };
+})();
+
+const WIND_OPP = {东南:'西北', 西北:'东南', 东北:'西南', 西南:'东北'};
+function windTag(pos){
+  if(pos.indexOf(RUN.wind) === 0) return '上风';
+  if(pos === WIND_OPP[RUN.wind] + '侧') return '下风';
+  return '侧风';
+}
+
+/* =========================================================
+   3. 状态与工具
+   ========================================================= */
+const S = {mode:'practice', idx:0, earned:{}, logs:[], major:[], finished:false};
+let answered = false;
+let nextShown = false;
+let timerId = null;
+let tickId = null;
+const $ = s => document.querySelector(s);
+
+function shuffle(a){
+  const r = a.slice();
+  for(let i = r.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = r[i]; r[i] = r[j]; r[j] = tmp;
+  }
+  return r;
+}
+
+function choiceStep(el, list, onJudge){
+  const items = shuffle(list);
+  const box = document.createElement('div');
+  box.className = 'choices';
+  items.forEach((o, i) => {
+    const b = document.createElement('button');
+    b.className = 'choice';
+    b.innerHTML = '<span class="k">' + (i + 1) + '</span><span class="t">' + o.t + '</span>';
+    b.onclick = () => {
+      if(answered) return;
+      answered = true;
+      [...box.children].forEach(x => x.disabled = true);
+      if(o.ok) b.classList.add('ok');
+      else {
+        b.classList.add('bad');
+        items.forEach((oo, j) => { if(oo.ok) box.children[j].classList.add('ok'); });
+      }
+      onJudge(o);
+    };
+    box.appendChild(b);
+  });
+  el.appendChild(box);
+  return box;
+}
+
+function award(item, ratio, note){
+  const it = ITEMS[item];
+  const pts = Math.max(0, Math.min(it.max, Math.round(it.max * ratio * 10) / 10));
+  S.earned[item] = pts;
+  S.logs.push({name:it.name, got:pts, max:it.max, note:note});
+  renderLog();
+  updateScore();
+  return pts;
+}
+
+function renderLog(){
+  const box = $('#log');
+  if(!S.logs.length){ box.innerHTML = '<div class="log-empty">尚未开始操作</div>'; return; }
+  box.innerHTML = S.logs.map(l => {
+    const cls = l.got >= l.max ? 'g' : (l.got <= 0 ? 'r' : 'y');
+    const sc = l.got >= l.max ? 'full' : (l.got <= 0 ? 'zero' : '');
+    return '<div class="lrow"><span class="dot ' + cls + '"></span>' +
+      '<span class="nm">' + l.name + '<br><span class="nt2">' + l.note + '</span></span>' +
+      '<span class="sc ' + sc + '">' + l.got + '/' + l.max + '</span></div>';
+  }).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+function updateScore(){
+  const t = Object.values(S.earned).reduce((a, b) => a + b, 0);
+  $('#liveScore').textContent = Math.round(t);
+}
+
+function feedback(kind, html){
+  const f = $('#feedback');
+  f.className = 'feedback ' + kind;
+  f.innerHTML = html;
+}
+
+function afterAnswer(){
+  if(nextShown) return;
+  nextShown = true;
+  const n = document.createElement('div');
+  n.className = 'nav';
+  const b = document.createElement('button');
+  b.className = 'btn primary';
+  b.textContent = (S.idx === STEPS.length - 1) ? '提交并评分' : '下一步 →';
+  b.onclick = nextStep;
+  n.appendChild(b);
+  $('#action').appendChild(n);
+}
+
+function nextStep(){
+  if(tickId){ clearInterval(tickId); tickId = null; }
+  S.idx++;
+  if(S.idx >= STEPS.length) finish();
+  else showStep();
+}
+
+/* =========================================================
+   4. 场景
+   ========================================================= */
+function scYard(){
+  let tanks = '';
+  [40, 168, 296].forEach((x, i) => {
+    tanks += '<g>' +
+      '<rect x="' + x + '" y="150" width="96" height="180" rx="7" fill="#f8fafc" stroke="#33485c" stroke-width="2"/>' +
+      '<ellipse cx="' + (x + 48) + '" cy="150" rx="48" ry="13" fill="#eef3f8" stroke="#33485c" stroke-width="2"/>' +
+      '<rect x="' + (x + 2) + '" y="252" width="92" height="76" fill="#d99a3c" opacity="0.5"/>' +
+      '<rect x="' + (x + 2) + '" y="' + (i === 0 ? 318 : 300) + '" width="92" height="' + (i === 0 ? 10 : 28) + '" fill="#8a6a3a" opacity="0.55"/>' +
+      '<line x1="' + x + '" y1="252" x2="' + (x + 96) + '" y2="252" stroke="#b3760f" stroke-width="1.4"/>' +
+      '<rect x="' + x + '" y="321" width="96" height="9" fill="#c9d3dd" stroke="#33485c" stroke-width="1.2"/>' +
+      '<text x="' + (x + 48) + '" y="352" text-anchor="middle" font-size="11.5" fill="#33485c">' + ['T-01','T-02','T-03'][i] + '</text>' +
+      '</g>';
+  });
+  return '<svg viewBox="0 0 460 460" xmlns="http://www.w3.org/2000/svg">' +
+    '<rect width="460" height="460" fill="#f0f4f8"/>' +
+    '<rect y="330" width="460" height="130" fill="#c6d1dc"/>' +
+    '<line x1="0" y1="330" x2="460" y2="330" stroke="#a9b7c5" stroke-width="1.5"/>' +
+    tanks +
+    '<line x1="14" y1="300" x2="446" y2="300" stroke="#8ea0b2" stroke-width="4"/>' +
+    '<g><line x1="430" y1="150" x2="430" y2="318" stroke="#7d8c9c" stroke-width="2.5"/>' +
+    '<g transform="translate(430,146)"><path d="M0,-4 L-9,0 L0,4 Z" fill="#c8811a"/>' +
+    '<path d="M0,4 L14,9 L14,-1 Z" fill="#7d8c9c"/></g>' +
+    '<text x="430" y="338" text-anchor="middle" font-size="10" fill="#5d6f80">' + RUN.wind + '风</text></g>' +
+    '<text x="230" y="424" text-anchor="middle" font-size="11.5" fill="#5d6f80">油库罐区 · 本次脱水罐 ' + RUN.tankNo + '</text>' +
+    '</svg>';
+}
+
+/* 脱水系统示意：罐底 → 根部阀 → 控制阀 → 视镜 → 接油盘 → 去向 */
+function scDrain(o){
+  o = o || {};
+  const open = typeof o.open === 'number' ? o.open : 0;
+  const ratio = typeof o.ratio === 'number' ? o.ratio : 0;
+  const oil = !!o.oil;
+  const fluid = oil ? '#d9a441' : (ratio < 0.3 ? '#9c9683' : (ratio < 0.75 ? '#b3c3cc' : '#c4d2d8'));
+
+  const glassY = 268, glassH = 74;
+  const fh = glassH * (open > 0 ? 0.82 : 0.12);   // 有流量时视镜内液面基本恒定，只看颜色
+  const wH = Math.max(1.5, 26 * (1 - Math.min(1, ratio)));
+  const wY = 138 - wH;
+
+  let drops = '';
+  if(oil){
+    drops = '<circle cx="212" cy="292" r="3.2" fill="#c8811a"/><circle cx="224" cy="308" r="2.4" fill="#c8811a"/>' +
+      '<circle cx="214" cy="322" r="2.8" fill="#c8811a"/><circle cx="226" cy="284" r="2" fill="#c8811a"/>';
+  }
+  const wheel = (x, y, on) =>
+    '<circle cx="' + x + '" cy="' + y + '" r="13" fill="#f2f5f8" stroke="' + (on ? '#1c7f57' : '#7d8c9c') + '" stroke-width="2.5"/>' +
+    '<line x1="' + (x - 9) + '" y1="' + y + '" x2="' + (x + 9) + '" y2="' + y + '" stroke="' + (on ? '#1c7f57' : '#7d8c9c') + '" stroke-width="2"/>' +
+    '<line x1="' + x + '" y1="' + (y - 9) + '" x2="' + x + '" y2="' + (y + 9) + '" stroke="' + (on ? '#1c7f57' : '#7d8c9c') + '" stroke-width="2"/>';
+
+  return '<svg viewBox="0 0 460 460" xmlns="http://www.w3.org/2000/svg">' +
+    '<rect width="460" height="460" fill="#f0f4f8"/>' +
+    /* 罐底 */
+    '<rect x="70" y="42" width="220" height="96" rx="6" fill="#fbfcfd" stroke="#33485c" stroke-width="2"/>' +
+    '<rect x="72" y="' + (wY - 46) + '" width="216" height="46" fill="#d99a3c" opacity="0.5"/>' +
+    '<rect x="72" y="' + wY + '" width="216" height="' + wH + '" fill="#8a6a3a" opacity="0.7"/>' +
+    '<line x1="72" y1="' + (wY - 46) + '" x2="288" y2="' + (wY - 46) + '" stroke="#b3760f" stroke-width="1.6"/>' +
+    '<text x="180" y="66" text-anchor="middle" font-size="11" fill="#5d6f80">' + RUN.tankNo + ' 罐底（棕色为沉积水层）</text>' +
+    /* 出水管 */
+    '<line x1="180" y1="138" x2="180" y2="268" stroke="#8ea0b2" stroke-width="9"/>' +
+    '<line x1="180" y1="138" x2="180" y2="268" stroke="#c6d1dc" stroke-width="4"/>' +
+    wheel(180, 172, true) +
+    '<text x="200" y="168" font-size="10.5" fill="#5d6f80">根部阀</text>' +
+    wheel(180, 222, open > 0) +
+    '<text x="200" y="218" font-size="10.5" fill="#5d6f80">脱水控制阀 · 开度 ' + open.toFixed(0) + '%</text>' +
+    /* 视镜 */
+    '<rect x="164" y="' + glassY + '" width="32" height="' + glassH + '" rx="5" fill="#ffffff" stroke="#33485c" stroke-width="2"/>' +
+    '<rect x="167" y="' + (glassY + glassH - fh) + '" width="26" height="' + fh + '" fill="' + fluid + '"/>' +
+    drops +
+    '<line x1="164" y1="' + glassY + '" x2="196" y2="' + glassY + '" stroke="#33485c" stroke-width="2"/>' +
+    '<text x="204" y="' + (glassY + 12) + '" font-size="10.5" fill="#5d6f80">视镜（看出水颜色）</text>' +
+    /* 出口到接油盘 */
+    '<line x1="180" y1="' + (glassY + glassH) + '" x2="180" y2="386" stroke="#8ea0b2" stroke-width="9"/>' +
+    '<line x1="180" y1="' + (glassY + glassH) + '" x2="180" y2="386" stroke="#c6d1dc" stroke-width="4"/>' +
+    '<path d="M150,392 L210,392 L200,414 L160,414 Z" fill="#e6ecf2" stroke="#7d8c9c" stroke-width="1.6"/>' +
+    '<text x="234" y="372" font-size="10.5" fill="#5d6f80">接油盘</text>' +
+    /* 去向 */
+    '<line x1="150" y1="404" x2="60" y2="404" stroke="#8ea0b2" stroke-width="6"/>' +
+    '<text x="58" y="430" font-size="10.5" fill="#1a5c8f">含油污水系统</text>' +
+    '<line x1="210" y1="404" x2="410" y2="404" stroke="#c0c9d2" stroke-width="6" stroke-dasharray="7 5"/>' +
+    '<text x="352" y="430" font-size="10.5" fill="#8a2f22">雨水明沟</text>' +
+    '<text x="230" y="446" text-anchor="middle" font-size="11" fill="#5d6f80">' + RUN.tankNo + ' 罐底脱水流程（示意）</text>' +
+    '</svg>';
+}
+
+function setScene(kind, o){
+  const el = $('#scene');
+  if(kind === 'yard'){
+    el.innerHTML = scYard();
+    $('#sceneCap').textContent = '油库罐区 · 本次脱水罐 ' + RUN.tankNo;
+  } else {
+    el.innerHTML = scDrain(o);
+    $('#sceneCap').textContent = o && o.live
+      ? '脱水现场 · 观察视镜出水颜色，见油花立即关阀'
+      : RUN.tankNo + ' 罐底脱水流程（示意）';
+  }
+}
+
+/* =========================================================
+   5. 各步渲染
+   ========================================================= */
+const R = {};
+
+R.order = function(el){
+  const list = [
+    {t:'按脱水作业单执行：核对罐号、指令内容，确认本罐可脱水', ok:true},
+    {t:'凭经验看哪个罐水位高就脱哪个', ok:false, why:'脱水必须有作业单或调度指令，罐号、水量、去向都要有依据'},
+    {t:'口头通知一声即可开始，事后补单', ok:false, why:'无票作业属违章操作，无法追溯'},
+    {t:'上一班说可以脱，直接接着干', ok:false, why:'交接内容不能替代本次作业指令'}
+  ];
+  choiceStep(el, list, o => {
+    const pts = award('order', o.ok ? 1 : 0, o.ok ? '作业依据齐全' : (o.why || '作业依据缺失'));
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/5</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '脱水属于罐区高风险作业，必须有作业单，罐号、水量、去向、监护人缺一不可。');
+    afterAnswer();
+  });
+};
+
+R.waterGauge = function(el){
+  const list = [
+    {t:'先检水尺测出水高 ' + RUN.waterH + ' mm，据此估算水层体积约 ' + RUN.waterVol.toFixed(1) + ' m³，作为脱水控制依据', ok:true},
+    {t:'不看水尺，凭视镜出水颜色判断何时结束', ok:false, why:'没有水高和水量的量化依据，无法判断是否脱净'},
+    {t:'看罐旁液位计读数就行，液位计能显示水层', ok:false, why:'液位计只显示油水总液位，测不出水层厚度'},
+    {t:'先开阀放一会儿，边放边判断水量', ok:false, why:'盲目开阀容易一次放油，且无法计量'}
+  ];
+  choiceStep(el, list, o => {
+    const pts = award('waterGauge', o.ok ? 1 : 0, o.ok ? '已量化水层' : (o.why || '未测水高'));
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/5</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '脱水前先检水尺，水高 × 罐截面积 = 预计放水量，这是判断脱净的量化依据。');
+    afterAnswer();
+  });
+};
+
+R.settle = function(el){
+  const list = [
+    {t:'确认罐内已静置沉降、无收付油作业、脱水流程已导通', ok:true},
+    {t:'正在进油也可以脱，边进边脱效率高', ok:false, why:'进油时罐内翻腾，油水界面不清，极易把油带出'},
+    {t:'刚收完油立刻脱水，水还没沉下去也没关系', ok:false, why:'未静置沉降，水分散在油中，脱不出水反而放油'},
+    {t:'只要罐内压力正常就能脱', ok:false, why:'压力正常不等于界面稳定，与脱水时机无关'}
+  ];
+  choiceStep(el, list, o => {
+    const pts = award('settle', o.ok ? 1 : 0, o.ok ? '状态确认到位' : (o.why || '状态未确认'));
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/5</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '脱水前须静置沉降，罐内不能有收付油作业，油水界面清晰才有脱水条件。');
+    afterAnswer();
+  });
+};
+
+R.sewage = function(el){
+  const list = [
+    {t:'排入含油污水系统，并先确认该系统与接收罐已投用、流程已导通', ok:true},
+    {t:'排入雨水明沟，流量大、排得快', ok:false, why:'含油污水严禁排入明沟，会造成环境污染和火灾风险，属严重违章'},
+    {t:'排在罐区地面自然流走', ok:false, why:'地面漫流会污染罐区、扩大危险区域'},
+    {t:'先排到明沟，看情况再改管', ok:false, why:'只要排入明沟就已成事实违章，事后改管不能免责'}
+  ];
+  choiceStep(el, list, o => {
+    const pts = award('sewage', o.ok ? 1 : 0, o.ok ? '去向正确' : (o.why || '去向错误'));
+    if(!o.ok && o.why && o.why.indexOf('明沟') >= 0) S.major.push('含油污水排入明沟（严重违章）');
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/5</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '脱出的含油水必须进含油污水系统，且事前确认接收系统完好投用；严禁排入明沟或地面漫流。');
+    afterAnswer();
+  });
+};
+
+R.ground = function(el){
+  const list = [
+    {t:'穿防静电工作服、防静电鞋，作业前确认脱水管线接地/跨接完好', ok:true},
+    {t:'穿普通工作服即可，脱水是常压作业', ok:false, why:'脱水有油气逸出，防静电着装是基本要求'},
+    {t:'接地线去年检过，这次不用看', ok:false, why:'每次作业前都要确认接地连接完好，不能凭历史记录'},
+    {t:'戴绝缘手套操作阀门更安全', ok:false, why:'绝缘手套使人体静电无法泄放，且影响操作手感'}
+  ];
+  choiceStep(el, list, o => {
+    const pts = award('ground', o.ok ? 1 : 0, o.ok ? '防静电措施到位' : (o.why || '防静电措施缺失'));
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/5</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '脱水过程有油气排出，防静电着装与接地跨接必须逐次确认。');
+    afterAnswer();
+  });
+};
+
+R.stand = function(el){
+  const pos = ['东南侧', '西南侧', '东北侧', '西北侧'];
+  const list = pos.map(p => ({
+    t: p + '（' + windTag(p) + '）',
+    ok: p.indexOf(RUN.wind) === 0,
+    why: '当前为' + RUN.wind + '风，上风向是' + RUN.wind + '侧'
+  }));
+  choiceStep(el, list, o => {
+    const pts = award('stand', o.ok ? 1 : 0, o.ok ? '站位正确（上风）' : (o.why || '站位不当'));
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/5</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '脱水时应站在上风口，避免吸入油气；下风口作业是常见的违章。');
+    afterAnswer();
+  });
+};
+
+R.watch = function(el){
+  const list = [
+    {t:'通知监护人到场，脱水全过程人不离阀，监护人全程监护', ok:true},
+    {t:'一个人干就行，脱水量不大', ok:false, why:'手动切水严禁作业人员离开现场，且须有人监护'},
+    {t:'可以先回值班室，隔几分钟过来看一次', ok:false, why:'脱水离人是典型违章，历史上多起跑油事故由此引发'},
+    {t:'开好阀就可以去干别的，听到声音再回来', ok:false, why:'见油花必须秒级响应，离开现场等于放弃控制'}
+  ];
+  choiceStep(el, list, o => {
+    const pts = award('watch', o.ok ? 1 : 0, o.ok ? '监护到位' : (o.why || '监护缺失'));
+    if(!o.ok) S.major.push('脱水作业离开现场/无监护');
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/5</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '油气罐区防火防爆规定：严禁手动切水时作业人员离开现场，须有监护人员现场指挥和全程监护。');
+    afterAnswer();
+  });
+};
+
+R.tool = function(el){
+  const list = [
+    {t:'防爆（铜质）扳手、接油盘、棉纱，手电或防爆照明', ok:true},
+    {t:'普通钢制扳手、铁桶接油', ok:false, why:'铁器碰撞产生火花，罐区禁用非防爆工具'},
+    {t:'只要一个扳手，其他现场有就借', ok:false, why:'接油盘、棉纱是防跑油、防污染的必要器具'},
+    {t:'带上手机随时汇报就行', ok:false, why:'罐区作业不得携带非防爆通讯工具'}
+  ];
+  choiceStep(el, list, o => {
+    const pts = award('tool', o.ok ? 1 : 0, o.ok ? '器具齐全' : (o.why || '器具不当'));
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/5</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '脱水器具：防爆工具、接油盘、棉纱，缺一不可。');
+    afterAnswer();
+  });
+};
+
+R.valveOrder = function(el){
+  const list = [
+    {t:'先开脱水控制阀至小开度，再全开根部阀，用控制阀调节流量', ok:true},
+    {t:'先全开根部阀，再用根部阀调节流量', ok:false, why:'根部阀全开全关用于切断，频繁调节易磨损、关不严；调节应靠控制阀'},
+    {t:'根部阀与控制阀同时全开，放得快', ok:false, why:'两阀全开等于无节流，罐底水杂会冲击管线并瞬间带油'},
+    {t:'先开控制阀全开，根部阀小开', ok:false, why:'节流点错了，仍属大开直冲'}
+  ];
+  choiceStep(el, list, o => {
+    const pts = award('valveOrder', o.ok ? 1 : 0, o.ok ? '开阀顺序正确' : (o.why || '开阀顺序错误'));
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/5</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '根部阀作切断用（全开全关），流量由最后一道脱水控制阀调节，且控制阀应先处于小开度。');
+    afterAnswer();
+  });
+};
+
+R.principle = function(el){
+  const list = [
+    {t:'小开—大开—小开：先小开观察积水情况，水量大时开大，水量渐小再关小', ok:true},
+    {t:'一次开到位，稳定流量放到出水干净', ok:false, why:'全程大流量无法及时响应油花，最容易跑油'},
+    {t:'全程保持小开度，慢慢放最安全', ok:false, why:'水量大时耗时过长，且小开度难以冲走罐底沉积水杂'},
+    {t:'按固定时间放，到点就关', ok:false, why:'放水时间与水量、开度相关，按时间控制不可靠'}
+  ];
+  choiceStep(el, list, o => {
+    const pts = award('principle', o.ok ? 1 : 0, o.ok ? '原则正确' : (o.why || '原则错误'));
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/5</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '脱水应本着「小开—大开—小开」的原则：既保证脱净，又给见油关阀留出反应时间。');
+    afterAnswer();
+  });
+};
+
+/* --- 核心：脱水操作 --- */
+R.game = function(el){
+  const W = RUN.waterVol;
+  el.innerHTML =
+    '<div class="tip">开脱水控制阀放水。观察右侧视镜出水颜色：水是浑/清灰色，一旦转成<b>金黄色油花</b>，立即关阀。' +
+    '目标放水量约 <b>' + W.toFixed(1) + ' m³</b>。</div>' +
+    '<div class="meters" style="margin-top:12px">' +
+      '<div><span>已放水量</span><b id="gVol">0.00</b><i>m³</i></div>' +
+      '<div><span>阀开度</span><b id="gOpen">0</b><i>%</i></div>' +
+    '</div>' +
+    '<label class="slabel">脱水控制阀开度</label>' +
+    '<input type="range" id="gSlider" min="0" max="100" step="5" value="0">' +
+    '<button class="btn primary" id="gClose">关阀</button>';
+
+  let open = 0, vol = 0, oil = false, oilAt = null, closed = null, t0 = Date.now(), earlyMax = 0, live = true;
+  const slider = $('#gSlider'), gOpen = $('#gOpen'), gVol = $('#gVol');
+  const paint = () => setScene('drain', {open: open, ratio: vol / W, oil: oil, live: true});
+  paint();
+
+  slider.oninput = () => {
+    if(!live) return;
+    open = parseFloat(slider.value);
+    gOpen.textContent = open.toFixed(0);
+    if(open <= 0 && closed === null){ /* 未关，仅归零 */ }
+    paint();
+  };
+
+  tickId = setInterval(() => {
+    if(!live) return;
+    const t = (Date.now() - t0) / 1000;
+    if(t < 3) earlyMax = Math.max(earlyMax, open);
+    if(open > 0) vol += open / 100 * 0.06;
+    if(!oil && vol >= W){ oil = true; oilAt = t; }
+    if(oil && open <= 0 && closed === null){ closed = t; }
+    gVol.textContent = vol.toFixed(2);
+    if(oil && closed === null && t - oilAt > 8){ end(true); return; }
+    paint();
+  }, 100);
+
+  $('#gClose').onclick = () => {
+    if(!live) return;
+    open = 0; slider.value = 0; gOpen.textContent = '0';
+    closed = (Date.now() - t0) / 1000;
+    end(false);
+  };
+
+  function end(auto){
+    live = false;
+    if(tickId){ clearInterval(tickId); tickId = null; }
+    answered = true;
+    $('#gClose').disabled = true;
+    slider.disabled = true;
+    paint();
+
+    let r1, m1;
+    if(earlyMax <= 25){ r1 = 1; m1 = '开场开度 ' + earlyMax.toFixed(0) + '%，符合小开要求'; }
+    else if(earlyMax <= 40){ r1 = 0.6; m1 = '开场开度 ' + earlyMax.toFixed(0) + '%，偏大'; }
+    else { r1 = 0; m1 = '开场开度 ' + earlyMax.toFixed(0) + '%，大开直冲'; }
+    const p1 = award('openCtl', r1, m1);
+
+    const ratio = vol / W;
+    let r3, m3;
+    if(ratio >= 0.9){ r3 = 1; m3 = '已放水 ' + vol.toFixed(2) + ' m³，水层基本脱净'; }
+    else if(ratio >= 0.6){ r3 = 0.6; m3 = '已放水 ' + vol.toFixed(2) + ' m³，水未脱净'; }
+    else { r3 = 0; m3 = '仅放水 ' + vol.toFixed(2) + ' m³，水远未脱净'; }
+    const p3 = award('enough', r3, m3);
+
+    let r2, m2;
+    if(!oil){ r2 = 0.3; m2 = '未脱到油水界面就关阀，控油判断未体现'; }
+    else if(closed === null){ r2 = 0; m2 = '见油花后 8 s 仍未关阀，发生跑油'; S.major.push('脱水跑油：见油花未及时关阀'); }
+    else {
+      const d = closed - oilAt;
+      if(d <= 1.5){ r2 = 1; m2 = '见油花 ' + d.toFixed(1) + ' s 内关阀'; }
+      else if(d <= 3){ r2 = 0.67; m2 = '见油花 ' + d.toFixed(1) + ' s 后关阀'; }
+      else { r2 = 0.34; m2 = '见油花 ' + d.toFixed(1) + ' s 后才关阀'; }
+    }
+    const p2 = award('oilSpot', r2, m2);
+
+    const okAll = (r1 >= 1 && r2 >= 1 && r3 >= 1);
+    feedback(okAll ? 'good' : (r2 >= 0.6 ? 'warn' : 'bad'),
+      '<span class="pts">' + (p1 + p2 + p3) + '/30</span>' +
+      '<b>' + (okAll ? '脱水操作规范。' : '本次脱水有失分：') + '</b>' +
+      '开度控制 ' + p1 + '/8（' + m1 + '）；' +
+      '油花响应 ' + p2 + '/12（' + m2 + '）；' +
+      '脱净程度 ' + p3 + '/10（' + m3 + '）。' +
+      (auto ? '<br><b>8 秒未关阀，已判定跑油并强制结束。</b>' : ''));
+    afterAnswer();
+  }
+};
+
+R.shut = function(el){
+  const list = [
+    {t:'阀门关到位后回摸阀后管段，确认无渗漏、无内漏，视镜无液位下降', ok:true},
+    {t:'手轮拧到底就算关好了，不用再看', ok:false, why:'闸阀关到位仍可能内漏，必须回头确认'},
+    {t:'留一点开度便于下一次脱水', ok:false, why:'脱水阀必须关严，微开会造成长期渗油'},
+    {t:'关阀后立即离开现场去记录', ok:false, why:'关阀后要先确认无渗漏才能离场'}
+  ];
+  choiceStep(el, list, o => {
+    const pts = award('shut', o.ok ? 1 : 0, o.ok ? '关阀确认到位' : (o.why || '关阀未确认'));
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/4</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '关阀后回摸、观察视镜，确认关严无渗漏，再撤现场。');
+    afterAnswer();
+  });
+};
+
+R.recheck = function(el){
+  const list = [
+    {t:'重新检水尺，水高 ' + RUN.afterH + ' mm，已低于允许值，脱水合格', ok:true},
+    {t:'不用复测，视镜里看不到水就说明脱净了', ok:false, why:'视镜只能看到流动状态，罐内残余水层必须检尺确认'},
+    {t:'按上次水高减去放水量估算即可，不必实测', ok:false, why:'估算不能替代实测，罐底形状和残水分布都要实测确认'},
+    {t:'隔天再测，当天不用管', ok:false, why:'脱水是否合格必须当次确认，否则可能带水发油'}
+  ];
+  choiceStep(el, list, o => {
+    const pts = award('recheck', o.ok ? 1 : 0, o.ok ? '已复测确认' : (o.why || '未复测'));
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/4</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '脱水后复测水高 ' + RUN.afterH + ' mm，是判定脱水合格的唯一依据。');
+    afterAnswer();
+  });
+};
+
+R.restore = function(el){
+  const list = [
+    {t:'拆除临时接管与接油盘，恢复盲板/保温，器具擦净归位，地面无残油', ok:true},
+    {t:'接油盘留在现场，下次还能用', ok:false, why:'临时器具必须撤除，遗留现场属管理缺失'},
+    {t:'地面残油等下雨冲掉就行', ok:false, why:'残油必须擦净收集，冲入雨水系统属污染'},
+    {t:'盲板先不装，等下次脱水省事', ok:false, why:'盲板不恢复等于留下泄漏与误操作隐患'}
+  ];
+  choiceStep(el, list, o => {
+    const pts = award('restore', o.ok ? 1 : 0, o.ok ? '现场恢复到位' : (o.why || '现场未恢复'));
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/4</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '临时措施全部撤除、盲板保温复位、地面无残油，才算作业结束。');
+    afterAnswer();
+  });
+};
+
+R.record = function(el){
+  const list = [
+    {t:'记录脱水前后的水高、实际脱水量、起止时间、操作人与监护人、污水去向', ok:true},
+    {t:'只记一句「已脱水」', ok:false, why:'无量化数据，无法追溯脱水是否合格'},
+    {t:'只记脱水量，其他不必', ok:false, why:'时间、责任人、去向都是追溯要素'},
+    {t:'记录等交班时凭记忆补填', ok:false, why:'凭记忆补记容易失真，须当次记录'}
+  ];
+  choiceStep(el, list, o => {
+    const pts = award('record', o.ok ? 1 : 0, o.ok ? '记录完整' : (o.why || '记录不全'));
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/4</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '脱水记录要能回答：脱了多少、什么时候、谁操作谁监护、水去哪儿了。');
+    afterAnswer();
+  });
+};
+
+R.report = function(el){
+  const list = [
+    {t:'向调度汇报：' + RUN.tankNo + ' 脱水完成，放水 ' + RUN.waterVol.toFixed(1) + ' m³，复测水高 ' + RUN.afterH + ' mm，污水已进含油污水系统', ok:true},
+    {t:'不用汇报，记录本上写了就行', ok:false, why:'脱水结果影响后续发油与计量，必须向调度反馈'},
+    {t:'只汇报「已脱完」，数据口头再说', ok:false, why:'水量与水高是交接依据，须一并报出'},
+    {t:'等下一班交接时再说', ok:false, why:'脱水结果不及时反馈，可能带水发油'}
+  ];
+  choiceStep(el, list, o => {
+    const pts = award('report', o.ok ? 1 : 0, o.ok ? '汇报完整' : (o.why || '未汇报'));
+    feedback(o.ok ? 'good' : 'bad', '<span class="pts">' + pts + '/4</span>' +
+      (o.ok ? '<b>正确。</b>' : '<b>不正确。</b>' + o.why + '。') +
+      '脱水结果要带数据反馈：罐号、水量、复测水高、污水去向。');
+    afterAnswer();
+  });
+};
+
+/* =========================================================
+   6. 步骤表
+   ========================================================= */
+const STEPS = [
+  {t:'作业依据确认', d:'接到脱水任务，先确认什么？', s:'yard', r:'order',
+   ref:'罐区作业须执行调度作业计划或作业单，罐号、水量、去向、监护人齐全才可开工。'},
+  {t:'脱水前测水高', d:'脱水前如何确定罐内水层情况？', s:'yard', r:'waterGauge',
+   ref:'脱水前检水尺确定水高，水高 × 罐截面积 = 预计放水量，作为脱水控制与验收依据。'},
+  {t:'罐内状态确认', d:'当前罐内是否具备脱水条件？', s:'yard', r:'settle',
+   ref:'脱水须在油品静置沉降、无收付油作业、油水界面清晰的条件下进行。'},
+  {t:'污水去向确认', d:'脱出的含油水排到哪里？', s:'drain', r:'sewage',
+   ref:'含油污水必须排入含油污水系统，事前确认接收系统投用；严禁排入雨水明沟或地面漫流。'},
+  {t:'静电与着装', d:'到达现场，个人防护与静电措施怎么做？', s:'yard', r:'ground',
+   ref:'穿防静电工作服和防静电鞋；脱水前确认脱水管线接地/跨接完好。'},
+  {t:'选择站位', d:'风向标指示当前风向，脱水时应站哪里？', s:'yard', r:'stand',
+   ref:'脱水时油气从排放口逸出，应站在上风口作业。'},
+  {t:'专人监护', d:'脱水期间人员如何安排？', s:'yard', r:'watch',
+   ref:'油气罐区防火防爆规定：严禁手动切水时作业人员离开现场，须有监护人员全程监护。'},
+  {t:'器具准备', d:'脱水需要带哪些器具？', s:'yard', r:'tool',
+   ref:'防爆（铜质）工具、接油盘、棉纱、防爆照明；罐区禁用铁质工具。'},
+  {t:'开阀顺序', d:'根部阀与脱水控制阀，先开哪个、用哪个调节？', s:'drain', r:'valveOrder',
+   ref:'根部阀作切断用，应全开；流量由最后一道脱水控制阀调节，且先置于小开度。'},
+  {t:'开度控制原则', d:'整个脱水过程的开度如何掌握？', s:'drain', r:'principle',
+   ref:'「小开—大开—小开」：先小开观察积水，水量大时开大，水量渐小再关小，为见油关阀留反应时间。'},
+  {t:'脱水操作', d:'开始脱水：调节开度放水，盯住视镜，见油花立即关阀。', s:'drain', r:'game',
+   ref:'排水期间坚守岗位、随时调节阀门开度，发现油花立即关闭排污阀，避免排出油品。'},
+  {t:'关阀确认', d:'关阀之后还要做什么？', s:'drain', r:'shut',
+   ref:'关阀后回摸阀后管段、观察视镜，确认关严无内漏、无渗漏。'},
+  {t:'脱水后复测', d:'如何判定本次脱水是否合格？', s:'drain', r:'recheck',
+   ref:'脱水后重新检水尺，水高降至允许值以下才判定合格；不能凭视镜或估算。'},
+  {t:'现场恢复', d:'作业结束，现场如何恢复？', s:'drain', r:'restore',
+   ref:'拆除临时接管与接油盘、恢复盲板与保温、器具归位、地面残油擦净收集。'},
+  {t:'填写记录', d:'脱水记录应包含哪些内容？', s:'drain', r:'record',
+   ref:'前后水高、实际脱水量、起止时间、操作人与监护人、污水去向，缺一项就无法追溯。'},
+  {t:'汇报交接', d:'脱水完成后如何向调度反馈？', s:'drain', r:'report',
+   ref:'汇报须带数据：罐号、放水量、复测水高、污水去向；脱水结果直接影响后续发油与计量。'}
+];
+
+/* =========================================================
+   7. 流程控制
+   ========================================================= */
+function showStep(){
+  const st = STEPS[S.idx];
+  answered = false;
+  nextShown = false;
+  $('#stepNo').textContent = String(S.idx + 1).padStart(2, '0');
+  $('#stepTitle').textContent = st.t;
+  $('#stepDesc').textContent = st.d;
+  const th = $('#teachHint');
+  if(S.mode === 'teach'){
+    th.className = 'teach';
+    th.innerHTML = '<b>要点</b> ' + st.ref;
+  } else {
+    th.className = 'teach hidden';
+    th.innerHTML = '';
+  }
+  const fb = $('#feedback');
+  fb.className = 'feedback hidden';
+  fb.innerHTML = '';
+  $('#action').innerHTML = '';
+  setScene(st.s, null);
+  R[st.r]($('#action'));
+}
+
+function finish(){
+  S.finished = true;
+  clearInterval(timerId);
+  Object.keys(ITEMS).forEach(k => { if(S.earned[k] === undefined) S.earned[k] = 0; });
+  const total = Math.round(Object.values(S.earned).reduce((a, b) => a + b, 0));
+  const maxTotal = Object.values(ITEMS).reduce((a, b) => a + b.max, 0);
+  const pass = total >= 60;
+  const used = $('#timer').textContent;
+
+  const groups = {};
+  Object.keys(ITEMS).forEach(k => {
+    const it = ITEMS[k];
+    (groups[it.group] = groups[it.group] || []).push({k: k, it: it, got: S.earned[k]});
+  });
+
+  const C = 2 * Math.PI * 44;
+  const dash = C * Math.min(1, total / maxTotal);
+
+  let body = '';
+  Object.keys(groups).forEach(g => {
+    const sub = groups[g].reduce((a, b) => a + b.got, 0);
+    const subMax = groups[g].reduce((a, b) => a + b.it.max, 0);
+    body += '<div class="grp">' + g + ' · ' + sub + '/' + subMax + '</div><table class="tbl">';
+    groups[g].forEach(x => {
+      body += '<tr><td class="n">' + x.it.name +
+        (x.got < x.it.max ? '<span class="nt">扣 ' + (x.it.max - x.got) + ' 分</span>' : '') +
+        '</td><td class="s' + (x.got < x.it.max ? ' low' : '') + '">' + x.got + '/' + x.it.max + '</td></tr>';
+    });
+    body += '</table>';
+  });
+
+  const loss = S.logs.filter(l => l.got < l.max);
+  if(loss.length){
+    body += '<div class="major"><b>失分项（' + loss.length + ' 项）</b><ul>' +
+      loss.map(l => '<li>' + l.name + '：' + l.note + '</li>').join('') + '</ul></div>';
+  }
+
+  $('#report').innerHTML =
+    '<div class="rhead">' +
+      '<div class="ring"><svg width="104" height="104" viewBox="0 0 104 104">' +
+        '<circle cx="52" cy="52" r="44" fill="none" stroke="#eef2f6" stroke-width="9"/>' +
+        '<circle cx="52" cy="52" r="44" fill="none" stroke="' + (pass ? '#1c7f57' : '#b93a2b') + '" stroke-width="9" ' +
+        'stroke-linecap="round" stroke-dasharray="' + dash.toFixed(1) + ' ' + C.toFixed(1) + '"/>' +
+      '</svg><div class="num"><b>' + total + '</b><span>/ ' + maxTotal + '</span></div></div>' +
+      '<div><h3>人工脱水实操评分</h3>' +
+        '<p>用时 ' + used + ' · 共 ' + Object.keys(ITEMS).length + ' 个评分项 · 本次罐 ' + RUN.tankNo + '，水高 ' + RUN.waterH + ' mm</p>' +
+        '<span class="verdict ' + (pass ? 'pass"' : 'fail"') + '>' + (pass ? '合格（≥60）' : '不合格（<60）') + '</span>' +
+      '</div>' +
+    '</div>' +
+    '<div class="rbody">' + body + '</div>' +
+    '<div class="rfoot">' +
+      '<button class="btn primary" onclick="location.reload()">重新练习</button>' +
+      '<button class="btn" onclick="document.getElementById(\'overlay\').classList.add(\'hidden\')">查看页面</button>' +
+    '</div>';
+
+  $('#overlay').classList.remove('hidden');
+}
+
+function startTimer(){
+  const t0 = Date.now();
+  timerId = setInterval(() => {
+    const s = Math.floor((Date.now() - t0) / 1000);
+    $('#timer').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }, 1000);
+}
+
+document.querySelectorAll('.mode button').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.mode button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    S.mode = b.dataset.mode;
+    if(!S.finished){
+      const th = $('#teachHint');
+      const st = STEPS[S.idx];
+      if(S.mode === 'teach'){ th.className = 'teach'; th.innerHTML = '<b>要点</b> ' + st.ref; }
+      else { th.className = 'teach hidden'; th.innerHTML = ''; }
+    }
+  };
+});
+
+startTimer();
+showStep();
+</script>
+</body>
+</html>
+
+
+

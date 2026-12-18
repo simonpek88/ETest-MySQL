@@ -10,13 +10,37 @@ import profFunc as pf
 from app.paths import PRAC_ROOT, ROOT
 from app.state import K
 
+ALL_LEVELS = "全部职级"
 
-def _read_title(path):
-    text = path.read_text(encoding="utf-8", errors="ignore")[:8192]
+
+def _read_head(path):
+    return path.read_text(encoding="utf-8", errors="ignore")[:8192]
+
+
+def _read_title(path, head=None):
+    text = head if head is not None else _read_head(path)
     match = re.search(r"<title[^>]*>(.*?)</title>", text, re.S | re.I)
-    if match:
-        return html.unescape(match.group(1)).strip()
-    return path.stem
+    title = html.unescape(match.group(1)).strip() if match else path.stem
+    return re.sub(r"\s*_L[1-5]{1,5}\s*$", "", title)
+
+
+def _parse_levels(path, head=None):
+    """职级来源：优先 HTML meta，其次文件名 _Lxx；不再使用目录推断。"""
+    text = head if head is not None else _read_head(path)
+
+    meta = re.search(
+        r"<meta\s+name=[\"']etest-levels[\"']\s+content=[\"']([^\"']+)[\"']",
+        text, re.I,
+    )
+    if meta:
+        levels = [int(ch) for ch in meta.group(1) if ch in "12345"]
+        if levels:
+            return list(dict.fromkeys(levels))
+
+    suffix = re.search(r"_L([1-5]{1,5})$", path.stem)
+    if suffix:
+        return list(dict.fromkeys(int(ch) for ch in suffix.group(1)))
+    return []
 
 
 def profPracPage(conn, cur):
@@ -37,7 +61,7 @@ def profPracPage(conn, cur):
 
     if K.prof_prac_trade not in st.session_state:
         st.session_state[K.prof_prac_trade] = next(
-            (code for code in trade_codes if (PRAC_ROOT / code).exists()),
+            (code for code in trade_codes if any((PRAC_ROOT / code).glob("*.html"))),
             trade_codes[0],
         )
     trade_code = st.selectbox(
@@ -46,33 +70,52 @@ def profPracPage(conn, cur):
         key=K.prof_prac_trade,
     )
 
-    if K.prof_prac_level not in st.session_state:
-        st.session_state[K.prof_prac_level] = next(
-            (code for code in level_codes
-             if (PRAC_ROOT / trade_code / f"L{code}").exists()),
-            level_codes[0],
-        )
-    level_code = st.segmented_control(
-        "职级", level_codes,
-        format_func=lambda code: level_by_code.get(code, f"L{code}"),
+    level_options = [ALL_LEVELS] + [f"L{code}" for code in level_codes]
+    if (K.prof_prac_level not in st.session_state
+            or st.session_state[K.prof_prac_level] not in level_options):
+        st.session_state[K.prof_prac_level] = ALL_LEVELS
+    level_filter = st.selectbox(
+        "职级", level_options,
+        format_func=lambda value: (
+            value if value == ALL_LEVELS
+            else level_by_code.get(int(value[1:]), value)
+        ),
         key=K.prof_prac_level,
     )
-    level_code = level_code or level_codes[0]
+    level_filter = level_filter or ALL_LEVELS
+    selected_level = None if level_filter == ALL_LEVELS else int(level_filter[1:])
 
-    folder = PRAC_ROOT / trade_code / f"L{level_code}"
-    if not folder.exists():
-        st.info("当前工种和职级下暂无实操模拟目录")
-        return
-    files = sorted(folder.glob("*.html"))
-    if not files:
-        st.info("当前工种和职级下暂无实操模拟文件")
+    trade_root = PRAC_ROOT / trade_code
+    if not trade_root.exists():
+        st.info("当前工种暂无实操模拟目录")
         return
 
-    st.caption(f"共找到 {len(files)} 个实操模拟")
-    for path in files:
+    matches = []
+    for path in sorted(trade_root.glob("*.html")):
+        head = _read_head(path)
+        levels = _parse_levels(path, head)
+        if not levels:
+            continue
+        if selected_level is not None and selected_level not in levels:
+            continue
+        ordered_levels = [code for code in level_codes if code in levels]
+        matches.append((path, head, ordered_levels))
+
+    if not matches:
+        if selected_level is None:
+            st.info("当前工种下暂无实操模拟文件")
+        else:
+            st.info("当前工种和职级下暂无实操模拟文件")
+        return
+
+    st.caption(f"共找到 {len(matches)} 个实操模拟")
+    for path, head, ordered_levels in matches:
         with st.container(border=True):
-            st.markdown(f"##### {_read_title(path)}")
-            st.caption(f"文件：{path.name}")
+            st.markdown(f"##### {_read_title(path, head)}")
+            st.caption(
+                "适用职级：" +
+                "、".join(level_by_code.get(code, f"L{code}") for code in ordered_levels)
+            )
             rel = path.relative_to(ROOT).as_posix()
             url = "app/" + quote(rel, safe="/")
             st.link_button(
@@ -80,5 +123,5 @@ def profPracPage(conn, cur):
                 url,
                 type="primary",
                 icon=":material/play_arrow:",
-                key=f"prof_prac_open_{trade_code}_{level_code}_{path.stem}",
+                key=f"prof_prac_open_{trade_code}_{path.parent.name}_{path.stem}",
             )

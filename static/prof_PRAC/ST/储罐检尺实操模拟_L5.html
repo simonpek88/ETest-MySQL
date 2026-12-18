@@ -36,7 +36,7 @@ button{font-family:inherit}
   font-size:13px; font-weight:700; letter-spacing:1px; color:#21160a;
 }
 .brand h1{font-size:16px; font-weight:600; letter-spacing:.3px}
-.brand p{font-size:11.5px; color:#9fb6cc; letter-spacing:.4px}
+.brand p{font-size:12.5px; color:#9fb6cc; letter-spacing:.4px}
 .hdr-right{display:flex; align-items:center; gap:18px}
 .mode{display:flex; background:rgba(255,255,255,.1); border-radius:8px; padding:3px}
 .mode button{
@@ -217,14 +217,14 @@ input:focus{border-color:var(--brand2); box-shadow:0 0 0 3px rgba(26,92,143,.1)}
 .verdict.pass{background:#eaf6f0; color:#14664a}
 .verdict.fail{background:#fbeeec; color:#8f2a1c}
 .rbody{padding:20px 30px 28px}
-.grp{font-size:11.5px; color:var(--muted); letter-spacing:1px; margin:16px 0 7px; font-weight:600}
+.grp{font-size:12.5px; color:var(--muted); letter-spacing:1px; margin:16px 0 7px; font-weight:600}
 .grp:first-child{margin-top:0}
 .tbl{width:100%; border-collapse:collapse; font-size:13px}
 .tbl td{padding:6px 0; border-bottom:1px solid #f2f5f8; vertical-align:top}
 .tbl td.n{color:var(--ink2)}
 .tbl td.s{text-align:right; width:74px; font-variant-numeric:tabular-nums; font-weight:600; color:var(--ink)}
 .tbl td.s.low{color:var(--bad)}
-.tbl td.nt{width:100%; font-size:11.5px; color:var(--muted); display:block; padding-top:1px}
+.tbl td.nt{width:100%; font-size:12.5px; color:var(--muted); display:block; padding-top:1px}
 .major{
   margin-top:18px; background:#fcf2f0; border:1px solid #e5b0a8;
   border-radius:10px; padding:12px 15px; font-size:12.5px; color:#8f2a1c;
@@ -232,6 +232,56 @@ input:focus{border-color:var(--brand2); box-shadow:0 0 0 3px rgba(26,92,143,.1)}
 .major b{display:block; margin-bottom:4px}
 .major ul{margin:0; padding-left:18px}
 .rfoot{padding:0 30px 26px; display:flex; gap:10px}
+/* ===== 右栏字号微调 ===== */
+.wrap{grid-template-columns:minmax(320px,1fr) minmax(380px,520px); max-width:1300px}
+.side .step-head h2{font-size:17px}
+.side .step-head p{font-size:13.5px}
+.side .step-no{font-size:14px; width:36px; height:36px}
+.side .teach{font-size:13.5px; line-height:1.65}
+.side .choice{font-size:15px; line-height:1.55; padding:12px 14px}
+.side .choice .k{font-size:12px; width:21px; height:21px}
+.side .chip{font-size:14.5px; padding:8px 16px}
+.side .btn{font-size:14.5px; padding:11px 20px}
+.side .feedback{font-size:14px; line-height:1.6}
+.side .meters span,.side .meters i{font-size:12px}
+.side .meters b{font-size:24px}
+.side .slabel{font-size:13px}
+.side .tip{font-size:13px; line-height:1.6}
+.side .field label{font-size:13px}
+.side input[type=text],.side input[type=number]{font-size:16.5px}
+.side .unit{font-size:13px}
+.side .log-head{font-size:12.5px}
+.side .lrow{font-size:13.5px}
+.side .lrow .sc{font-size:13px}
+.side .log-empty{font-size:13.5px}
+.side .hintline{font-size:13px}
+.side .datatbl{font-size:14px}
+
+/* ===== 右栏字号第二轮放大（反馈区 / 操作记录 / 报告） ===== */
+.side .feedback{font-size:15.5px; line-height:1.72; padding:14px 16px}
+.side .feedback .pts{font-size:16px}
+.side .log-head{font-size:14px; letter-spacing:.4px; margin-bottom:10px}
+.side .lrow{font-size:14.5px; padding:7px 0; gap:10px}
+.side .lrow .sc{font-size:14px}
+.side .lrow .nm span{font-size:14.5px; color:#8b98a8; line-height:1.55; display:inline-block; margin-top:2px}
+.side .log-empty{font-size:14.5px; padding:10px 0}
+.side .log{max-height:300px}
+.side .btn{font-size:15.5px; padding:12px 22px}
+.side .card.step{padding:20px 20px 18px}
+.tbl{font-size:14px}
+.tbl td.nt{font-size:12.5px}
+.rhead p{font-size:13.5px}
+.grp{font-size:12.5px}
+
+/* ===== 操作记录第三轮放大 ===== */
+.side .log-head{font-size:15.5px; color:var(--ink2); letter-spacing:.6px; font-weight:700; margin-bottom:12px}
+.side .lrow{font-size:16px; padding:10px 0; gap:11px}
+.side .lrow .nm{font-size:16px; line-height:1.5}
+.side .lrow .nt2{font-size:14.5px; color:#8b98a8; line-height:1.55; display:inline-block; margin-top:2px}
+.side .lrow .sc{font-size:15.5px}
+.side .log{max-height:340px}
+.side .log-empty{font-size:15.5px; padding:12px 0}
+
 </style>
 </head>
 <body>
@@ -417,7 +467,7 @@ function renderLog(){
     const cls = l.got >= l.max ? 'g' : (l.got <= 0 ? 'r' : 'y');
     const sc = l.got >= l.max ? 'full' : (l.got <= 0 ? 'zero' : '');
     return '<div class="lrow"><span class="dot ' + cls + '"></span>' +
-      '<span class="nm">' + l.name + '<br><span style="color:#a8b3c0;font-size:11.5px">' + l.note + '</span></span>' +
+      '<span class="nm">' + l.name + '<br><span class="nt2">' + l.note + '</span></span>' +
       '<span class="sc ' + sc + '">' + l.got + '/' + l.max + '</span></div>';
   }).join('');
   box.scrollTop = box.scrollHeight;
