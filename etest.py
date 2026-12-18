@@ -1276,6 +1276,7 @@ if st.session_state[K.logged_in]:
                 sac.MenuItem('功能', icon='grid-3x3-gap', children=[
                     sac.MenuItem('选择考试', icon='list-task'),
                     sac.MenuItem('开始考试', icon='pencil-square'),
+                    sac.MenuItem('知识库Q&A', icon='robot'),
                 ]),
             ]
             if st.session_state[K.userType] in ("admin", "supervisor"):
@@ -1297,7 +1298,6 @@ if st.session_state[K.logged_in]:
                 ]),
                 sac.MenuItem('关于', icon='layout-wtf', children=[
                     #sac.MenuItem('Readme', icon='github'),
-                    sac.MenuItem('知识库Q&A Demo', icon='robot'),
                     sac.MenuItem('使用手册', icon='question-diamond'),
                     sac.MenuItem('关于...', icon='link-45deg'),
                 ]),
@@ -1311,6 +1311,7 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('生成题库', icon='list-task'),
                         sac.MenuItem('题库练习', icon='pencil-square'),
                         sac.MenuItem('规章学习', icon='book'),
+                        sac.MenuItem('知识库Q&A', icon='robot'),
                     ]),
                     sac.MenuItem('智能练习', icon='magic', children=[
                         sac.MenuItem('个人画像', icon='person-badge'),
@@ -1345,13 +1346,6 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('人脸识别数据录入', icon='person-bounding-box'),
                         sac.MenuItem('登出', icon='box-arrow-right'),
                     ]),
-                    sac.MenuItem('演示', icon='puzzle', children=[
-                        sac.MenuItem('填空题Demo', icon='text-wrap'),
-                        sac.MenuItem('简答题Demo', icon='chat-left-text'),
-                        sac.MenuItem('练习评测Demo', icon='clipboard-check'),
-                        sac.MenuItem('知识库Q&A Demo', icon='robot'),
-                        sac.MenuItem('违章AI识别Demo', icon='camera'),
-                    ]),
                     sac.MenuItem('关于', icon='layout-wtf', children=[
                         sac.MenuItem('Changelog', icon='view-list'),
                         sac.MenuItem('Readme', icon='github'),
@@ -1366,6 +1360,7 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('生成题库', icon='list-task'),
                         sac.MenuItem('题库练习', icon='pencil-square'),
                         sac.MenuItem('规章学习', icon='book'),
+                        sac.MenuItem('知识库Q&A', icon='robot'),
                     ]),
                     sac.MenuItem('智能练习', icon='magic', children=[
                         sac.MenuItem('个人画像', icon='person-badge'),
@@ -1384,7 +1379,6 @@ if st.session_state[K.logged_in]:
                     sac.MenuItem('关于', icon='layout-wtf', children=[
                         sac.MenuItem('Changelog', icon='view-list'),
                         sac.MenuItem('Readme', icon='github'),
-                        sac.MenuItem('知识库Q&A Demo', icon='robot'),
                         sac.MenuItem('使用手册', icon='question-diamond'),
                         sac.MenuItem('关于...', icon='link-45deg'),
                     ]),
@@ -1508,7 +1502,7 @@ ROUTES = {
     "填空题Demo": demo1,
     "简答题Demo": demo2,
     "练习评测Demo": demo3,
-    "知识库Q&A Demo": demo4,
+    "知识库Q&A": demo4,
     "违章AI识别Demo": lambda: __import__("ViolationDemo.app", fromlist=["render_violation_demo"]).render_violation_demo(),
     "Changelog": changelog,
     "Readme": aboutReadme,
