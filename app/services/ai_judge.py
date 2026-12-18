@@ -94,7 +94,6 @@ def extractJsonObject(text):
 
 _MARKDOWN_ESCAPE_RE = re.compile(r"\\(r\\n|n|r|t)")
 MANUAL_ANALYSIS_MARKER = "【人工解析】"
-_ANALYSIS_MARKER_PREFIXES = ("【AI解析", "【存疑")
 
 
 def normalize_markdown_text(text):
@@ -106,29 +105,129 @@ def normalize_markdown_text(text):
     return _MARKDOWN_ESCAPE_RE.sub(lambda m: replacements[m.group(1)], value)
 
 
-def editable_analysis_text(text):
-    """提取 qAnalysis 正文供人工编辑，去掉自动解析/人工解析标记行。"""
-    value = normalize_markdown_text(_toText(text)).strip()
-    if not value:
+def _is_ai_marker(marker):
+    """兼容新旧 AI 解析标记（含旧版【存疑…】）。"""
+    return str(marker or "").startswith(("【AI解析", "【存疑"))
+
+
+def _split_analysis_blocks(text):
+    """把 qAnalysis 拆成若干块：标记行 + 正文（兼容无标记的旧数据）。"""
+    value = normalize_markdown_text(_toText(text))
+    if not value.strip():
+        return []
+    blocks = []
+    current = {"marker": "", "body": []}
+    for line in value.splitlines():
+        marker = line.strip()
+        if marker == MANUAL_ANALYSIS_MARKER or _is_ai_marker(marker):
+            if current["marker"] or current["body"]:
+                blocks.append({"marker": current["marker"],
+                               "body": "\n".join(current["body"]).strip()})
+            current = {"marker": marker, "body": []}
+        else:
+            current["body"].append(line)
+    if current["marker"] or current["body"]:
+        blocks.append({"marker": current["marker"],
+                       "body": "\n".join(current["body"]).strip()})
+    return blocks
+
+
+def _join_analysis_blocks(blocks):
+    rendered = []
+    for block in blocks:
+        marker = (block.get("marker") or "").strip()
+        body = (block.get("body") or "").strip()
+        if marker and body:
+            rendered.append(marker + "\n" + body)
+        elif marker or body:
+            rendered.append(marker or body)
+    return "\n\n".join(rendered).strip()
+
+
+def analysis_block_options(text):
+    """返回可供编辑选择的解析块：{key, label} 列表。"""
+    options = []
+    for index, block in enumerate(_split_analysis_blocks(text)):
+        marker = (block.get("marker") or "").strip()
+        if marker == MANUAL_ANALYSIS_MARKER:
+            options.append({"key": "manual", "label": "人工解析"})
+        elif _is_ai_marker(marker):
+            label = marker.strip("【】").replace("｜", " / ")
+            options.append({"key": f"ai:{index}", "label": label[:40]})
+    return options
+
+
+def editable_analysis_text(text, prefer=""):
+    """提取某块正文供人工编辑：默认人工解析，其次最后一段 AI 解析。"""
+    blocks = _split_analysis_blocks(text)
+    if not blocks:
         return ""
-    lines = value.splitlines()
-    while lines:
-        first = lines[0].strip()
-        if first == MANUAL_ANALYSIS_MARKER or first.startswith(_ANALYSIS_MARKER_PREFIXES):
-            lines.pop(0)
-            while lines and not lines[0].strip():
-                lines.pop(0)
-            continue
-        break
-    while lines:
-        last = lines[-1].strip()
-        if last == MANUAL_ANALYSIS_MARKER or last.startswith(_ANALYSIS_MARKER_PREFIXES):
-            lines.pop()
-            while lines and not lines[-1].strip():
-                lines.pop()
-            continue
-        break
-    return "\n".join(lines).strip()
+    manual = next((b for b in blocks if b["marker"] == MANUAL_ANALYSIS_MARKER), None)
+    if prefer == "manual" and manual:
+        return manual["body"]
+    if prefer.startswith("ai:"):
+        try:
+            index = int(prefer.split(":", 1)[1])
+        except (TypeError, ValueError):
+            index = -1
+        if 0 <= index < len(blocks) and _is_ai_marker(blocks[index]["marker"]):
+            return blocks[index]["body"]
+    if manual:
+        return manual["body"]
+    ai_blocks = [b for b in blocks if _is_ai_marker(b["marker"])]
+    if ai_blocks:
+        return ai_blocks[-1]["body"]
+    return "\n\n".join(b["body"] for b in blocks if b["body"]).strip()
+
+
+def strip_ai_blocks(text):
+    """移除 qAnalysis 里的 AI 解析块，保留人工/无标记正文。"""
+    return _join_analysis_blocks(
+        b for b in _split_analysis_blocks(text)
+        if not _is_ai_marker(b.get("marker"))
+    )
+
+
+def append_or_replace_ai_block(text, marker, analysisText):
+    """在人工解析之后追加（或替换旧）AI 解析块。"""
+    blocks = [b for b in _split_analysis_blocks(text)
+              if not _is_ai_marker(b.get("marker"))]
+    blocks.append({"marker": marker,
+                   "body": normalize_markdown_text(_toText(analysisText)).strip()})
+    return _join_analysis_blocks(blocks)
+
+
+def finalize_analysis_for_review(text):
+    """审核通过/人工保存后的定稿：有人工块则删 AI 块；无人工块则 AI 转正。"""
+    blocks = _split_analysis_blocks(text)
+    manual = next((b for b in blocks if b["marker"] == MANUAL_ANALYSIS_MARKER), None)
+    if manual:
+        return strip_ai_blocks(text)
+    ai_blocks = [b for b in blocks if _is_ai_marker(b["marker"])]
+    if ai_blocks:
+        return MANUAL_ANALYSIS_MARKER + "\n" + ai_blocks[-1]["body"]
+    return normalize_markdown_text(_toText(text)).strip()
+
+
+def save_rag_analysis(sourceTable, sourceID, marker, analysisText, set_doubt, append=False):
+    """RAG 场景写解析：人工解析不覆盖；未命中可追加；一致时只改标记位。"""
+    conn2, cur2 = session()
+    source = normalize_question_source_table(sourceTable)
+    if not source or not sourceID:
+        return False
+    existing = get_question_analysis(source, sourceID)
+    manualExists = MANUAL_ANALYSIS_MARKER in existing
+    if manualExists and append:
+        content = append_or_replace_ai_block(existing, marker, analysisText)
+    elif manualExists:
+        content = existing
+    else:
+        content = _join_analysis_blocks([{
+            "marker": marker,
+            "body": normalize_markdown_text(_toText(analysisText)).strip(),
+        }])
+    sql = f"UPDATE {source} SET qAnalysis = %s, doubtFlag = %s WHERE ID = %s"
+    return execute_sql_and_commit(conn2, cur2, sql, (content, 1 if set_doubt else 0, sourceID))
 
 
 def _normalize_answer_value(value):

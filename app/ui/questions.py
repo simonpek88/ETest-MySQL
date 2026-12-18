@@ -12,7 +12,8 @@ from docx import Document
 import regFunc
 from app.audit import updateKeyAction
 from app.db import session
-from app.services.ai_judge import editable_analysis_text, save_manual_analysis
+from app.services.ai_judge import (editable_analysis_text, finalize_analysis_for_review,
+                                   get_question_analysis, save_manual_analysis)
 from app.services.auto_audit import scan_and_approve
 from app.ui.rag_settings import get_practice_weights
 from app.paths import QUES_REFER
@@ -712,12 +713,14 @@ def quesModify():
     if analysis_key not in st.session_state:
         st.session_state[analysis_key] = editable_analysis_text(row[5])
     st.text_area("答案解析(可编辑，保存后标记为人工解析)", key=analysis_key, height=300)
-    st.caption("若填写了解析，请点「保存并审核」写入；点「通过」仅改审核状态，会放弃本次解析编辑、不改动原解析。")
+    st.caption("若填写了解析，请点「保存并审核」写入；点「通过」仅改审核状态并清理 AI 解析块（无人工解析时 AI 转正），会放弃本次解析编辑、不改动原人工解析。")
 
     c1, c2, c3, c4 = st.columns(4)
     if c1.button("通过", key=f"{key}_pass"):
+        finalAnalysis = finalize_analysis_for_review(get_question_analysis(tablename, qid))
         execute_sql_and_commit(conn, cur,
-            f"UPDATE {tablename} SET auditStatus='已审核', doubtFlag=0, manualVerified=1 WHERE ID=%s", (qid,))
+            f"UPDATE {tablename} SET qAnalysis=%s, auditStatus='已审核', doubtFlag=0, manualVerified=1 WHERE ID=%s",
+            (finalAnalysis, qid))
         _advance_ques_review(len(rows) - 1)
         st.rerun()
     if c2.button("保存并审核", type="primary", key=f"{key}_save"):

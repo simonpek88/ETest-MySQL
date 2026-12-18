@@ -43,6 +43,21 @@ def _get_judge_module():
     return _judge_mod
 
 
+def judge_rag_hit(q, references):
+    """用规则判题判断本次 RAG 引用里是否有支持题目的证据。
+
+    返回 (hit, hit_rank)：没有引用或没有一条判中时 hit=False、rank=0。
+    """
+    if not references:
+        return False, 0
+    judge_mod = _get_judge_module()
+    for rank, item in enumerate(references, 1):
+        hit, _note, _low = judge_mod.judge(q, item.get("text", ""))
+        if hit:
+            return True, rank
+    return False, 0
+
+
 def _search(question, weights):
     resp = httpx.post(
         RAG_URL,

@@ -11,12 +11,14 @@ from commFunc import (execute_sql, execute_sql_and_commit, getParam,
                       tongyi_AI_fib, updateActionUser)
 from commModules import reviseQues
 
-from app.services.ai_judge import (aiAnalysisJson_AI, delete_question_analysis,
+from app.services.ai_judge import (MANUAL_ANALYSIS_MARKER, aiAnalysisJson_AI,
+                                  analysis_block_options, delete_question_analysis,
                                   editable_analysis_text,
                                   get_question_analysis, is_answer_consistent,
                                   normalize_markdown_text,
-                                  save_doubt_analysis, save_manual_analysis,
-                                  save_question_analysis)
+                                  save_manual_analysis, save_question_analysis,
+                                  save_rag_analysis)
+from app.services.auto_audit import _build_eval_q, judge_rag_hit
 from app.services.rag_client import retrieve_for_practice
 from app.config import APP_VERSION, LOGIN_TOKEN_KEY
 from app.db import session
@@ -674,27 +676,59 @@ def exam(row):
             }
             st.toast(toastText)
 
+        editorWidgetKey = f"analysisEditorText_{editorIdentity}"
+        targetLabelKey = f"analysisTargetLabel_{editorIdentity}"
+        lastGenerated = st.session_state.get(K.last_ai_analysis)
+        sameGenerated = bool(
+            lastGenerated
+            and str(lastGenerated.get("qid", "")) == str(row[0])
+            and lastGenerated.get("sourceID") == sourceID
+        )
+        blockOptions = analysis_block_options(existingAnalysis)
+        if sameGenerated:
+            blockOptions = [{"key": "session:ai", "label": "本次AI解析"}] + blockOptions
+        labelToKey = {item["label"]: item["key"] for item in blockOptions}
+
+        def _prefill_for_target(target):
+            if target == "session:ai" and sameGenerated:
+                return editable_analysis_text(lastGenerated.get("analysis", ""))
+            return editable_analysis_text(existingAnalysis, prefer=target)
+
+        defaultTargetKey = (
+            "manual" if any(item["key"] == "manual" for item in blockOptions)
+            else (blockOptions[0]["key"] if blockOptions else "")
+        )
+
+        def _on_analysis_target_change():
+            label = st.session_state.get(targetLabelKey, "")
+            target = labelToKey.get(label, defaultTargetKey)
+            st.session_state[editorWidgetKey] = _prefill_for_target(target)
+
         if buttonEditAnalysis:
-            lastGenerated = st.session_state.get(K.last_ai_analysis)
-            if (
-                lastGenerated
-                and str(lastGenerated.get("qid", "")) == str(row[0])
-                and lastGenerated.get("sourceID") == sourceID
-            ):
-                prefillAnalysis = editable_analysis_text(lastGenerated.get("analysis", existingAnalysis))
-            else:
-                prefillAnalysis = editable_analysis_text(existingAnalysis)
-            editorWidgetKey = f"analysisEditorText_{editorIdentity}"
+            defaultLabel = next(
+                (item["label"] for item in blockOptions if item["key"] == defaultTargetKey), ""
+            )
+            st.session_state[targetLabelKey] = defaultLabel
+            st.session_state[editorWidgetKey] = _prefill_for_target(defaultTargetKey)
             st.session_state[K.analysis_editor] = editorIdentity
-            st.session_state[editorWidgetKey] = prefillAnalysis
 
         if st.session_state.get(K.analysis_editor) == editorIdentity:
-            editorWidgetKey = f"analysisEditorText_{editorIdentity}"
             if editorWidgetKey not in st.session_state:
-                st.session_state[editorWidgetKey] = editable_analysis_text(existingAnalysis)
+                st.session_state[editorWidgetKey] = _prefill_for_target(defaultTargetKey)
+            if blockOptions:
+                labels = [item["label"] for item in blockOptions]
+                if targetLabelKey not in st.session_state:
+                    st.session_state[targetLabelKey] = next(
+                        (item["label"] for item in blockOptions if item["key"] == defaultTargetKey),
+                        labels[0],
+                    )
+                st.segmented_control(
+                    "当前编辑", options=labels, key=targetLabelKey,
+                    on_change=_on_analysis_target_change,
+                )
             with st.form(key=f"analysisEditorForm_{row[0]}"):
                 editedAnalysis = st.text_area(
-                    "解析内容（保存后标记为人工解析并设为已审核）",
+                    "解析内容（保存后标记为人工解析并设为已审核；其余 AI 解析块会移除）",
                     key=editorWidgetKey,
                     height=280,
                 )
@@ -781,11 +815,22 @@ def exam(row):
                 analysisText = analysisResult.get("analysisMarkdown", "")
                 aiAnswer = analysisResult.get("conclusionAnswer", "")
                 answerOk = is_answer_consistent(aiAnswer, standardAnswer, row[4])
+                ragHit, ragHitRank = False, 0
+                if useRAG:
+                    try:
+                        evalQ = _build_eval_q(row[0], row[1], row[2], row[3], row[4], row[5])
+                        ragHit, ragHitRank = judge_rag_hit(evalQ, ragRefs)
+                    except Exception:
+                        ragHit, ragHitRank = False, 0
+                    if ragHit:
+                        st.caption(f":blue[知识库命中] 判题规则在第 {ragHitRank} 条找到支持证据。")
+                    else:
+                        st.caption(":orange[知识库未命中] 检索条款未能匹配本题，将按未命中流程处理。")
                 if not canManageAnalysis:
                     st.info("以下内容由 AI 临时生成，仅供学习参考，不会保存到题库。")
                 if not answerOk:
                     if useRAG:
-                        st.warning("【存疑】A.I. 依据知识库条款独立判断的答案与题库标准答案不一致将标记存疑入库，等待复核；学员仍按题库标准答案学习。")
+                        st.warning("【存疑】A.I. 依据知识库条款独立判断的答案与题库标准答案不一致，将追加 A.I. 解析并标记存疑入库，等待复核；学员仍按题库标准答案学习。")
                     else:
                         st.warning("提示：本次 AI 分析与题库标准答案不一致，请以题库标准答案为准。")
                 elif not useRAG and ("【答案存疑】" in analysisText or analysisResult.get("answerCheck") == "存疑"):
@@ -809,31 +854,67 @@ def exam(row):
 
                 analysisStored = False
                 if canManageAnalysis and flagAIUpdate and row[4] != "简答题" and sourceTable and sourceID:
-                    if answerOk:
-                        # 一致: 正常存 AI 解析
-                        if save_question_analysis(sourceTable, sourceID, analysisText, AIModelLabel):
-                            _sync_exam_and_state(
-                                get_question_analysis(sourceTable, sourceID),
-                                "A.I.答案解析内容已更新至题库",
-                                aiAnswer=aiAnswer,
-                                modelName=AIModelLabel,
-                            )
-                            analysisStored = True
+                    if not useRAG:
+                        # 未开启知识库检索: 保持原有入库规则
+                        if answerOk:
+                            if save_question_analysis(sourceTable, sourceID, analysisText, AIModelLabel):
+                                _sync_exam_and_state(
+                                    get_question_analysis(sourceTable, sourceID),
+                                    "A.I.答案解析内容已更新至题库",
+                                    aiAnswer=aiAnswer,
+                                    modelName=AIModelLabel,
+                                )
+                                analysisStored = True
+                            else:
+                                st.warning("题库中已有人工解析，AI 解析未覆盖。")
+                    else:
+                        stamp = time.strftime("%Y-%m-%d %H:%M")
+                        manualExists = MANUAL_ANALYSIS_MARKER in existingAnalysis
+                        if ragHit and manualExists:
+                            # 已命中且有人工解析: 存疑时在人工解析后追加 AI 解析并标记复核
+                            if not answerOk:
+                                marker = f"【AI解析｜存疑｜{AIModelLabel}｜{stamp}】"
+                                if save_rag_analysis(
+                                    sourceTable, sourceID, marker, analysisText, True, append=True,
+                                ):
+                                    _sync_exam_and_state(
+                                        get_question_analysis(sourceTable, sourceID),
+                                        "A.I.解析已追加并标记存疑，等待管理员复核",
+                                        aiAnswer=aiAnswer,
+                                        modelName=AIModelLabel,
+                                    )
+                                    analysisStored = True
+                                else:
+                                    st.warning("A.I.解析追加失败，请检查题目来源信息")
+                            else:
+                                st.info("已有人工解析且 A.I. 结论一致，未改动题库解析。")
                         else:
-                            st.warning("题库中已有人工解析，AI 解析未覆盖。")
-                    elif useRAG:
-                        # 盲测不一致: 存疑入库, 不改审核状态
-                        if save_doubt_analysis(sourceTable, sourceID, aiAnswer, standardAnswer, AIModelLabel):
-                            _sync_exam_and_state(
-                                get_question_analysis(sourceTable, sourceID),
-                                "已标记存疑入库，等待管理员复核",
-                                aiAnswer=aiAnswer,
-                                modelName=AIModelLabel,
-                            )
-                            analysisStored = True
-                        else:
-                            st.warning("题库中已有人工解析，未标记存疑。")
-                    # 关闭 RAG 的不一致: 不入库
+                            if ragHit:
+                                marker = f"【AI解析{'｜存疑' if not answerOk else ''}｜{AIModelLabel}｜{stamp}】"
+                            else:
+                                marker = (f"【AI解析｜未命中{'且存疑' if not answerOk else ''}"
+                                          f"｜{AIModelLabel}｜{stamp}】")
+                            appendBlock = not ragHit and manualExists
+                            setDoubt = True if not ragHit else not answerOk
+                            if save_rag_analysis(
+                                sourceTable, sourceID, marker, analysisText, setDoubt,
+                                append=appendBlock,
+                            ):
+                                if appendBlock:
+                                    toastText = "A.I.解析已追加到题库，等待人工复核"
+                                elif setDoubt:
+                                    toastText = "已标记存疑入库，等待管理员复核"
+                                else:
+                                    toastText = "A.I.答案解析内容已更新至题库"
+                                _sync_exam_and_state(
+                                    get_question_analysis(sourceTable, sourceID),
+                                    toastText,
+                                    aiAnswer=aiAnswer,
+                                    modelName=AIModelLabel,
+                                )
+                                analysisStored = True
+                            else:
+                                st.warning("题库解析写入失败，请检查题目来源信息")
                 elif canManageAnalysis and row[4] == "简答题" and answerOk:
                     st.info("简答题不自动入库，如需保存请由管理员人工确认。")
                 if canManageAnalysis and not analysisStored and sourceTable and sourceID:
