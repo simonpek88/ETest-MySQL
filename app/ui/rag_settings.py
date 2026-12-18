@@ -85,15 +85,20 @@ def _save_rag_params(station, values):
         execute_sql_and_commit(conn, cur, sql, (station, name, value))
 
 
+@st.cache_data(ttl="5m")
+def _fetch_sources_cached():
+    """从本地知识库服务拉取来源清单（成功结果缓存 5 分钟，失败不缓存）。"""
+    resp = httpx.get(f"{RAG_URL}/v1/sources", timeout=3, trust_env=False)
+    resp.raise_for_status()
+    return resp.json().get("sources", [])
+
+
 def _fetch_sources():
     """从本地知识库服务拉取来源清单；失败返回空列表。"""
     try:
-        resp = httpx.get(f"{RAG_URL}/v1/sources", timeout=3, trust_env=False)
-        if resp.status_code == 200:
-            return resp.json().get("sources", [])
+        return _fetch_sources_cached()
     except Exception:
-        pass
-    return []
+        return []
 
 
 def _station_code(station, sources):
@@ -135,6 +140,15 @@ def get_practice_weights(station):
     return expand_weights(station, get_station_weights(station))
 
 
+def _restore_default_weights(station, is_center):
+    """重置按钮回调：把本页显示的权重输入框恢复为默认值（在控件重建前写入）。"""
+    for key, _label, _param_name, default in WEIGHT_ITEMS:
+        if is_center and key == "DKZX":
+            continue
+        st.session_state[f"rag_cfg_w_{station}_{key}"] = float(default)
+
+
+@st.fragment
 def page_rag_settings():
     st.subheader(":green[知识库检索设置]")
     st.markdown("配置 A.I. 解析时本地知识库各来源的权重。按当前站室独立保存；未保存的项使用默认权重。")
@@ -159,7 +173,7 @@ def page_rag_settings():
 
     st.markdown("#### 来源权重")
     st.markdown("权重范围 0~1：越大引用优先级越高；设为 0 表示该类来源不参与检索。"
-                "其他站室统一由一个权重控制。")
+                "其他站室统一由一个权重控制。修改数值后点击「保存设置」生效。")
 
     current = {}
     weight_cols = st.columns(3)
@@ -181,6 +195,8 @@ def page_rag_settings():
         if widget_key not in st.session_state:
             st.session_state[widget_key] = float(weights[key])
         with weight_cols[slot % 3]:
+            # on_change="ignore": 改数值只在浏览器本地更新, 不触发 rerun,
+            # 避免每调一次权重整页重跑造成闪烁; 点保存/重置时再统一提交读取
             current[key] = st.number_input(
                 shown,
                 min_value=0.0,
@@ -188,6 +204,7 @@ def page_rag_settings():
                 step=0.05,
                 format="%.2f",
                 key=widget_key,
+                on_change="ignore",
             )
         slot += 1
 
@@ -200,14 +217,35 @@ def page_rag_settings():
         f"{source_name.get(code, code)}({code})={value:.2f}"
         for code, value in expanded.items()
     )
-    st.caption("实际生效权重预览：" + preview)
+    st.caption("生效权重预览（保存后生效）：" + preview)
 
-    if st.button("保存设置", type="primary", key="rag_cfg_save"):
-        values = {"启用RAG": "1" if st.session_state[enabled_key] else "0"}
+    def _weight_values(weight_map):
+        values = {}
         for key, _label, param_name, _default in WEIGHT_ITEMS:
             if is_center and key == "DKZX":
                 continue
-            values[param_name] = f"{current[key]:.2f}"
+            values[param_name] = f"{weight_map[key]:.2f}"
+        return values
+
+    with st.container(horizontal=True):
+        saveClicked = st.button("保存设置", type="primary", key="rag_cfg_save")
+        resetClicked = st.button(
+            "恢复默认权重",
+            key="rag_cfg_reset",
+            on_click=_restore_default_weights,
+            args=(station, is_center),
+            help="把所有来源权重恢复为系统默认值并立即保存。",
+        )
+
+    if saveClicked:
+        values = {"启用RAG": "1" if st.session_state[enabled_key] else "0"}
+        values.update(_weight_values(current))
         _save_rag_params(station, values)
         updateKeyAction("保存知识库检索设置")
         st.success("已保存，下次解析即生效。")
+
+    if resetClicked:
+        defaultWeights = {key: default for key, _label, _param_name, default in WEIGHT_ITEMS}
+        _save_rag_params(station, _weight_values(defaultWeights))
+        updateKeyAction("恢复默认知识库检索权重")
+        st.success("已恢复默认权重并保存，下次解析即生效。")
