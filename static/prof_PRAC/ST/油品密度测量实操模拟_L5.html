@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>储罐检尺实操模拟 · 航空油料储运员</title>
+<style>
+:root{
+  --ink:#0d1b2a; --ink2:#3b4a5a; --muted:#7b8898;
+  --bg:#eceff4; --card:#ffffff; --line:#dde3ea;
+  --brand:#0f3b5f; --brand2:#1a5c8f; --accent:#c8811a;
+  --ok:#1c7f57; --bad:#b93a2b; --warn:#b3760f;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;
+  background:var(--bg); color:var(--ink); font-size:14px; line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3,p{margin:0}
+button{font-family:inherit}
+
+/* ===== 顶栏 ===== */
+.hdr{
+  display:flex; align-items:center; justify-content:space-between; gap:16px;
+  padding:12px 22px; background:var(--brand); color:#fff;
+  position:sticky; top:0; z-index:20;
+  box-shadow:0 2px 10px rgba(13,27,42,.18);
+}
+.brand{display:flex; align-items:center; gap:12px}
+.logo{
+  width:38px; height:38px; border-radius:9px; flex:0 0 auto;
+  background:linear-gradient(140deg,#e2a13a,#b06f12);
+  display:flex; align-items:center; justify-content:center;
+  font-size:13px; font-weight:700; letter-spacing:1px; color:#21160a;
+}
+.brand h1{font-size:16px; font-weight:600; letter-spacing:.3px}
+.brand p{font-size:12.5px; color:#9fb6cc; letter-spacing:.4px}
+.hdr-right{display:flex; align-items:center; gap:18px}
+.mode{display:flex; background:rgba(255,255,255,.1); border-radius:8px; padding:3px}
+.mode button{
+  border:0; background:transparent; color:#c3d4e4; font-size:12.5px;
+  padding:5px 13px; border-radius:6px; cursor:pointer;
+}
+.mode button.on{background:#fff; color:var(--brand); font-weight:600}
+.stat{display:flex; align-items:baseline; gap:5px; font-size:12px; color:#9fb6cc}
+.stat b{font-size:16px; color:#fff; font-weight:600; font-variant-numeric:tabular-nums}
+.stat i{font-style:normal; font-size:11px; color:#7c93a9}
+
+/* ===== 主体 ===== */
+.wrap{
+  display:grid; grid-template-columns:minmax(320px,1fr) minmax(360px,480px);
+  gap:18px; padding:18px 22px 40px; max-width:1240px; margin:0 auto;
+  align-items:start;
+}
+.stage{
+  background:var(--card); border-radius:14px; border:1px solid var(--line);
+  overflow:hidden; position:sticky; top:78px;
+  box-shadow:0 1px 3px rgba(13,27,42,.05);
+}
+.stage-inner svg{display:block; width:100%; height:auto}
+.stage-cap{
+  padding:9px 16px; font-size:12px; color:var(--muted);
+  border-top:1px solid var(--line); background:#fafbfc;
+}
+.side{display:flex; flex-direction:column; gap:14px}
+
+.card{
+  background:var(--card); border:1px solid var(--line); border-radius:14px;
+  box-shadow:0 1px 3px rgba(13,27,42,.05);
+}
+.step{padding:18px 18px 16px}
+.step-head{display:flex; gap:12px; align-items:flex-start; margin-bottom:12px}
+.step-no{
+  flex:0 0 auto; width:34px; height:34px; border-radius:9px;
+  background:#eef3f8; color:var(--brand2); font-weight:700; font-size:13px;
+  display:flex; align-items:center; justify-content:center;
+  font-variant-numeric:tabular-nums;
+}
+.step-head h2{font-size:15.5px; font-weight:600; letter-spacing:.2px}
+.step-head p{font-size:12.5px; color:var(--muted); margin-top:2px}
+.teach{
+  font-size:12.5px; color:#6b5320; background:#fdf6e7; border:1px solid #f0e0bd;
+  border-radius:9px; padding:9px 12px; margin-bottom:12px;
+}
+.teach.hidden{display:none}
+.teach b{color:#8a6512}
+
+.action{display:flex; flex-direction:column; gap:10px}
+.choices{display:flex; flex-direction:column; gap:8px}
+.choice{
+  display:flex; gap:10px; align-items:flex-start; text-align:left;
+  border:1px solid var(--line); background:#fff; border-radius:10px;
+  padding:11px 13px; cursor:pointer; font-size:13.5px; color:var(--ink2);
+  transition:border-color .15s, background .15s, transform .1s;
+}
+.choice:hover:not(:disabled){border-color:#b9cade; background:#f8fafc}
+.choice:disabled{cursor:default}
+.choice .k{
+  flex:0 0 auto; width:20px; height:20px; border-radius:5px; background:#eef3f8;
+  color:#6f849a; font-size:11px; font-weight:700; display:flex;
+  align-items:center; justify-content:center; margin-top:1px;
+}
+.choice.ok{border-color:#9ed0b8; background:#f1f9f5}
+.choice.ok .k{background:var(--ok); color:#fff}
+.choice.bad{border-color:#e5b0a8; background:#fcf2f0}
+.choice.bad .k{background:var(--bad); color:#fff}
+.choice.dim{opacity:.55}
+
+.chips{display:flex; flex-wrap:wrap; gap:8px}
+.chip{
+  border:1px solid var(--line); background:#fff; border-radius:20px;
+  padding:7px 15px; cursor:pointer; font-size:13px; color:var(--ink2);
+  transition:all .15s;
+}
+.chip:hover{border-color:#b9cade}
+.chip.on{background:var(--brand); border-color:var(--brand); color:#fff}
+.chip.ok{border-color:#9ed0b8; background:#eaf6f0; color:#14664a}
+.chip.bad{border-color:#e5b0a8; background:#fbeeec; color:#8f2a1c}
+
+.btn{
+  border:1px solid var(--line); background:#fff; color:var(--ink2);
+  border-radius:9px; padding:10px 18px; font-size:13.5px; cursor:pointer;
+  transition:all .15s; align-self:flex-start;
+}
+.btn:hover{border-color:#b9cade; background:#f8fafc}
+.btn.primary{background:var(--brand); border-color:var(--brand); color:#fff; font-weight:500}
+.btn.primary:hover{background:var(--brand2); border-color:var(--brand2)}
+.btn:disabled{opacity:.5; cursor:default}
+.nav{margin-top:4px}
+
+.feedback{
+  margin-top:12px; border-radius:10px; padding:11px 13px; font-size:13px;
+  border:1px solid var(--line); background:#f8fafc; color:var(--ink2);
+}
+.feedback.hidden{display:none}
+.feedback.good{border-color:#9ed0b8; background:#f1f9f5; color:#14664a}
+.feedback.bad{border-color:#e5b0a8; background:#fcf2f0; color:#8f2a1c}
+.feedback.warn{border-color:#f0e0bd; background:#fdf8ec; color:#7a5b12}
+.feedback b{font-weight:600}
+.feedback .pts{float:right; font-weight:700; font-variant-numeric:tabular-nums}
+
+/* ===== 下尺小游戏 ===== */
+.meters{display:flex; gap:10px; margin-bottom:10px}
+.meters > div{
+  flex:1; background:#f6f9fc; border:1px solid var(--line); border-radius:10px;
+  padding:9px 12px;
+}
+.meters span{display:block; font-size:11px; color:var(--muted); letter-spacing:.3px}
+.meters b{font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; color:var(--brand)}
+.meters i{font-style:normal; font-size:11px; color:var(--muted); margin-left:3px}
+.gbar{position:relative; height:10px; border-radius:6px; background:#e8edf3; overflow:hidden; margin-bottom:14px}
+.gfill{height:100%; width:0%; background:var(--ok); transition:width .08s linear, background .2s}
+.gmark{position:absolute; top:-2px; bottom:-2px; left:41.6%; width:2px; background:#b93a2b}
+.slabel{display:block; font-size:12px; color:var(--muted); margin-bottom:6px}
+input[type=range]{
+  width:100%; accent-color:var(--brand); margin:0 0 10px;
+}
+.tip{font-size:12px; color:var(--muted); background:#f6f9fc; border-radius:8px; padding:8px 11px}
+
+/* ===== 读数尺 ===== */
+.rulerbox{display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap}
+.rulerbox svg{flex:0 0 auto; background:#fff; border:1px solid var(--line); border-radius:9px}
+.field{display:flex; flex-direction:column; gap:6px; flex:1 1 160px; min-width:160px}
+.field label{font-size:12px; color:var(--muted)}
+.field .row{display:flex; gap:8px; align-items:center}
+input[type=text],input[type=number]{
+  flex:1; min-width:0; border:1px solid var(--line); border-radius:9px;
+  padding:9px 12px; font-size:15px; color:var(--ink);
+  font-variant-numeric:tabular-nums; outline:none; background:#fff;
+}
+input:focus{border-color:var(--brand2); box-shadow:0 0 0 3px rgba(26,92,143,.1)}
+.unit{font-size:12px; color:var(--muted)}
+.readonly{background:#f4f6f9; color:var(--ink2)}
+
+/* ===== 日志 ===== */
+.logcard{padding:14px 16px 8px}
+.log-head{font-size:12px; color:var(--muted); letter-spacing:.5px; margin-bottom:8px; font-weight:600}
+.log{max-height:240px; overflow:auto; display:flex; flex-direction:column; gap:1px}
+.lrow{display:flex; gap:9px; align-items:baseline; font-size:12.5px; padding:5px 0; border-bottom:1px dashed #eef1f5}
+.lrow:last-child{border-bottom:0}
+.lrow .dot{width:6px; height:6px; border-radius:50%; flex:0 0 auto; margin-top:6px}
+.dot.g{background:var(--ok)} .dot.r{background:var(--bad)} .dot.y{background:var(--warn)}
+.lrow .nm{flex:1; color:var(--ink2); min-width:0}
+.lrow .sc{font-variant-numeric:tabular-nums; font-weight:600; font-size:12px; color:var(--muted)}
+.lrow .sc.full{color:var(--ok)}
+.lrow .sc.zero{color:var(--bad)}
+.log-empty{font-size:12.5px; color:#a8b3c0; padding:8px 0}
+
+/* ===== 报告 ===== */
+.overlay{
+  position:fixed; inset:0; background:rgba(13,27,42,.55); z-index:50;
+  display:flex; align-items:center; justify-content:center; padding:24px;
+  backdrop-filter:blur(3px);
+}
+.overlay.hidden{display:none}
+.report{
+  background:#fff; border-radius:16px; width:min(720px,100%); max-height:88vh;
+  overflow:auto; box-shadow:0 24px 60px rgba(13,27,42,.3);
+}
+.rhead{padding:26px 30px 20px; border-bottom:1px solid var(--line); display:flex; gap:22px; align-items:center}
+.ring{flex:0 0 auto; width:104px; height:104px; position:relative}
+.ring svg{transform:rotate(-90deg)}
+.ring .num{
+  position:absolute; inset:0; display:flex; flex-direction:column;
+  align-items:center; justify-content:center;
+}
+.ring .num b{font-size:30px; font-weight:700; letter-spacing:-1px; line-height:1}
+.ring .num span{font-size:10.5px; color:var(--muted); letter-spacing:1px}
+.rhead h3{font-size:17px; font-weight:600}
+.rhead p{font-size:12.5px; color:var(--muted); margin-top:3px}
+.verdict{
+  display:inline-block; font-size:12px; padding:3px 10px; border-radius:6px;
+  margin-top:8px; font-weight:600;
+}
+.verdict.pass{background:#eaf6f0; color:#14664a}
+.verdict.fail{background:#fbeeec; color:#8f2a1c}
+.rbody{padding:20px 30px 28px}
+.grp{font-size:12.5px; color:var(--muted); letter-spacing:1px; margin:16px 0 7px; font-weight:600}
+.grp:first-child{margin-top:0}
+.tbl{width:100%; border-collapse:collapse; font-size:13px}
+.tbl td{padding:6px 0; border-bottom:1px solid #f2f5f8; vertical-align:top}
+.tbl td.n{color:var(--ink2)}
+.tbl td.s{text-align:right; width:74px; font-variant-numeric:tabular-nums; font-weight:600; color:var(--ink)}
+.tbl td.s.low{color:var(--bad)}
+.tbl td.nt{width:100%; font-size:12.5px; color:var(--muted); display:block; padding-top:1px}
+.major{
+  margin-top:18px; background:#fcf2f0; border:1px solid #e5b0a8;
+  border-radius:10px; padding:12px 15px; font-size:12.5px; color:#8f2a1c;
+}
+.major b{display:block; margin-bottom:4px}
+.major ul{margin:0; padding-left:18px}
+.rfoot{padding:0 30px 26px; display:flex; gap:10px}
+/* ===== 右栏字号微调 ===== */
+.wrap{grid-template-columns:minmax(320px,1fr) minmax(380px,520px); max-width:1300px}
+.side .step-head h2{font-size:17px}
+.side .step-head p{font-size:13.5px}
+.side .step-no{font-size:14px; width:36px; height:36px}
+.side .teach{font-size:13.5px; line-height:1.65}
+.side .choice{font-size:15px; line-height:1.55; padding:12px 14px}
+.side .choice .k{font-size:12px; width:21px; height:21px}
+.side .chip{font-size:14.5px; padding:8px 16px}
+.side .btn{font-size:14.5px; padding:11px 20px}
+.side .feedback{font-size:14px; line-height:1.6}
+.side .meters span,.side .meters i{font-size:12px}
+.side .meters b{font-size:24px}
+.side .slabel{font-size:13px}
+.side .tip{font-size:13px; line-height:1.6}
+.side .field label{font-size:13px}
+.side input[type=text],.side input[type=number]{font-size:16.5px}
+.side .unit{font-size:13px}
+.side .log-head{font-size:12.5px}
+.side .lrow{font-size:13.5px}
+.side .lrow .sc{font-size:13px}
+.side .log-empty{font-size:13.5px}
+.side .hintline{font-size:13px}
+.side .datatbl{font-size:14px}
+
+/* ===== 右栏字号第二轮放大（反馈区 / 操作记录 / 报告） ===== */
+.side .feedback{font-size:15.5px; line-height:1.72; padding:14px 16px}
+.side .feedback .pts{font-size:16px}
+.side .log-head{font-size:14px; letter-spacing:.4px; margin-bottom:10px}
+.side .lrow{font-size:14.5px; padding:7px 0; gap:10px}
+.side .lrow .sc{font-size:14px}
+.side .lrow .nm span{font-size:14.5px; color:#8b98a8; line-height:1.55; display:inline-block; margin-top:2px}
+.side .log-empty{font-size:14.5px; padding:10px 0}
+.side .log{max-height:300px}
+.side .btn{font-size:15.5px; padding:12px 22px}
+.side .card.step{padding:20px 20px 18px}
+.tbl{font-size:14px}
+.tbl td.nt{font-size:12.5px}
+.rhead p{font-size:13.5px}
+.grp{font-size:12.5px}
+
+/* ===== 操作记录第三轮放大 ===== */
+.side .log-head{font-size:15.5px; color:var(--ink2); letter-spacing:.6px; font-weight:700; margin-bottom:12px}
+.side .lrow{font-size:16px; padding:10px 0; gap:11px}
+.side .lrow .nm{font-size:16px; line-height:1.5}
+.side .lrow .nt2{font-size:14.5px; color:#8b98a8; line-height:1.55; display:inline-block; margin-top:2px}
+.side .lrow .sc{font-size:15.5px}
+.side .log{max-height:340px}
+.side .log-empty{font-size:15.5px; padding:12px 0}
+
+</style>
+</head>
+<body>
+
+<header class="hdr">
+  <div class="brand">
+    <div class="logo">航油</div>
+    <div>
+      <h1>油品密度测量实操模拟</h1>
+      <p>航空油料储运员 · 操作技能练习（五级 2.10.2）</p>
+    </div>
+  </div>
+  <div class="hdr-right">
+    <div class="mode">
+      <button data-mode="practice" class="on">练习模式</button>
+      <button data-mode="teach">教学模式</button>
+    </div>
+    <div class="stat"><span>用时</span><b id="timer">00:00</b></div>
+    <div class="stat"><span>得分</span><b id="liveScore">0</b><i>/100</i></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="stage">
+    <div class="stage-inner" id="scene"></div>
+    <div class="stage-cap" id="sceneCap">罐区</div>
+  </section>
+
+  <section class="side">
+    <div class="card step">
+      <div class="step-head">
+        <span class="step-no" id="stepNo">01</span>
+        <div style="min-width:0">
+          <h2 id="stepTitle"></h2>
+          <p id="stepDesc"></p>
+        </div>
+      </div>
+      <div id="teachHint" class="teach hidden"></div>
+      <div id="action" class="action"></div>
+      <div id="feedback" class="feedback hidden"></div>
+    </div>
+
+    <div class="card logcard">
+      <div class="log-head">操作记录 / 评分依据</div>
+      <div id="log" class="log"><div class="log-empty">尚未开始操作</div></div>
+    </div>
+  </section>
+</main>
+
+<div id="overlay" class="overlay hidden"><div class="report" id="report"></div></div>
+
+<script>
+/* =========================================================
+   1. 评分项配置
+   ========================================================= */
+const ITEMS = {
+  ppe:       {max:6, group:'一、准备与器具',     name:'穿戴防护用品'},
+  hydrometer:{max:5, group:'一、准备与器具',     name:'密度计选用与检查'},
+  cylinder:  {max:5, group:'一、准备与器具',     name:'量筒选用'},
+  thermo:    {max:4, group:'一、准备与器具',     name:'温度计选用'},
+  sample:    {max:8, group:'二、取样与试样处理', name:'代表性油样采集'},
+  mix:       {max:5, group:'二、取样与试样处理', name:'试样混匀'},
+  pour:      {max:6, group:'二、取样与试样处理', name:'试样转移'},
+  level:     {max:6, group:'二、取样与试样处理', name:'量筒放置'},
+  temp:      {max:5, group:'三、密度测定',       name:'温度计使用'},
+  insert:    {max:8, group:'三、密度测定',       name:'密度计放入方式'},
+  float:     {max:6, group:'三、密度测定',       name:'密度计自由漂浮'},
+  settle:    {max:4, group:'三、密度测定',       name:'静置稳定'},
+  read:      {max:8, group:'三、密度测定',       name:'视密度读数'},
+  second:    {max:4, group:'三、密度测定',       name:'平行测定'},
+  diff:      {max:6, group:'四、计算与记录',     name:'差值判断与取值'},
+  convert:   {max:8, group:'四、计算与记录',     name:'换算 20℃ 标准密度'},
+  record:    {max:3, group:'四、计算与记录',     name:'结果记录'},
+  clean:     {max:3, group:'四、计算与记录',     name:'器具清洗收尾'}
+};
+
+/* 每次随机的试样条件 */
+const RUN = (function(){
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const tank  = pick(['T-01', 'T-02', 'T-03']);
+  const t     = pick([18.5, 21.0, 23.5, 26.0, 28.5]);
+  const rhoT  = pick([788.0, 792.5, 796.0, 799.5, 803.0]);
+  const d2    = pick([0.2, 0.3, 0.4]);
+  const avg   = +(rhoT + d2 / 2).toFixed(2);
+  const alpha = 0.65;
+  const rho20 = +(avg + (t - 20) * alpha).toFixed(1);
+  return {
+    tank: tank, t: t, rhoT: rhoT, rhoT2: +(rhoT + d2).toFixed(1),
+    d2: d2, avg: avg, alpha: alpha, rho20: rho20, brand: '3 号喷气燃料'
+  };
+})();
+
+/* 选项随机排序 */
+function shuffle(a){
+  const r = a.slice();
+  for(let i = r.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = r[i]; r[i] = r[j]; r[j] = t;
+  }
+  return r;
+}
+
+/* 选择题通用渲染 */
+function choiceStep(el, list, onJudge){
+  const items = shuffle(list);
+  const box = document.createElement('div');
+  box.className = 'choices';
+  items.forEach((o, i) => {
+    const b = document.createElement('button');
+    b.className = 'choice';
+    b.innerHTML = '<span class="k">' + (i + 1) + '</span><span class="t">' + o.t + '</span>';
+    b.onclick = () => {
+      if(answered) return;
+      answered = true;
+      [...box.children].forEach(x => x.disabled = true);
+      if(o.ok) b.classList.add('ok');
+      else {
+        b.classList.add('bad');
+        items.forEach((oo, j) => { if(oo.ok) box.children[j].classList.add('ok'); });
+      }
+      onJudge(o);
+    };
+    box.appendChild(b);
+  });
+  el.appendChild(box);
+  return box;
+}
+
+/* =========================================================
+   2. 状态与工具
+   ========================================================= */
+const S = {mode:'practice', idx:0, earned:{}, logs:[], major:[], finished:false};
+let answered = false;
+let nextShown = false;
+let timerId = null;
+
+const $ = s => document.querySelector(s);
+
+function award(item, ratio, note){
+  const it = ITEMS[item];
+  const pts = Math.max(0, Math.min(it.max, Math.round(it.max * ratio * 10) / 10));
+  S.earned[item] = pts;
+  S.logs.push({name:it.name, got:pts, max:it.max, note:note});
+  renderLog();
+  updateScore();
+  return pts;
+}
+
+function renderLog(){
+  const box = $('#log');
+  if(!S.logs.length){ box.innerHTML = '<div class="log-empty">尚未开始操作</div>'; return; }
+  box.innerHTML = S.logs.map(l => {
+    const cls = l.got >= l.max ? 'g' : (l.got <= 0 ? 'r' : 'y');
+    const sc = l.got >= l.max ? 'full' : (l.got <= 0 ? 'zero' : '');
+    return '<div class="lrow"><span class="dot ' + cls + '"></span>' +
+      '<span class="nm">' + l.name + '<br><span class="nt2">' + l.note + '</span></span>' +
+      '<span class="sc ' + sc + '">' + l.got + '/' + l.max + '</span></div>';
+  }).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+function updateScore(){
+  const t = Object.values(S.earned).reduce((a, b) => a + b, 0);
+  $('#liveScore').textContent = Math.round(t);
+}
+
+function feedback(kind, html){
+  const f = $('#feedback');
+  f.className = 'feedback ' + kind;
+  f.innerHTML = html;
+}
+
+function afterAnswer(){
+  if(nextShown) return;
+  nextShown = true;
+  const n = document.createElement('div');
+  n.className = 'nav';
+  const b = document.createElement('button');
+  b.className = 'btn primary';
+  b.textContent = (S.idx === STEPS.length - 1) ? '提交并评分' : '下一步 →';
+  b.onclick = nextStep;
+  n.appendChild(b);
+  $('#action').appendChild(n);
+}
+
+function nextStep(){
+  S.idx++;
+  if(S.idx >= STEPS.length) finish();
+  else showStep();
+}
+
+function setScene(kind){
+  if(kind === 'cyl'){
+    $('#scene').innerHTML = scCyl();
+    $('#sceneCap').textContent = '密度计刻度放大视图（示意）';
+  } else if(kind === 'lab'){
+    $('#scene').innerHTML = scLab();
+    $('#sceneCap').textContent = '油品分析实验室 · 密度测定（密度计法）';
+  } else {
+    $('#scene').innerHTML = scYard();
+    $('#sceneCap').textContent = '油库罐区 · ' + RUN.tank + ' 为本次取样罐';
+  }
+}
+
+/* =========================================================
+   3. 场景 SVG
+   ========================================================= */
+function scYard(){
+  let s = '';
+  const xs = [50, 190, 330], ids = [RUN.tank, 'T-02', 'T-05'];
+  xs.forEach((x, i) => {
+    const hl = (i === 0);
+    s += '<g>' +
+      '<rect x="' + x + '" y="120" width="100" height="200" rx="8" fill="' + (hl ? '#fff8ec' : '#f8fafc') + '" stroke="' + (hl ? '#b3760f' : '#33485c') + '" stroke-width="' + (hl ? 2.6 : 1.8) + '"/>' +
+      '<ellipse cx="' + (x + 50) + '" cy="120" rx="50" ry="13" fill="' + (hl ? '#fdf0d8' : '#eef3f8') + '" stroke="' + (hl ? '#b3760f' : '#33485c') + '" stroke-width="1.8"/>' +
+      '<rect x="' + (x + 2) + '" y="232" width="96" height="86" fill="#d99a3c" opacity="0.5"/>' +
+      '<line x1="' + x + '" y1="232" x2="' + (x + 100) + '" y2="232" stroke="#b3760f" stroke-width="1.4"/>' +
+      '<text x="' + (x + 50) + '" y="342" font-size="13" fill="#3b4a5a" text-anchor="middle" font-weight="600">' + ids[i] + '</text>' +
+      (hl ? '<text x="' + (x + 50) + '" y="362" font-size="11.5" fill="#b3760f" text-anchor="middle">取样罐</text>' : '') +
+    '</g>';
+  });
+  s += '<text x="240" y="46" font-size="13.5" fill="#7b8898" text-anchor="middle">油库罐区 · 立式拱顶罐</text>';
+  s += '<text x="240" y="72" font-size="12" fill="#a8b3c0" text-anchor="middle">' + RUN.brand + ' · 需从 ' + RUN.tank + ' 取代表性油样</text>';
+  return '<svg viewBox="0 0 480 400">' + s + '</svg>';
+}
+
+function scLab(){
+  let s = '';
+  s += '<rect x="0" y="250" width="480" height="16" fill="#d9e0e8"/>';
+  s += '<rect x="0" y="266" width="480" height="66" fill="#eef2f6"/>';
+  /* 量筒 */
+  s += '<rect x="150" y="88" width="76" height="162" rx="6" fill="#eef7fd" stroke="#5c7a94" stroke-width="2"/>';
+  s += '<rect x="152" y="150" width="72" height="98" fill="#e8d9a8" opacity="0.8"/>';
+  s += '<line x1="152" y1="150" x2="224" y2="150" stroke="#b3760f" stroke-width="1.6"/>';
+  s += '<text x="188" y="282" font-size="11.5" fill="#7b8898" text-anchor="middle">量筒 500 mL</text>';
+  /* 密度计 */
+  s += '<rect x="182" y="54" width="12" height="126" rx="5" fill="#f6fafd" stroke="#5c7a94" stroke-width="1.6"/>';
+  s += '<circle cx="188" cy="192" r="16" fill="#f6fafd" stroke="#5c7a94" stroke-width="1.6"/>';
+  s += '<line x1="184" y1="70" x2="192" y2="70" stroke="#5c7a94" stroke-width="1"/>';
+  s += '<line x1="184" y1="86" x2="192" y2="86" stroke="#5c7a94" stroke-width="1"/>';
+  s += '<line x1="184" y1="102" x2="192" y2="102" stroke="#5c7a94" stroke-width="1"/>';
+  s += '<text x="204" y="48" font-size="11.5" fill="#3b4a5a">密度计</text>';
+  /* 温度计 */
+  s += '<rect x="300" y="106" width="7" height="136" rx="3.5" fill="#fff" stroke="#5c7a94" stroke-width="1.4"/>';
+  s += '<circle cx="303.5" cy="246" r="8" fill="#c94b3a"/>';
+  s += '<line x1="308" y1="150" x2="313" y2="150" stroke="#8ca0b3" stroke-width="1"/>';
+  s += '<line x1="308" y1="170" x2="313" y2="170" stroke="#8ca0b3" stroke-width="1"/>';
+  s += '<line x1="308" y1="190" x2="313" y2="190" stroke="#8ca0b3" stroke-width="1"/>';
+  s += '<text x="318" y="118" font-size="11.5" fill="#3b4a5a">温度计</text>';
+  /* 试样瓶 */
+  s += '<rect x="58" y="178" width="56" height="72" rx="6" fill="#f4e6c8" stroke="#8a6512" stroke-width="1.8"/>';
+  s += '<rect x="70" y="164" width="32" height="16" rx="3" fill="#e6d3a8" stroke="#8a6512" stroke-width="1.4"/>';
+  s += '<text x="86" y="282" font-size="11.5" fill="#7b8898" text-anchor="middle">试样</text>';
+  s += '<text x="240" y="34" font-size="13.5" fill="#7b8898" text-anchor="middle">油品分析实验室 · 密度测定（密度计法）</text>';
+  return '<svg viewBox="0 0 480 340">' + s + '</svg>';
+}
+
+function scCyl(){
+  const base = Math.floor(RUN.rhoT * 2) / 2 - 1.5;
+  const span = 3.0;
+  const X0 = 62, X1 = 420, W = X1 - X0;
+  const x = r => X0 + (r - base) / span * W;
+  let s = '';
+  s += '<rect x="' + X0 + '" y="120" width="' + W + '" height="34" fill="#eef7fd" stroke="#5c7a94" stroke-width="1.6"/>';
+  for(let i = 0; i <= 6; i++){
+    const r = base + i * 0.5;
+    const px = x(r);
+    const major = Math.abs(r - Math.round(r)) < 1e-6;
+    s += '<line x1="' + px.toFixed(1) + '" y1="120" x2="' + px.toFixed(1) + '" y2="' + (major ? 139 : 131) + '" stroke="#3b4a5a" stroke-width="' + (major ? 1.6 : 1) + '"/>';
+    if(major) s += '<text x="' + px.toFixed(1) + '" y="112" font-size="12.5" fill="#3b4a5a" text-anchor="middle" font-weight="600">' + r.toFixed(1) + '</text>';
+  }
+  s += '<text x="' + (X0 - 8) + '" y="141" font-size="11.5" fill="#7b8898" text-anchor="end">kg/m³</text>';
+  const px = x(RUN.rhoT);
+  s += '<path d="M ' + (px - 15).toFixed(1) + ' 154 Q ' + px.toFixed(1) + ' 169 ' + (px + 15).toFixed(1) + ' 154" fill="none" stroke="#c8811a" stroke-width="2.4"/>';
+  s += '<line x1="' + px.toFixed(1) + '" y1="169" x2="' + px.toFixed(1) + '" y2="212" stroke="#c8811a" stroke-width="1.2" stroke-dasharray="4 4"/>';
+  s += '<text x="' + px.toFixed(1) + '" y="230" font-size="12" fill="#b3760f" text-anchor="middle">液面（弯月面）</text>';
+  s += '<text x="240" y="44" font-size="13.5" fill="#7b8898" text-anchor="middle">密度计刻度放大视图 · 透明液体</text>';
+  s += '<text x="240" y="272" font-size="12" fill="#a8b3c0" text-anchor="middle">刻度分度 0.5 kg/m³，读至 0.1 kg/m³</text>';
+  return '<svg viewBox="0 0 480 290">' + s + '</svg>';
+}
+
+/* =========================================================
+   4. 步骤定义
+   ========================================================= */
+const STEPS = [
+  {t:'穿戴防护用品', d:'进入罐区取样前按作业要求穿戴劳动防护用品。', s:'yard', r:'ppe',
+   ref:'防静电工作服、防静电工作鞋、安全帽为罐区作业基本配置；化纤衣物易积聚静电，严禁穿戴。'},
+
+  {t:'密度计选用与检查', d:'从器具柜选取本次测定用石油密度计，勾选应做的检查项。', s:'lab', r:'hydrometer',
+   ref:'检查检定有效期、玻璃有无裂纹、刻度是否清晰、量程是否覆盖被测密度（780～820 kg/m³）、分度不大于 0.5 kg/m³。'},
+
+  {t:'量筒选用', d:'密度计必须配用合适的内径量筒。', s:'lab', r:'cylinder',
+   ref:'量筒内径应比密度计外径大 25 mm 以上，容积 500 mL 或 1000 mL，筒壁清洁干燥。'},
+
+  {t:'温度计选用', d:'测定试样温度需专用温度计。', s:'lab', r:'thermo',
+   ref:'温度计分度值不大于 0.2 ℃，量程覆盖 0～50 ℃，且与密度计同时检定合格。'},
+
+  {t:'采集代表性油样', d:'从 ' + RUN.tank + ' 取 ' + RUN.brand + ' 试样。', s:'yard', r:'sample',
+   ref:'按上、中、下（1/6、1/2、5/6）三点等量取样后混合，才能代表罐内整体油品；只取上层会偏高。'},
+
+  {t:'试样混匀', d:'试样取回实验室后处理。', s:'lab', r:'mix',
+   ref:'缓慢摇匀使油样均匀，避免剧烈摇晃产生气泡；试样温度应接近室温并稳定。'},
+
+  {t:'试样转移', d:'将试样装入量筒。', s:'lab', r:'pour',
+   ref:'沿量筒壁缓慢倒入，防止产生气泡和飞溅；液面高度以密度计放入后能自由漂浮且不溢出为准。'},
+
+  {t:'量筒放置', d:'量筒就位，准备测定。', s:'lab', r:'level',
+   ref:'放在水平、稳固的台面上，避开风口和阳光直射，避免温度波动影响读数。'},
+
+  {t:'温度计使用', d:'测定试样温度。', s:'lab', r:'temp',
+   ref:'温度计感温泡全部浸入试样中部，不触筒壁和筒底，待示值稳定后读数，读至 0.1 ℃。'},
+
+  {t:'放入密度计', d:'将密度计放入量筒。', s:'lab', r:'insert',
+   ref:'手握密度计上端缓慢放入，待其接近平衡再松手，禁止直接投入或松手后仍扶持。'},
+
+  {t:'确认自由漂浮', d:'密度计已在试样中。', s:'cyl', r:'float',
+   ref:'密度计应自由漂浮，不得贴筒壁、不得触筒底，干管露出液面部分不得沾油。'},
+
+  {t:'静置稳定', d:'读数前的等待。', s:'cyl', r:'settle',
+   ref:'静置约 1 min，待气泡消失、密度计停止摆动后读数；弯月面周围有气泡须重新测定。'},
+
+  {t:'读取视密度', d:'密度计已稳定，读取示值。', s:'cyl', r:'read',
+   ref:'透明液体按弯月面下缘读数，视线与液面齐平，读至 0.1 kg/m³。'},
+
+  {t:'平行测定', d:'第一次测定完成，进行第二次。', s:'cyl', r:'second',
+   ref:'同一试样、相同条件下再测一次，取两次结果的算术平均值；不必重新取样。'},
+
+  {t:'差值判断与取值', d:'两次读数已得到，确定最终视密度。', s:'cyl', r:'diff',
+   ref:'两次测定差值不大于 0.5 kg/m³ 时取算术平均；超过 0.5 kg/m³ 必须重新测定。'},
+
+  {t:'换算标准密度', d:'将视密度换算为 20 ℃ 标准密度。', s:'cyl', r:'convert',
+   ref:'按 ρ20 = ρt + (t − 20) × 0.65 换算，结果保留 1 位小数。'},
+
+  {t:'填写记录', d:'按测定结果填写记录。', s:'lab', r:'record',
+   ref:'记录应包含油品牌号、罐号、测定温度、视密度、标准密度，结果保留 1 位小数。'},
+
+  {t:'清洗器具收尾', d:'测定结束，处理器具。', s:'lab', r:'clean',
+   ref:'密度计用溶剂洗净、晾干后放入盒中；量筒清洗干燥，不得残留油污影响下次测定。'}
+];
+
+/* =========================================================
+   5. 各步骤交互
+   ========================================================= */
+const R = {};
+
+/* 1 防护用品 */
+R.ppe = function(el){
+  const opts = shuffle([
+    {t:'防静电工作服', ok:true},
+    {t:'防静电工作鞋', ok:true},
+    {t:'安全帽', ok:true},
+    {t:'化纤运动外套', ok:false, why:'化纤易积聚静电，罐区严禁'},
+    {t:'普通运动鞋', ok:false, why:'无防静电功能，易产生静电火花'},
+    {t:'化纤针织手套', ok:false, why:'化纤材质，不适用于防爆区域'}
+  ]);
+  const box = document.createElement('div');
+  box.className = 'chips';
+  const chosen = new Set();
+  opts.forEach(o => {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.textContent = o.t;
+    b.onclick = () => {
+      if(answered) return;
+      if(chosen.has(o)){ chosen.delete(o); b.classList.remove('on'); }
+      else { chosen.add(o); b.classList.add('on'); }
+    };
+    box.appendChild(b);
+  });
+  el.appendChild(box);
+
+  const sub = document.createElement('button');
+  sub.className = 'btn primary';
+  sub.textContent = '完成穿戴';
+  sub.onclick = () => {
+    if(answered || chosen.size === 0) return;
+    answered = true;
+    let c = 0, w = 0;
+    chosen.forEach(o => o.ok ? c++ : w++);
+    const ratio = Math.max(0, (c - w) / 3);
+    award('ppe', ratio, '选对 ' + c + ' 项、误选 ' + w + ' 项');
+    feedback(ratio >= 1 ? 'good' : (ratio > 0 ? 'warn' : 'bad'),
+      ratio >= 1 ? '<b>正确</b> 防静电工作服、工作鞋、安全帽为罐区取样基本配置。'
+                 : '<b>需注意</b> 罐区必须全套装防静电劳保用品，化纤衣物与普通鞋禁止进入。');
+    afterAnswer();
+  };
+  el.appendChild(sub);
+};
+
+/* 2 密度计检查（多选） */
+R.hydrometer = function(el){
+  const opts = shuffle([
+    {t:'检定证书在有效期内', ok:true},
+    {t:'玻璃无裂纹、无破损', ok:true},
+    {t:'刻度清晰、分度为 0.5 kg/m³', ok:true},
+    {t:'量程覆盖 780～820 kg/m³', ok:true},
+    {t:'用酒精擦拭后立即放入试样', ok:false, why:'溶剂未挥发会改变试样密度，须晾干'},
+    {t:'握住干管下端（球部）取放', ok:false, why:'球部沾油污手印会影响读数与漂浮'}
+  ]);
+  const box = document.createElement('div');
+  box.className = 'chips';
+  const chosen = new Set();
+  opts.forEach(o => {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.textContent = o.t;
+    b.onclick = () => {
+      if(answered) return;
+      if(chosen.has(o)){ chosen.delete(o); b.classList.remove('on'); }
+      else { chosen.add(o); b.classList.add('on'); }
+    };
+    box.appendChild(b);
+  });
+  el.appendChild(box);
+
+  const sub = document.createElement('button');
+  sub.className = 'btn primary';
+  sub.textContent = '完成检查';
+  sub.onclick = () => {
+    if(answered || chosen.size === 0) return;
+    answered = true;
+    let c = 0, w = 0;
+    chosen.forEach(o => o.ok ? c++ : w++);
+    const ratio = Math.max(0, (c - w) / 4);
+    award('hydrometer', ratio, '选对 ' + c + ' 项、误选 ' + w + ' 项');
+    feedback(ratio >= 1 ? 'good' : (ratio > 0 ? 'warn' : 'bad'),
+      ratio >= 1 ? '<b>正确</b> 四项检查齐备：检定有效期、无破损、刻度和分度、量程覆盖。'
+                 : '<b>需注意</b> 密度计四项必查，且擦拭后必须晾干才能放入试样。');
+    afterAnswer();
+  };
+  el.appendChild(sub);
+};
+
+/* 3 量筒选用 */
+R.cylinder = function(el){
+  choiceStep(el, [
+    {t:'500 mL 量筒，内径比密度计外径大 25 mm 以上，洁净干燥', ok:true,
+     why:'内径足够才能保证密度计自由漂浮不贴壁，容积足够保证漂浮时液体不溢出。'},
+    {t:'100 mL 量筒，口径小、省试样', ok:false,
+     why:'量筒内径过小，密度计会贴壁，读数不准且液面上升溢流。'},
+    {t:'500 mL 量筒，筒壁有细小裂纹但可盛液', ok:false,
+     why:'有裂纹量筒在试样温度变化或碰撞时可能破裂，且刻度基准不可靠。'},
+    {t:'500 mL 量筒，内壁残留上次测定的油膜', ok:false,
+     why:'残留油膜会污染试样并影响弯月面形状，必须洗净干燥。'}
+  ], o => {
+    award('cylinder', o.ok ? 1 : 0, o.ok ? '选用 500 mL 洁净量筒' : '量筒选用不当');
+    feedback(o.ok ? 'good' : 'bad', (o.ok ? '<b>正确</b> ' : '<b>错误</b> ') + o.why);
+    afterAnswer();
+  });
+};
+
+/* 4 温度计选用 */
+R.thermo = function(el){
+  choiceStep(el, [
+    {t:'分度 0.2 ℃、量程 0～50 ℃ 的玻璃温度计', ok:true,
+     why:'测定温度要参与标准密度换算，分度 0.2 ℃ 才能保证温度误差在允许范围内。'},
+    {t:'分度 1 ℃、量程 0～100 ℃ 的工业温度计', ok:false,
+     why:'分度 1 ℃ 精度不足，温度误差 1 ℃ 会带来约 0.65 kg/m³ 的密度偏差。'},
+    {t:'红外测温枪，读数快', ok:false,
+     why:'红外测温测的是表面温度，不能代表量筒内试样整体温度。'},
+    {t:'罐区在线测温系统的读数直接引用', ok:false,
+     why:'在线测温点位于罐内，与实验室量筒内试样温度不同，必须实测。'}
+  ], o => {
+    award('thermo', o.ok ? 1 : 0, o.ok ? '选用分度 0.2 ℃ 温度计' : '温度计选用不当');
+    feedback(o.ok ? 'good' : 'bad', (o.ok ? '<b>正确</b> ' : '<b>错误</b> ') + o.why);
+    afterAnswer();
+  });
+};
+
+/* 5 代表性取样 */
+R.sample = function(el){
+  choiceStep(el, [
+    {t:'按液面下 1/6、1/2、5/6 三点等量取样后混合', ok:true,
+     why:'三点等量混合才能代表罐内整体油品，这是获取代表性试样的基本要求。'},
+    {t:'只从罐上部取样，操作最方便', ok:false,
+     why:'上層油品温度、密度与整体存在差异，单一位置取样不具代表性。'},
+    {t:'从罐底排污口放样', ok:false,
+     why:'罐底放样带水杂，不能代表罐内油品，且放样易造成跑油。'},
+    {t:'从进油管线取样阀直接接一杯', ok:false,
+     why:'管线取样只反映瞬时流过的油品，静置罐内油品必须按三点取样。'}
+  ], o => {
+    award('sample', o.ok ? 1 : 0, o.ok ? '三点等量取样混合' : '取样位置不具代表性');
+    feedback(o.ok ? 'good' : 'bad', (o.ok ? '<b>正确</b> ' : '<b>错误</b> ') + o.why);
+    afterAnswer();
+  });
+};
+
+/* 6 试样混匀 */
+R.mix = function(el){
+  choiceStep(el, [
+    {t:'缓慢摇匀后静置，待试样温度接近室温', ok:true,
+     why:'缓慢混匀避免产生气泡，温度稳定后测定才能保证结果有效。'},
+    {t:'剧烈摇晃 30 秒使其充分混合', ok:false,
+     why:'剧烈摇晃会大量产生气泡，气泡附着在密度计上会造成读数偏低。'},
+    {t:'用玻璃棒快速搅拌', ok:false,
+     why:'搅拌同样引入气泡，且玻璃棒带出油样影响液面。'},
+    {t:'不混匀，直接倒出上层测定', ok:false,
+     why:'未混匀的试样上下密度不同，测得结果不能代表整体。'}
+  ], o => {
+    award('mix', o.ok ? 1 : 0, o.ok ? '缓慢摇匀并恒温' : '混匀方式不当');
+    feedback(o.ok ? 'good' : 'bad', (o.ok ? '<b>正确</b> ' : '<b>错误</b> ') + o.why);
+    afterAnswer();
+  });
+};
+
+/* 7 试样转移 */
+R.pour = function(el){
+  choiceStep(el, [
+    {t:'沿量筒内壁缓慢倒入，液面留出密度计漂浮所需空间', ok:true,
+     why:'沿壁缓倒不产生气泡；液面过高时密度计放入会溢流，过低则触底影响漂浮。'},
+    {t:'直接从瓶口快速倒入', ok:false,
+     why:'快速倾倒产生大量气泡和飞溅，气泡会附着密度计影响读数。'},
+    {t:'倒满至量筒口，确保密度计能浮起来', ok:false,
+     why:'液面过高，密度计放入后试样溢出，且溢出的油品污染台面。'},
+    {t:'倒入后立即放入密度计', ok:false,
+     why:'刚倒入的试样有气泡且温度未稳定，应立即静置待气泡消失。'}
+  ], o => {
+    award('pour', o.ok ? 1 : 0, o.ok ? '沿壁缓倒并控制液面' : '转移方式不当');
+    feedback(o.ok ? 'good' : 'bad', (o.ok ? '<b>正确</b> ' : '<b>错误</b> ') + o.why);
+    afterAnswer();
+  });
+};
+
+/* 8 量筒放置 */
+R.level = function(el){
+  choiceStep(el, [
+    {t:'放在水平稳固的实验台上，避开风口和阳光直射', ok:true,
+     why:'水平放置保证密度计垂直漂浮；避风避免摆动，避光避免温度变化。'},
+    {t:'放在通风橱出风口附近，气味小', ok:false,
+     why:'气流会使密度计摆动、试样温度波动，读数不稳定。'},
+    {t:'放在窗台上，光线好便于读数', ok:false,
+     why:'阳光直射会使试样局部升温，密度读数随时间漂移。'},
+    {t:'用手扶着量筒，随时调整', ok:false,
+     why:'手扶会使量筒倾斜并传导体温，破坏垂直漂浮状态。'}
+  ], o => {
+    award('level', o.ok ? 1 : 0, o.ok ? '水平、避风、避光放置' : '放置条件不当');
+    feedback(o.ok ? 'good' : 'bad', (o.ok ? '<b>正确</b> ' : '<b>错误</b> ') + o.why);
+    afterAnswer();
+  });
+};
+
+/* 9 温度计使用 */
+R.temp = function(el){
+  choiceStep(el, [
+    {t:'感温泡全部浸入试样中部，不触壁不触底，稳定后读数', ok:true,
+     why:'中部温度代表试样整体温度，触壁触底会受环境或筒底影响。'},
+    {t:'感温泡插入量筒底部，测最低处温度', ok:false,
+     why:'筒底温度受台面影响，且感温泡触底读数偏低。'},
+    {t:'感温泡只浸入液面下 5 mm', ok:false,
+     why:'浸入过浅，感温泡受环境温度影响，读数不代表试样温度。'},
+    {t:'取出温度计到空气中读数', ok:false,
+     why:'离开试样后示值迅速变化，读数已不代表试样温度。'}
+  ], o => {
+    award('temp', o.ok ? 1 : 0, o.ok ? '感温泡置于试样中部' : '温度计使用不当');
+    feedback(o.ok ? 'good' : 'bad', (o.ok ? '<b>正确</b> ' : '<b>错误</b> ') + o.why + ' 本次实测试样温度 ' + RUN.t.toFixed(1) + ' ℃。');
+    afterAnswer();
+  });
+};
+
+/* 10 放入密度计 */
+R.insert = function(el){
+  choiceStep(el, [
+    {t:'手握干管上端缓慢放入，接近平衡位置再松手', ok:true,
+     why:'缓慢放入避免冲击产生气泡和损坏密度计，接近平衡再松手可减少摆动。'},
+    {t:'从量筒口直接投入，让它自己浮起来', ok:false,
+     why:'直接投入会冲击筒底，密度计易破碎，且产生大量气泡。'},
+    {t:'放入后用手扶住干管，防止倾倒', ok:false,
+     why:'扶持会使密度计受到侧向力，无法自由漂浮，读数偏大。'},
+    {t:'捏住球部放入液面以下再松手', ok:false,
+     why:'球部沾手印油污，且强制下沉会造成试样翻涌、气泡上浮。'}
+  ], o => {
+    award('insert', o.ok ? 1 : 0, o.ok ? '缓慢放入、平衡后松手' : '放入方式不当');
+    feedback(o.ok ? 'good' : 'bad', (o.ok ? '<b>正确</b> ' : '<b>错误</b> ') + o.why);
+    afterAnswer();
+  });
+};
+
+/* 11 自由漂浮 */
+R.float = function(el){
+  choiceStep(el, [
+    {t:'密度计自由漂浮，距筒壁 25 mm 以上，不触底、干管不沾油', ok:true,
+     why:'只有自由垂直漂浮，刻度与液面的相对位置才准确。'},
+    {t:'让密度计靠着筒壁，读数更稳', ok:false,
+     why:'贴壁会产生摩擦阻力，密度计下沉不足，读数偏大。'},
+    {t:'轻轻按住密度计使其稳定', ok:false,
+     why:'施加向下力使读数偏大，测得的密度偏高。'},
+    {t:'密度计触底也没关系，只要刻度能看见', ok:false,
+     why:'触底时浮力被筒底支撑，读数完全失真。'}
+  ], o => {
+    award('float', o.ok ? 1 : 0, o.ok ? '自由漂浮、不贴壁不触底' : '漂浮状态不合格');
+    feedback(o.ok ? 'good' : 'bad', (o.ok ? '<b>正确</b> ' : '<b>错误</b> ') + o.why);
+    afterAnswer();
+  });
+};
+
+/* 12 静置稳定 */
+R.settle = function(el){
+  choiceStep(el, [
+    {t:'静置约 1 min，待气泡消失、密度计停止摆动后读数', ok:true,
+     why:'稳定后读数才可靠；气泡附着会使密度计上浮，读数偏小。'},
+    {t:'放入后立即读数，节省时间', ok:false,
+     why:'密度计仍在摆动，液面也未稳定，此时读数误差可达数 kg/m³。'},
+    {t:'等 10 min 让温度充分平衡', ok:false,
+     why:'静置过久试样温度随环境漂移，且无实际必要，约 1 min 即可。'},
+    {t:'读数前用手指轻弹密度计排除气泡', ok:false,
+     why:'弹击会使密度计摆动并可能带入新气泡，应静置让气泡自然上浮。'}
+  ], o => {
+    award('settle', o.ok ? 1 : 0, o.ok ? '静置约 1 min 后读数' : '读数时机不当');
+    feedback(o.ok ? 'good' : 'bad', (o.ok ? '<b>正确</b> ' : '<b>错误</b> ') + o.why);
+    afterAnswer();
+  });
+};
+
+/* 13 读取视密度 */
+R.read = function(el){
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+  wrap.innerHTML = '<label>密度计示值（kg/m³）</label>' +
+    '<div class="row"><input type="number" step="0.1" id="rdIn" placeholder="读至 0.1"><span class="unit">kg/m³</span></div>';
+  el.appendChild(wrap);
+  const tip = document.createElement('div');
+  tip.className = 'tip';
+  tip.innerHTML = '温度计示值 ' + RUN.t.toFixed(1) + ' ℃。视线与液面齐平，读至 0.1 kg/m³。';
+  el.appendChild(tip);
+
+  const btn = document.createElement('button');
+  btn.className = 'btn primary';
+  btn.textContent = '确认读数';
+  btn.onclick = () => {
+    if(answered) return;
+    const v = parseFloat($('#rdIn').value);
+    if(isNaN(v)){ feedback('warn', '请先填写读数。'); return; }
+    answered = true;
+    btn.disabled = true;
+    const d = Math.abs(v - RUN.rhoT);
+    let ratio = 0, kind = 'bad', msg = '';
+    if(d <= 0.2){ ratio = 1; kind = 'good'; msg = '<b>正确</b> 视密度 ' + RUN.rhoT.toFixed(1) + ' kg/m³。'; }
+    else if(d <= 0.5){ ratio = 0.6; kind = 'warn'; msg = '<b>接近</b> 正确读数 ' + RUN.rhoT.toFixed(1) + ' kg/m³，注意读至 0.1。'; }
+    else if(Math.abs(v - RUN.rhoT - 0.4) <= 0.2){ kind = 'bad'; msg = '<b>错误</b> 读到了弯月面上缘。透明液体应读弯月面下缘，即 ' + RUN.rhoT.toFixed(1) + ' kg/m³。'; }
+    else { kind = 'bad'; msg = '<b>错误</b> 正确读数为 ' + RUN.rhoT.toFixed(1) + ' kg/m³。'; }
+    award('read', ratio, '读数 ' + v.toFixed(1) + '（标准 ' + RUN.rhoT.toFixed(1) + '）');
+    feedback(kind, msg);
+    afterAnswer();
+  };
+  el.appendChild(btn);
+};
+
+/* 14 平行测定 */
+R.second = function(el){
+  choiceStep(el, [
+    {t:'用同一试样、在相同条件下再测定一次', ok:true,
+     why:'平行测定要求同一样品、同一条件，两次结果才能用于判断重复性。'},
+    {t:'重新到罐上取一份新试样再测', ok:false,
+     why:'重新取样引入取样误差，无法判断测定本身的重复性。'},
+    {t:'换一个量筒、换一支密度计再测', ok:false,
+     why:'更换器具引入器具误差，不属于平行测定。'},
+    {t:'把试样加热后快速再测一次', ok:false,
+     why:'改变温度条件后结果不可比，且密度随温度明显变化。'}
+  ], o => {
+    award('second', o.ok ? 1 : 0, o.ok ? '同试样同条件平行测定' : '平行测定条件不符');
+    feedback(o.ok ? 'good' : 'bad', (o.ok ? '<b>正确</b> ' : '<b>错误</b> ') + o.why +
+      ' 第二次测定读数 ' + RUN.rhoT2.toFixed(1) + ' kg/m³。');
+    afterAnswer();
+  });
+};
+
+/* 15 差值判断 */
+R.diff = function(el){
+  const gap = +(RUN.rhoT2 - RUN.rhoT).toFixed(1);
+  const avg = RUN.avg.toFixed(2);
+  choiceStep(el, [
+    {t:'两次差值 ' + gap.toFixed(1) + ' kg/m³，未超过 0.5，取算术平均 ' + avg + ' kg/m³', ok:true,
+     why:'重复性限 0.5 kg/m³，未超过时取两次算术平均值作为测定结果。'},
+    {t:'两次差值 ' + gap.toFixed(1) + ' kg/m³，取第一次读数 ' + RUN.rhoT.toFixed(1) + ' kg/m³', ok:false,
+     why:'差值在允许范围内应取平均值，取单次会丢掉有效信息。'},
+    {t:'两次差值 ' + gap.toFixed(1) + ' kg/m³，取第二次读数 ' + RUN.rhoT2.toFixed(1) + ' kg/m³', ok:false,
+     why:'不能任取一次，应取算术平均。'},
+    {t:'两次差值 ' + gap.toFixed(1) + ' kg/m³，判定超差，全部重测', ok:false,
+     why:'0.5 kg/m³ 才是判定限，' + gap.toFixed(1) + ' 未超差，无需重测。'}
+  ], o => {
+    award('diff', o.ok ? 1 : 0, o.ok ? '差值未超限，取平均 ' + avg : '取值方式错误');
+    feedback(o.ok ? 'good' : 'bad', (o.ok ? '<b>正确</b> ' : '<b>错误</b> ') + o.why +
+      ' 若两次差值达到 0.6 kg/m³ 以上则必须重新测定。');
+    afterAnswer();
+  });
+};
+
+/* 16 换算标准密度 */
+R.convert = function(el){
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+  wrap.innerHTML = '<label>20 ℃ 标准密度（kg/m³）</label>' +
+    '<div class="row"><input type="number" step="0.1" id="cvIn" placeholder="保留 1 位小数"><span class="unit">kg/m³</span></div>';
+  el.appendChild(wrap);
+
+  const tbl = document.createElement('table');
+  tbl.className = 'datatbl';
+  tbl.innerHTML =
+    '<tr><td>测定温度 t</td><td class="v">' + RUN.t.toFixed(1) + ' ℃</td></tr>' +
+    '<tr><td>视密度平均值 ρt</td><td class="v">' + RUN.avg.toFixed(2) + ' kg/m³</td></tr>' +
+    '<tr><td>密度温度修正系数</td><td class="v">0.65 kg/(m³·℃)</td></tr>';
+  el.appendChild(tbl);
+
+  const tip = document.createElement('div');
+  tip.className = 'tip';
+  tip.innerHTML = '按 ρ20 = ρt + (t − 20) × 0.65 换算，结果保留 1 位小数。';
+  el.appendChild(tip);
+
+  const btn = document.createElement('button');
+  btn.className = 'btn primary';
+  btn.textContent = '确认标准密度';
+  btn.onclick = () => {
+    if(answered) return;
+    const v = parseFloat($('#cvIn').value);
+    if(isNaN(v)){ feedback('warn', '请先填写换算结果。'); return; }
+    answered = true;
+    btn.disabled = true;
+    const d = Math.abs(v - RUN.rho20);
+    let ratio = 0, kind = 'bad', msg = '';
+    if(d <= 0.3){ ratio = 1; kind = 'good'; msg = '<b>正确</b> 20 ℃ 标准密度 ' + RUN.rho20.toFixed(1) + ' kg/m³。'; }
+    else if(d <= 0.6){ ratio = 0.5; kind = 'warn'; msg = '<b>接近</b> 正确结果 ' + RUN.rho20.toFixed(1) + ' kg/m³，注意保留 1 位小数。'; }
+    else { kind = 'bad'; msg = '<b>错误</b> 正确结果 ' + RUN.rho20.toFixed(1) + ' kg/m³（' + RUN.avg.toFixed(2) + ' + (' + RUN.t.toFixed(1) + ' − 20) × 0.65）。'; }
+    award('convert', ratio, '换算结果 ' + v.toFixed(1) + '（标准 ' + RUN.rho20.toFixed(1) + '）');
+    feedback(kind, msg);
+    afterAnswer();
+  };
+  el.appendChild(btn);
+};
+
+/* 17 填写记录 */
+R.record = function(el){
+  choiceStep(el, [
+    {t:'记录牌号、罐号、测定温度 ' + RUN.t.toFixed(1) + ' ℃、视密度 ' + RUN.avg.toFixed(2) + '、标准密度 ' + RUN.rho20.toFixed(1) + ' kg/m³',
+     ok:true, why:'记录须完整可追溯：油品牌号、来源罐号、测定温度、视密度与换算后的标准密度缺一不可。'},
+    {t:'只记录标准密度 ' + RUN.rho20.toFixed(1) + ' kg/m³，其余不写', ok:false,
+     why:'缺少温度与视密度，结果无法复核，也无法追溯测定条件。'},
+    {t:'记录标准密度 ' + Math.round(RUN.rho20) + ' kg/m³，取整更简洁', ok:false,
+     why:'密度保留 1 位小数，取整会损失精度，不符合计量要求。'},
+    {t:'记录时把温度写成 20 ℃，与标准密度一致', ok:false,
+     why:'实测温度是多少就记多少，篡改温度为 20 ℃ 属于伪造记录。'}
+  ], o => {
+    award('record', o.ok ? 1 : 0, o.ok ? '记录要素完整' : '记录缺项或精度不符');
+    feedback(o.ok ? 'good' : 'bad', (o.ok ? '<b>正确</b> ' : '<b>错误</b> ') + o.why);
+    afterAnswer();
+  });
+};
+
+/* 18 清洗收尾 */
+R.clean = function(el){
+  choiceStep(el, [
+    {t:'密度计用溶剂洗净晾干后放入盒中，量筒清洗干燥归位', ok:true,
+     why:'残留油污会影响下次测定的弯月面和漂浮状态，必须洗净干燥。'},
+    {t:'密度计用抹布擦一擦就放回盒子', ok:false,
+     why:'抹布擦拭留有油膜和纤维，下次使用会产生气泡。'},
+    {t:'量筒用清水冲一下即可', ok:false,
+     why:'油品不溶于水，清水冲不净，须用溶剂清洗后干燥。'},
+    {t:'把密度计泡在量筒里等下次一起洗', ok:false,
+     why:'长时间浸泡会损伤刻度标识，且器具长期占用。'}
+  ], o => {
+    award('clean', o.ok ? 1 : 0, o.ok ? '洗净晾干后归位' : '清洗方式不当');
+    feedback(o.ok ? 'good' : 'bad', (o.ok ? '<b>正确</b> ' : '<b>错误</b> ') + o.why);
+    afterAnswer();
+  });
+};
+
+/* =========================================================
+   6. 步骤驱动
+   ========================================================= */
+function showStep(){
+  const st = STEPS[S.idx];
+  answered = false;
+  nextShown = false;
+  $('#stepNo').textContent = String(S.idx + 1).padStart(2, '0');
+  $('#stepTitle').textContent = st.t;
+  $('#stepDesc').textContent = st.d;
+  const th = $('#teachHint');
+  if(S.mode === 'teach'){
+    th.className = 'teach';
+    th.innerHTML = '<b>要点</b> ' + st.ref;
+  } else {
+    th.className = 'teach hidden';
+    th.innerHTML = '';
+  }
+  const fb = $('#feedback');
+  fb.className = 'feedback hidden';
+  fb.innerHTML = '';
+  const act = $('#action');
+  act.innerHTML = '';
+  setScene(st.s);
+  R[st.r](act);
+}
+
+/* =========================================================
+   7. 评分报告
+   ========================================================= */
+function finish(){
+  S.finished = true;
+  clearInterval(timerId);
+  Object.keys(ITEMS).forEach(k => { if(S.earned[k] === undefined) S.earned[k] = 0; });
+  const total = Math.round(Object.values(S.earned).reduce((a, b) => a + b, 0));
+  const maxTotal = Object.values(ITEMS).reduce((a, b) => a + b.max, 0);
+  const pass = total >= 60;
+  const used = $('#timer').textContent;
+
+  const groups = {};
+  Object.keys(ITEMS).forEach(k => {
+    const it = ITEMS[k];
+    (groups[it.group] = groups[it.group] || []).push({k, it, got: S.earned[k]});
+  });
+
+  const C = 2 * Math.PI * 44;
+  const dash = C * Math.min(1, total / maxTotal);
+
+  let body = '';
+  Object.keys(groups).forEach(g => {
+    const sub = groups[g].reduce((a, b) => a + b.got, 0);
+    const subMax = groups[g].reduce((a, b) => a + b.it.max, 0);
+    body += '<div class="grp">' + g + ' · ' + sub + '/' + subMax + '</div><table class="tbl">';
+    groups[g].forEach(x => {
+      body += '<tr><td class="n">' + x.it.name +
+        (x.got < x.it.max ? '<span class="nt">扣 ' + (x.it.max - x.got) + ' 分</span>' : '') +
+        '</td><td class="s' + (x.got < x.it.max ? ' low' : '') + '">' + x.got + '/' + x.it.max + '</td></tr>';
+    });
+    body += '</table>';
+  });
+
+  if(S.major.length){
+    body += '<div class="major"><b>关键失误（' + S.major.length + ' 项）</b><ul>' +
+      S.major.map(m => '<li>' + m + '</li>').join('') + '</ul></div>';
+  }
+
+  $('#report').innerHTML =
+    '<div class="rhead">' +
+      '<div class="ring"><svg width="104" height="104" viewBox="0 0 104 104">' +
+        '<circle cx="52" cy="52" r="44" fill="none" stroke="#eef2f6" stroke-width="9"/>' +
+        '<circle cx="52" cy="52" r="44" fill="none" stroke="' + (pass ? '#1c7f57' : '#b93a2b') + '" stroke-width="9" ' +
+        'stroke-linecap="round" stroke-dasharray="' + dash.toFixed(1) + ' ' + C.toFixed(1) + '"/>' +
+      '</svg><div class="num"><b>' + total + '</b><span>/ ' + maxTotal + '</span></div></div>' +
+      '<div><h3>油品密度测量实操评分</h3>' +
+        '<p>用时 ' + used + ' · 共 ' + Object.keys(ITEMS).length + ' 个评分项 · 试样 ' + RUN.brand + '</p>' +
+        '<span class="verdict ' + (pass ? 'pass"' : 'fail"') + '>' + (pass ? '合格（≥60）' : '不合格（<60）') + '</span>' +
+      '</div>' +
+    '</div>' +
+    '<div class="rbody">' + body + '</div>' +
+    '<div class="rfoot">' +
+      '<button class="btn primary" onclick="location.reload()">重新练习</button>' +
+      '<button class="btn" onclick="document.getElementById(\'overlay\').classList.add(\'hidden\')">查看页面</button>' +
+    '</div>';
+
+  $('#overlay').classList.remove('hidden');
+}
+
+/* =========================================================
+   8. 初始化
+   ========================================================= */
+function startTimer(){
+  const t0 = Date.now();
+  timerId = setInterval(() => {
+    const s = Math.floor((Date.now() - t0) / 1000);
+    $('#timer').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }, 1000);
+}
+
+document.querySelectorAll('.mode button').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.mode button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    S.mode = b.dataset.mode;
+    if(!S.finished){
+      const th = $('#teachHint');
+      const st = STEPS[S.idx];
+      if(S.mode === 'teach'){ th.className = 'teach'; th.innerHTML = '<b>要点</b> ' + st.ref; }
+      else { th.className = 'teach hidden'; th.innerHTML = ''; }
+    }
+  };
+});
+
+startTimer();
+showStep();
+</script>
+</body>
+</html>
