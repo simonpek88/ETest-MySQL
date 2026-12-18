@@ -2,7 +2,7 @@
 """跨页面通用的 UI 组件与工具（不含业务逻辑）。
 
 包含：浏览器 localStorage 读写、登录令牌编解码、表名校验、
-关于/更新日志/使用手册、天气与访问计数、时钟与表格高亮样式、
+关于/更新日志/使用手册、访问计数、时钟与表格高亮样式、
 答题控件状态清理与卷面缓存失效。
 """
 import base64
@@ -17,7 +17,6 @@ import time
 import streamlit as st
 import streamlit_antd_components as sac
 from pybadges import badge
-from streamlit_extras.metric_cards import style_metric_cards
 from streamlit_javascript import st_javascript
 
 from app.config import APPNAME_CN, APPNAME_EN, APP_VERSION, EMOJI, LOGIN_TOKEN_TTL
@@ -29,7 +28,6 @@ from commFunc import (_read_master_key, execute_sql, execute_sql_and_commit,
                       updateActionUser, updatePyFileinfo)
 from commModules import getVerInfo, get_update_content
 from gen_badges import gen_badge
-from gd_weather import get_city_weather
 
 
 def ls_get(key):
@@ -136,39 +134,6 @@ def displayUserManual():
     st.pdf(pdf_bytes, height=1000)
 
 
-def get_station_ad_code(station):
-    _, cur = session()
-    sql = """
-        SELECT c.AD_code
-        FROM stations s
-        JOIN hf_cn_city c ON s.location_id = c.Location_ID
-        WHERE s.Station = %s
-    """
-    row = execute_sql(cur, sql, (station,))
-    return str(row[0][0]) if row and row[0][0] else None
-
-
-def display_weather(city_code):
-    if not city_code:
-        st.warning("当前站室未配置天气城市编码")
-        return
-    weather_info = get_city_weather(city_code)
-    if weather_info:
-        st.markdown(f"#### {weather_info['city']} - 实时天气")
-        #st.markdown(f"<div style='text-align:center; font-family:微软雅黑; color:#008080; font-size:18px;'>地区: {weather_info['city']} 天气: {weather_info['weather_icon']} 温度: {weather_info['temperature']} ℃ {weather_info['temp_icon']}</div>", unsafe_allow_html=True)
-        #st.markdown(f"<div style='text-align:center; font-family:微软雅黑; color:#008080; font-size:18px;'>风向: {weather_info['winddirection']} 风力: {weather_info['windpower']} km/h {weather_info['wind_icon']} 湿度: {weather_info['humidity']}% {weather_info['humidity_icon']}</div>", unsafe_allow_html=True)
-        wcol = st.columns(3)
-        #wcol[0].metric('地区', weather_info['city'])
-        wcol[0].metric(label='天气',value=f"{weather_info['weather']} {weather_info['weather_icon']}")
-        wcol[1].metric(label='温度', value=f"{weather_info['temperature']} ℃ {weather_info['temp_icon']}")
-        wcol[2].metric(label='湿度', value=f"{weather_info['humidity']}% {weather_info['humidity_icon']}")
-        wcol[0].metric(label='风向', value=f"{weather_info['winddirection']}风")
-        wcol[1].metric(label='风力', value=f"{weather_info['windpower']} km/s {weather_info['wind_icon']}")
-        wcol[2].metric(label='数据更新时间', value=f"{weather_info['reporttime'][5:]}")
-        # 设置度量卡片的样式
-        style_metric_cards(border_left_color="#8581d9")
-
-
 ANSWER_WIDGET_PREFIXES = ("moption_", "textAnswer_", "singleChosen_", "fibValue_", "radioChosen_")
 
 
@@ -259,7 +224,7 @@ def display_pypi():
     db_type = 'MySQL'
     cols_limit = 5
     pypi = st.columns(cols_limit)
-    badge_pack = ['streamlit', 'pandas', 'folium', 'python-docx', 'openpyxl', 'Pybadges']
+    badge_pack = ['streamlit', 'pandas', 'python-docx', 'openpyxl', 'Pybadges']
     verinfo, verLM, likeCM = getAppVerInfo()
     app_version = f'{APP_VERSION}.{verinfo}'
     app_lm = time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))
@@ -277,7 +242,7 @@ def display_pypi():
 
 def aboutReadme():
     new_content = ''
-    package_pack = ['Streamlit', 'Pandas', 'Plotly', 'Openai', 'Moonshot', 'Folium', 'Python-docx', 'Openpyxl', 'XlsxWriter']
+    package_pack = ['Streamlit', 'Pandas', 'Plotly', 'Openai', 'Moonshot', 'Python-docx', 'Openpyxl', 'XlsxWriter']
     with open(f'{README_FILE}', 'r', encoding='utf-8') as file:
         lines = file.readlines()
 

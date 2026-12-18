@@ -9,16 +9,16 @@
   {
     "source": "README.md",
     "section": "Install",
-    "text": "ction)\n- [功能](#functions)\n- [特色](#features)\n- [Git 仓库](#git-repository)\n- [许可证](#license)\n## Install\n1. 下载并安装[Python](https://www.python.org/)(3.11 <= 版本 <= 3.15)\n2. 下载并安装[MySQL](https://dev.mysql.com/downloads/mysql/)(8.4.9)\n3. 克隆仓库到本地或者解压提供的源代码包\n4. 配置环境变量, 将Python和Streamlit的安装路径添加到环境变量中\n5. 安装依赖\n    - 手工安装\n      - MySQL # 数据库\n      - Streamlit # 前端框架\n      - streamlit-antd-components/extras/keyup # 前端组件库\n      - pycryptodome # 数据加密模块\n      - folium/pydeck # 地图可视化\n      - python-docx # Word文档操作\n      - openpyxl/XlsxWriter # Excel文档操作\n      - ...",
+    "text": "ction)\n- [功能](#functions)\n- [特色](#features)\n- [Git 仓库](#git-repository)\n- [许可证](#license)\n## Install\n1. 下载并安装[Python](https://www.python.org/)(3.11 <= 版本 <= 3.15)\n2. 下载并安装[MySQL](https://dev.mysql.com/downloads/mysql/)(8.4.9)\n3. 克隆仓库到本地或者解压提供的源代码包\n4. 配置环境变量, 将Python和Streamlit的安装路径添加到环境变量中\n5. 安装依赖\n    - 手工安装\n      - MySQL # 数据库\n      - Streamlit # 前端框架\n      - streamlit-antd-components/extras/keyup # 前端组件库\n      - pycryptodome # 数据加密模块\n      - python-docx # Word文档操作\n      - openpyxl/XlsxWriter # Excel文档操作\n      - ...",
     "id": "KB-0002",
-    "chars": 551
+    "chars": 521
   },
   {
     "source": "README.md",
     "section": "Install",
-    "text": "um/pydeck # 地图可视化\n      - python-docx # Word文档操作\n      - openpyxl/XlsxWriter # Excel文档操作\n      - ...\n![Python](https://img.shields.io/badge/Python-3.11.9-blue.svg)\n      ![MySQL](https://img.shields.io/badge/MySQL-8.4.9-blue.svg)\n      ![Streamlit](https://img.shields.io/badge/Streamlit-1.68.0-blue.svg)\n      ![Pandas](https://img.shields.io/badge/Pandas-2.3.1-blue.svg)\n      ![Plotly](https://img.shields.io/badge/Plotly-6.2.0-blue.svg)\n      ![Openai](https://img.shields.io/badge/Openai-1.98.0-blue.svg)\n      ![Folium](https://img.shields.io/badge/Folium-0.20.0-blue.svg)\n      ![Python-docx](https://img.shields.io/badge/Python_docx-1.2.0-blue.svg)\n      ![Openpyxl](https://img.shields.io/ba",
+    "text": "      - python-docx # Word文档操作\n      - openpyxl/XlsxWriter # Excel文档操作\n      - ...\n![Python](https://img.shields.io/badge/Python-3.11.9-blue.svg)\n      ![MySQL](https://img.shields.io/badge/MySQL-8.4.9-blue.svg)\n      ![Streamlit](https://img.shields.io/badge/Streamlit-1.68.0-blue.svg)\n      ![Pandas](https://img.shields.io/badge/Pandas-2.3.1-blue.svg)\n      ![Plotly](https://img.shields.io/badge/Plotly-6.2.0-blue.svg)\n      ![Openai](https://img.shields.io/badge/Openai-1.98.0-blue.svg)\n      ![Folium](https://img.shields.io/badge/Folium-0.20.0-blue.svg)\n      ![Python-docx](https://img.shields.io/badge/Python_docx-1.2.0-blue.svg)\n      ![Openpyxl](https://img.shields.io/ba",
     "id": "KB-0003",
-    "chars": 700
+    "chars": 682
   },
   {
     "source": "README.md",
@@ -30,23 +30,23 @@
   {
     "source": "README.md",
     "section": "Functions",
-    "text": "alhost:8501` (端口可使用--server.port参数自行修改)\n    - 服务器运行，请访问`http://域名:8501` (具体域名请询问管理员)\n## Construction\n- .streamlit # Streamlit 配置文件（默认端口 8501，[修改前请查阅文档](https://docs.streamlit.io/develop/api-reference/configuration/config.toml)）\n- etest.py # 入口文件及主程序（All in one）\n- commFunc.py # 公共函数（AES 加密、A.I. 调用、组卷、能力画像）\n- commModules.py # 公共模块（版本信息、表维护）\n- face_login.py # 人脸登录/注册\n- regFunc.py / regUI.py # 规章学习（后端 / 界面）\n- gd_weather.py / hf_weather.py # 天气（高德 / 和风）\n- gen_badges.py # 徽章生成\n- mysql_pool.py # 数据库连接池（本地配置，不入库）\n- MyComponentsScript/ # 自定义前端组件（自包含 HTML：时钟、倒计时、访客计数等）\n- Images/ # 图片资源\n- DB/ # 数据库备份目录\n- README.md # 项目说明文件（本文件）\n- requirements.txt # 依赖清单（自动安装）\n- CSC-Project-CustomDict.txt # CSpell 自定义字典\n- 其他各种导出导入文件目录",
+    "text": "alhost:8501` (端口可使用--server.port参数自行修改)\n    - 服务器运行，请访问`http://域名:8501` (具体域名请询问管理员)\n## Construction\n- .streamlit # Streamlit 配置文件（默认端口 8501，[修改前请查阅文档](https://docs.streamlit.io/develop/api-reference/configuration/config.toml)）\n- etest.py # 入口文件及主程序（All in one）\n- commFunc.py # 公共函数（AES 加密、A.I. 调用、组卷、能力画像）\n- commModules.py # 公共模块（版本信息、表维护）\n- face_login.py # 人脸登录/注册\n- regFunc.py / regUI.py # 规章学习（后端 / 界面）\n- gen_badges.py # 徽章生成\n- mysql_pool.py # 数据库连接池（本地配置，不入库）\n- MyComponentsScript/ # 自定义前端组件（自包含 HTML：时钟、倒计时、访客计数等）\n- Images/ # 图片资源\n- DB/ # 数据库备份目录\n- README.md # 项目说明文件（本文件）\n- requirements.txt # 依赖清单（自动安装）\n- CSC-Project-CustomDict.txt # CSpell 自定义字典\n- 其他各种导出导入文件目录",
     "id": "KB-0005",
-    "chars": 715
+    "chars": 669
   },
   {
     "source": "README.md",
     "section": "Features",
-    "text": "说明文件（本文件）\n- requirements.txt # 依赖清单（自动安装）\n- CSC-Project-CustomDict.txt # CSpell 自定义字典\n- 其他各种导出导入文件目录\n## Functions\n### 用户与安全\n- 账号登录与人脸登录，密码采用 AES-256 加密，支持修改 / 重置密码。\n- 敏感操作二次身份验证，关键操作写入日志，便于审计。\n### 考试\n- 支持单选、多选、判断、填空等多种题型，具备倒计时、交卷与自动评分。\n- 填空题支持人工判分，考试结果与答案解析可查询、可导出。\n### 练习与智能练习\n- 提供普通练习、专项练习、一键练习与推荐题单。\n- 基于个人能力画像自动配置章节范围、题型题量与题源比例，生成个性化练习卷。\n- 培训看板展示学习记录、错题收敛与学习覆盖情况。\n### 题库与题目管理\n- 题目增删改查，支持 A.I. 自动生成试题与答案解析。\n- 支持 Excel / Word 批量导入导出题目与考试结果。\n### 学习记录与错题\n- 学习记录、错题集、关注题集管理，支持错题分析与学习时间线。\n### 规章学习\n- 独立的规章制度学习模块，与站室题库 / 考试体系隔离（不考试、不留痕、不评分）。\n- 支持 Word 上传，自动抽取知识点并生成练习题。\n### 排行与可视化\n- 个人及站室排行榜、学习热力图与时间线。\n### 证书与成就\n- 生成考试证书与成就奖牌。\n### 系统管理\n- 用户、站室、考试信息管理，数据导入导出与过期表清理。\n- A.I. 模型切换与系统参数设置。\n## Features",
+    "text": "说明文件（本文件）\n- requirements.txt # 依赖清单（自动安装）\n- CSC-Project-CustomDict.txt # CSpell 自定义字典\n- 其他各种导出导入文件目录\n## Functions\n### 用户与安全\n- 账号登录与人脸登录，密码采用 AES-256 加密，支持修改 / 重置密码。\n- 敏感操作二次身份验证，关键操作写入日志，便于审计。\n### 考试\n- 支持单选、多选、判断、填空等多种题型，具备倒计时、交卷与自动评分。\n- 填空题支持人工判分，考试结果与答案解析可查询、可导出。\n### 练习与智能练习\n- 提供普通练习、专项练习、一键练习与推荐题单。\n- 基于个人能力画像自动配置章节范围、题型题量与题源比例，生成个性化练习卷。\n- 培训看板展示学习记录、错题收敛与学习覆盖情况。\n### 题库与题目管理\n- 题目增删改查，支持 A.I. 自动生成试题与答案解析。\n- 支持 Excel / Word 批量导入导出题目与考试结果。\n### 学习记录与错题\n- 学习记录、错题集、关注题集管理，支持错题分析与学习时间线。\n### 规章学习\n- 独立的规章制度学习模块，与站室题库 / 考试体系隔离（不考试、不留痕、不评分）。\n- 支持 Word 上传，自动抽取知识点并生成练习题。\n### 排行与可视化\n- 个人及站室排行榜与时间线。\n### 证书与成就\n- 生成考试证书与成就奖牌。\n### 系统管理\n- 用户、站室、考试信息管理，数据导入导出与过期表清理。\n- A.I. 模型切换与系统参数设置。\n## Features",
     "id": "KB-0006",
-    "chars": 694
+    "chars": 688
   },
   {
     "source": "README.md",
     "section": "License",
-    "text": "与时间线。\n### 证书与成就\n- 生成考试证书与成就奖牌。\n### 系统管理\n- 用户、站室、考试信息管理，数据导入导出与过期表清理。\n- A.I. 模型切换与系统参数设置。\n## Features\n- 使用A.I.技术根据提供的参考资料自动生成试题，减少出题者的工作量。\n- 使用A.I.技术解析答案，详细描述答案推理过程及引用相关法律和条例，帮助用户更好地理解和掌握知识点。\n- 个人及站室排行榜及热力图，方便用户了解自己的成绩和排名情况。\n- 系统可扩展性：系统可以方便地扩展功能并实时体现，满足用户的需求。\n- 双重保护机制：用户密码和数据库关键数据采用AES 256bits加密技术，保护用户的数据安全，并对敏感操作进行二次身份验证。\n- 系统日志：系统记录用户的敏感操作，方便管理员进行管理和审计。\n- 系统兼容性：系统可以兼容多种浏览器，方便用户使用。\n- 系统易用性：系统界面友好，操作简单。\n## Git Repository\n[E-Test 考培系统](https://github.com/simonpek88/ETest-MySQL.git)\n## 作者\n- 软件作者：Simon Lau\n## License\n![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)\nMIT © 2024-2027 Simon Lau TradeMark :rainbow[Enjoy for AP] ™",
+    "text": "与时间线。\n### 证书与成就\n- 生成考试证书与成就奖牌。\n### 系统管理\n- 用户、站室、考试信息管理，数据导入导出与过期表清理。\n- A.I. 模型切换与系统参数设置。\n## Features\n- 使用A.I.技术根据提供的参考资料自动生成试题，减少出题者的工作量。\n- 使用A.I.技术解析答案，详细描述答案推理过程及引用相关法律和条例，帮助用户更好地理解和掌握知识点。\n- 个人及站室排行榜，方便用户了解自己的成绩和排名情况。\n- 系统可扩展性：系统可以方便地扩展功能并实时体现，满足用户的需求。\n- 双重保护机制：用户密码和数据库关键数据采用AES 256bits加密技术，保护用户的数据安全，并对敏感操作进行二次身份验证。\n- 系统日志：系统记录用户的敏感操作，方便管理员进行管理和审计。\n- 系统兼容性：系统可以兼容多种浏览器，方便用户使用。\n- 系统易用性：系统界面友好，操作简单。\n## Git Repository\n[E-Test 考培系统](https://github.com/simonpek88/ETest-MySQL.git)\n## 作者\n- 软件作者：Simon Lau\n## License\n![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)\nMIT © 2024-2027 Simon Lau TradeMark :rainbow[Enjoy for AP] ™",
     "id": "KB-0007",
-    "chars": 645
+    "chars": 641
   },
   {
     "source": "CHANGELOG.md",
@@ -212,9 +212,9 @@
   {
     "source": "requirements.txt",
     "section": "正文",
-    "text": "dashscope==1.27.8\ndbutils==3.2.0\ndlib==20.0.0\nface_recognition==1.3.0\nfolium==0.20.0\nnumpy==2.3.5\nopenai==1.109.1\nopencv-python==4.11.0.86\nopenpyxl==3.1.5\npandas==2.3.3\nPillow==13.0.0\nplotly==6.9.0\npycryptodome==3.24.1\npydeck==0.9.3\nPyMySQL==1.2.4\npybadges==3.0.1\npython_docx==1.2.0\nRequests==2.34.2\nstreamlit==1.68.0\nstreamlit_antd_components==0.3.2\nstreamlit_extras==1.6.0\nstreamlit_folium==0.28.1\nstreamlit-nivo==0.1.8\nstreamlit-pdf==1.0.8\nstreamlit_javascript==0.1.5\nstreamlit_vis_timeline==0.3.0\nxlsxwriter==3.3.5",
+    "text": "dashscope==1.27.8\ndbutils==3.2.0\ndlib==20.0.0\nface_recognition==1.3.0\nnumpy==2.3.5\nopenai==1.109.1\nopencv-python==4.11.0.86\nopenpyxl==3.1.5\npandas==2.3.3\nPillow==13.0.0\nplotly==6.9.0\npycryptodome==3.24.1\nPyMySQL==1.2.4\npybadges==3.0.1\npython_docx==1.2.0\nRequests==2.34.2\nstreamlit==1.68.0\nstreamlit_antd_components==0.3.2\nstreamlit_extras==1.6.0\nstreamlit-pdf==1.0.8\nstreamlit_javascript==0.1.5\nstreamlit_vis_timeline==0.3.0\nxlsxwriter==3.3.5",
     "id": "KB-0031",
-    "chars": 518
+    "chars": 442
   },
   {
     "source": "Demo/智能练习.txt",
@@ -261,16 +261,16 @@
   {
     "source": "Demo/ETest使用手册.docx",
     "section": "使用手册",
-    "text": "建议窗口宽度不小于 1280 像素、页面缩放 100%。\n系统为单页应用，菜单切换在同一页面内完成，不会打开新的浏览器标签。若打开多个标签登录同一账号，考试模式下会被判定为异地登录。\n2.2 登录系统\n图1 登录页面\n登录页只有一列表单，自上而下依次为站点、用户、密码、登录方式、模式与登录按钮。操作顺序如下。\n在“请选择站点”中选择本人所属站室，例如总控室、北京站、武清站。\n在“请选择用户”中选择本人姓名。列表中只显示所选站室的在册人员。\n在“请输入密码”中输入密码。初始密码为 1234，首次登录后请立即修改。\n选择登录方式：“密码登录”或“人脸识别登录”。\n选择模式：“练习”或“考试”。日常刷题与规章学习选择练习，正式考试选择考试。\n点击“登录”。登录成功后进入主页，左侧出现与身份匹配的菜单。\n注意：\n人脸识别登录要求本人已录入人脸数据，未录入的账号只能使用密码登录，录入方法见 6.2。\n考试模式登录时会校验账号是否已在其他终端登录，占用状态下会被拒绝；练习模式不做此校验。\n登录后不要刷新页面，刷新会重建会话并退出登录。\n2.3 主界面与导航\n图2 登录后的系统主页\n登录成功后进入主页。主页自上而下依次为：系统名称、软件版本与更新时间、本次更新内容、本站室实时天气、访问次数。天气区显示天气、温度、湿度、风向、风力与数据更新时间，数据按当前站室自动匹配，无需手工设置。\n左侧为固定侧边栏，自上而下是时钟、菜单、当前姓名与站室、版本号。侧边栏菜单为两级结构，点击一级菜单展开二级项。\n图3 学员侧边栏菜单（“功能”展开）\n主页：显示版本、更新时间、更新内容、本站室天气与访问次数。",
+    "text": "建议窗口宽度不小于 1280 像素、页面缩放 100%。\n系统为单页应用，菜单切换在同一页面内完成，不会打开新的浏览器标签。若打开多个标签登录同一账号，考试模式下会被判定为异地登录。\n2.2 登录系统\n图1 登录页面\n登录页只有一列表单，自上而下依次为站点、用户、密码、登录方式、模式与登录按钮。操作顺序如下。\n在“请选择站点”中选择本人所属站室，例如总控室、北京站、武清站。\n在“请选择用户”中选择本人姓名。列表中只显示所选站室的在册人员。\n在“请输入密码”中输入密码。初始密码为 1234，首次登录后请立即修改。\n选择登录方式：“密码登录”或“人脸识别登录”。\n选择模式：“练习”或“考试”。日常刷题与规章学习选择练习，正式考试选择考试。\n点击“登录”。登录成功后进入主页，左侧出现与身份匹配的菜单。\n注意：\n人脸识别登录要求本人已录入人脸数据，未录入的账号只能使用密码登录，录入方法见 6.2。\n考试模式登录时会校验账号是否已在其他终端登录，占用状态下会被拒绝；练习模式不做此校验。\n登录后不要刷新页面，刷新会重建会话并退出登录。\n2.3 主界面与导航\n图2 登录后的系统主页\n登录成功后进入主页。主页自上而下依次为：系统名称、软件版本与更新时间、本次更新内容与访问次数。\n左侧为固定侧边栏，自上而下是时钟、菜单、当前姓名与站室、版本号。侧边栏菜单为两级结构，点击一级菜单展开二级项。\n图3 学员侧边栏菜单（“功能”展开）\n主页：显示版本、更新时间、更新内容与访问次数。",
     "id": "KB-0038",
-    "chars": 698
+    "chars": 638
   },
   {
     "source": "Demo/ETest使用手册.docx",
     "section": "使用手册",
-    "text": "定侧边栏，自上而下是时钟、菜单、当前姓名与站室、版本号。侧边栏菜单为两级结构，点击一级菜单展开二级项。\n图3 学员侧边栏菜单（“功能”展开）\n主页：显示版本、更新时间、更新内容、本站室天气与访问次数。\n功能：生成题库、题库练习、规章学习，是练习的主要入口。\n智能练习：个人画像、一键练习、推荐题单、专项练习卷，按个人情况安排练习。\n信息：学习信息、证书及榜单，查看个人学习数据与排名。\n账户：密码修改、登出。\n关于：Changelog、Readme、使用手册、关于...。\n管理员登录后，侧边栏在“智能练习”与“信息”之间增加“管理”菜单，在“关于”之前增加“查询”“演示”菜单，详见第 8、9、11 章。\n2.4 个人信息与登出\n侧边栏底部固定显示“姓名：××× 站室：×××”，用于确认当前登录身份；其下为“不要刷新页面，否则会登出”的提醒，最下方为版本号。\n退出系统请使用“账户 → 登出”。直接关闭浏览器或刷新页面可能导致会话未正常结束，影响下次登录。考试模式下“密码修改”为置灰状态，需要修改密码时请先切换到练习模式。\n3 练习功能\n练习是系统使用频率最高的部分。练习模式下的答题不计入考试记录，答错的题目自动进入错题集，学习行为写入学习记录，并作为个人能力画像与培训看板的数据来源。\n3.1 生成练习题库\n图4 生成练习题库\n进入“功能 → 生成题库”。页面上部为生成按钮、默认／全选／全不选快捷开关与“仅未学习试题”选项，中部为四种题型的数量，下部为章节列表与权重滑块。\n设置题型数量。单选题、多选题、判断题默认分别为 30、10、10 道，填空题默认 0 道，可用“+”“−”调整。",
+    "text": "定侧边栏，自上而下是时钟、菜单、当前姓名与站室、版本号。侧边栏菜单为两级结构，点击一级菜单展开二级项。\n图3 学员侧边栏菜单（“功能”展开）\n主页：显示版本、更新时间、更新内容与访问次数。\n功能：生成题库、题库练习、规章学习，是练习的主要入口。\n智能练习：个人画像、一键练习、推荐题单、专项练习卷，按个人情况安排练习。\n信息：学习信息、证书及榜单，查看个人学习数据与排名。\n账户：密码修改、登出。\n关于：Changelog、Readme、使用手册、关于...。\n管理员登录后，侧边栏在“智能练习”与“信息”之间增加“管理”菜单，在“关于”之前增加“查询”“演示”菜单，详见第 8、9、11 章。\n2.4 个人信息与登出\n侧边栏底部固定显示“姓名：××× 站室：×××”，用于确认当前登录身份；其下为“不要刷新页面，否则会登出”的提醒，最下方为版本号。\n退出系统请使用“账户 → 登出”。直接关闭浏览器或刷新页面可能导致会话未正常结束，影响下次登录。考试模式下“密码修改”为置灰状态，需要修改密码时请先切换到练习模式。\n3 练习功能\n练习是系统使用频率最高的部分。练习模式下的答题不计入考试记录，答错的题目自动进入错题集，学习行为写入学习记录，并作为个人能力画像与培训看板的数据来源。\n3.1 生成练习题库\n图4 生成练习题库\n进入“功能 → 生成题库”。页面上部为生成按钮、默认／全选／全不选快捷开关与“仅未学习试题”选项，中部为四种题型的数量，下部为章节列表与权重滑块。\n设置题型数量。单选题、多选题、判断题默认分别为 30、10、10 道，填空题默认 0 道，可用“+”“−”调整。",
     "id": "KB-0039",
-    "chars": 699
+    "chars": 693
   },
   {
     "source": "Demo/ETest使用手册.docx",
@@ -317,9 +317,9 @@
   {
     "source": "Demo/ETest使用手册.docx",
     "section": "使用手册",
-    "text": "时间线”按时间顺序展示学习轨迹，“登录热度图”展示近期登录情况。\n重置：“学习记录重置”“错题集重置”只作用于本人数据，执行后无法恢复，请谨慎操作。\n5.2 证书及榜单\n图12 证书及榜单－个人刷题榜\n“信息 → 证书及榜单”包含榜单、证书、荣誉榜三个标签，榜单页可设置三组选项。\n榜单：“个人榜”按刷题数排名，当前用户以红色柱突出显示；“站室榜”按站室汇总。\n热力图：热力图可选 Folium 或 Pydeck 两种渲染方式，展示学习或登录的地理与时间分布。\n标记：标记可选“默认”或“公司 Logo”，影响图表与证书上的标识。\n柱状图下方按名次列出“第 N 名：姓名 站室 刷题数”，通常展示前三名。“证书”按考试成绩与积分生成，“荣誉榜”展示阶段性表现突出的员工。\n6 账户与安全\n6.1 密码修改\n“账户 → 密码修改”用于自助修改密码：输入原密码与新密码并确认，保存后立即生效。考试模式下该项置灰，请切换到练习模式操作。\n管理员账户另有以下两项：\n密码重置：把指定用户的密码重置为 1234，需再次输入登录密码进行二次验证。\n密码加密：对存量账号的密码字段执行加密处理，用于数据库迁移或升级后统一加密。执行前请先完成数据库备份，见 8.8。\n6.2 人脸识别数据录入\n“账户 → 人脸识别数据录入”用于采集登录用的人脸数据，支持本机摄像头与网页摄像头两种方式，可实时预览、为同一用户录入多组数据。\n确认设备摄像头可用，并在浏览器中允许访问摄像头。\n在预览区对准人脸，按提示完成采集；可多次采集形成多组数据，提高识别成功率。\n保存后，登录页的“人脸识别登录”即可用于该账号。\n说明：",
+    "text": "时间线”按时间顺序展示学习轨迹，“登录热度图”展示近期登录情况。\n重置：“学习记录重置”“错题集重置”只作用于本人数据，执行后无法恢复，请谨慎操作。\n5.2 证书及榜单\n图12 证书及榜单－个人刷题榜\n“信息 → 证书及榜单”包含榜单、证书、荣誉榜三个标签，榜单页可设置三组选项。\n榜单：“个人榜”按刷题数排名，当前用户以红色柱突出显示；“站室榜”按站室汇总。\n标记：标记可选“默认”或“公司 Logo”，影响图表与证书上的标识。\n柱状图下方按名次列出“第 N 名：姓名 站室 刷题数”，通常展示前三名。“证书”按考试成绩与积分生成，“荣誉榜”展示阶段性表现突出的员工。\n6 账户与安全\n6.1 密码修改\n“账户 → 密码修改”用于自助修改密码：输入原密码与新密码并确认，保存后立即生效。考试模式下该项置灰，请切换到练习模式操作。\n管理员账户另有以下两项：\n密码重置：把指定用户的密码重置为 1234，需再次输入登录密码进行二次验证。\n密码加密：对存量账号的密码字段执行加密处理，用于数据库迁移或升级后统一加密。执行前请先完成数据库备份，见 8.8。\n6.2 人脸识别数据录入\n“账户 → 人脸识别数据录入”用于采集登录用的人脸数据，支持本机摄像头与网页摄像头两种方式，可实时预览、为同一用户录入多组数据。\n确认设备摄像头可用，并在浏览器中允许访问摄像头。\n在预览区对准人脸，按提示完成采集；可多次采集形成多组数据，提高识别成功率。\n保存后，登录页的“人脸识别登录”即可用于该账号。\n说明：",
     "id": "KB-0046",
-    "chars": 695
+    "chars": 645
   },
   {
     "source": "Demo/ETest使用手册.docx",
@@ -422,23 +422,23 @@
   {
     "source": "Demo/project_qa_kb.json",
     "section": "项目问答",
-    "text": "问题：这个项目是做什么的？\n同义问法：项目定位、系统简介、E-Test是什么、一句话介绍项目\n关键词：项目、定位、简介、做什么、E-Test、一句话\n回答：一句话概括：E-Test 是一套面向调控中心安全生产业务的考培系统，把考试、练习、题库管理、AI 出题、AI 解析、规章学习和能力画像整合在一个 Web 应用里。\n\n它的目标不是单纯“在线考试”，而是形成一个学习—练习—考试—分析—再学习的闭环，用于提升员工专业技能并辅助培训管理。\n问题：这个软件是谁开发的？\n同义问法：作者、制作者、谁做的、开发者、谁开发的\n关键词：作者、制作者、开发、Simon、Lau\n回答：E-Test 考培系统的软件作者是 Simon Lau。\n问题：这个项目的核心亮点是什么？\n同义问法：亮点、优势、特色、为什么做这个项目\n关键词：亮点、优势、特色、价值、核心\n回答：核心亮点有五个：\n\n1. AI 出题：根据参考资料自动生成试题和解析，减少人工出题工作量。\n2. 智能练习：基于个人能力画像生成个性化练习卷，而不是所有人做同一套题。\n3. 规章学习：支持上传 Word 规章，自动提炼知识点和练习题，且与正式考试隔离。\n4. 安全与审计：AES-256 加密、人脸登录、敏感操作二次验证、操作日志。\n5. 管理可视化：培训看板、排行榜、热力图、时间线和证书奖牌。",
+    "text": "问题：这个项目是做什么的？\n同义问法：项目定位、系统简介、E-Test是什么、一句话介绍项目\n关键词：项目、定位、简介、做什么、E-Test、一句话\n回答：一句话概括：E-Test 是一套面向调控中心安全生产业务的考培系统，把考试、练习、题库管理、AI 出题、AI 解析、规章学习和能力画像整合在一个 Web 应用里。\n\n它的目标不是单纯“在线考试”，而是形成一个学习—练习—考试—分析—再学习的闭环，用于提升员工专业技能并辅助培训管理。\n问题：这个软件是谁开发的？\n同义问法：作者、制作者、谁做的、开发者、谁开发的\n关键词：作者、制作者、开发、Simon、Lau\n回答：E-Test 考培系统的软件作者是 Simon Lau。\n问题：这个项目的核心亮点是什么？\n同义问法：亮点、优势、特色、为什么做这个项目\n关键词：亮点、优势、特色、价值、核心\n回答：核心亮点有五个：\n\n1. AI 出题：根据参考资料自动生成试题和解析，减少人工出题工作量。\n2. 智能练习：基于个人能力画像生成个性化练习卷，而不是所有人做同一套题。\n3. 规章学习：支持上传 Word 规章，自动提炼知识点和练习题，且与正式考试隔离。\n4. 安全与审计：AES-256 加密、人脸登录、敏感操作二次验证、操作日志。\n5. 管理可视化：培训看板、排行榜、时间线和证书奖牌。",
     "id": "KB-0061",
-    "chars": 575
+    "chars": 571
   },
   {
     "source": "Demo/project_qa_kb.json",
     "section": "项目问答",
-    "text": "ord 规章，自动提炼知识点和练习题，且与正式考试隔离。\n4. 安全与审计：AES-256 加密、人脸登录、敏感操作二次验证、操作日志。\n5. 管理可视化：培训看板、排行榜、热力图、时间线和证书奖牌。\n问题：系统用了哪些技术？\n同义问法：技术栈、架构、开发技术、用了什么框架\n关键词：技术栈、架构、Streamlit、Python、MySQL、框架\n回答：系统采用轻量级单机 Web 架构：\n\n- 前端/UI：Streamlit 1.68，配合 streamlit-antd-components、streamlit-extras、streamlit-pdf。\n- 后端：Python 3.11–3.15，业务逻辑集中在 Python 模块中。\n- 数据库：MySQL 8.4.9，通过 PyMySQL + dbutils 连接池访问。\n- AI：兼容 OpenAI 接口，可切换 DeepSeek、通义千问、Kimi。\n- 数据处理：Pandas、Plotly、openpyxl、python-docx、XlsxWriter。\n- 安全与可视化：pycryptodome、folium、pydeck。",
+    "text": "ord 规章，自动提炼知识点和练习题，且与正式考试隔离。\n4. 安全与审计：AES-256 加密、人脸登录、敏感操作二次验证、操作日志。\n5. 管理可视化：培训看板、排行榜、时间线和证书奖牌。\n问题：系统用了哪些技术？\n同义问法：技术栈、架构、开发技术、用了什么框架\n关键词：技术栈、架构、Streamlit、Python、MySQL、框架\n回答：系统采用轻量级单机 Web 架构：\n\n- 前端/UI：Streamlit 1.68，配合 streamlit-antd-components、streamlit-extras、streamlit-pdf。\n- 后端：Python 3.11–3.15，业务逻辑集中在 Python 模块中。\n- 数据库：MySQL 8.4.9，通过 PyMySQL + dbutils 连接池访问。\n- AI：兼容 OpenAI 接口，可切换 DeepSeek、通义千问、Kimi。\n- 数据处理：Pandas、Plotly、openpyxl、python-docx、XlsxWriter。\n- 安全：pycryptodome。",
     "id": "KB-0062",
-    "chars": 501
+    "chars": 479
   },
   {
     "source": "Demo/project_qa_kb.json",
     "section": "项目问答",
-    "text": "义千问、Kimi。\n- 数据处理：Pandas、Plotly、openpyxl、python-docx、XlsxWriter。\n- 安全与可视化：pycryptodome、folium、pydeck。\n问题：系统怎么部署和启动？\n同义问法：部署、启动、运行方式、安装步骤、访问地址\n关键词：部署、启动、运行、安装、8501、streamlit run\n回答：部署步骤比较简洁：\n\n1. 安装 Python 3.11–3.15 和 MySQL 8.4.9。\n2. 安装依赖：`pip install -r requirements.txt`。\n3. 配置本地数据库连接配置。\n4. 在项目目录执行：\n\n```bash\nstreamlit run etest.py --server.port 8501\n```\n\n5. 浏览器访问 `http://localhost:8501`；部署在服务器时访问 `http://域名:8501`。\n问题：系统有哪些用户角色和使用模式？\n同义问法：角色、用户类型、权限、admin、supervisor、user、考试模式、练习模式\n关键词：角色、权限、admin、supervisor、user、模式、考试、练习\n回答：系统主要有三类用户：\n\n- admin：管理员，拥有数据录入、试题审核、系统参数、备份等完整管理权限。\n- supervisor：监督/管理角色，可按站室查看和切换管理范围。\n- user：普通员工，主要使用练习、考试、查询、画像等功能。\n\n使用模式分为练习模式和考试模式。练习模式开放智能练习、规章学习等能力；考试模式聚焦正式考试流程。",
+    "text": "义千问、Kimi。\n- 数据处理：Pandas、Plotly、openpyxl、python-docx、XlsxWriter。\n- 安全：pycryptodome。\n问题：系统怎么部署和启动？\n同义问法：部署、启动、运行方式、安装步骤、访问地址\n关键词：部署、启动、运行、安装、8501、streamlit run\n回答：部署步骤比较简洁：\n\n1. 安装 Python 3.11–3.15 和 MySQL 8.4.9。\n2. 安装依赖：`pip install -r requirements.txt`。\n3. 配置本地数据库连接配置。\n4. 在项目目录执行：\n\n```bash\nstreamlit run etest.py --server.port 8501\n```\n\n5. 浏览器访问 `http://localhost:8501`；部署在服务器时访问 `http://域名:8501`。\n问题：系统有哪些用户角色和使用模式？\n同义问法：角色、用户类型、权限、admin、supervisor、user、考试模式、练习模式\n关键词：角色、权限、admin、supervisor、user、模式、考试、练习\n回答：系统主要有三类用户：\n\n- admin：管理员，拥有数据录入、试题审核、系统参数、备份等完整管理权限。\n- supervisor：监督/管理角色，可按站室查看和切换管理范围。\n- user：普通员工，主要使用练习、考试、查询、画像等功能。\n\n使用模式分为练习模式和考试模式。练习模式开放智能练习、规章学习等能力；考试模式聚焦正式考试流程。",
     "id": "KB-0063",
-    "chars": 696
+    "chars": 678
   },
   {
     "source": "Demo/project_qa_kb.json",
@@ -485,23 +485,23 @@
   {
     "source": "Demo/project_qa_kb.json",
     "section": "项目问答",
-    "text": "- 参数与站室：`stations`、`setup_*`、`package_info`、`verinfo`。\n\n项目还提供 `etest-tables.drawio` 数据库结构图，便于汇报时展示。\n问题：这个项目的数据闭环是什么？\n同义问法：业务闭环、数据流、学习闭环、全流程\n关键词：闭环、数据流、学习、练习、考试、画像\n回答：项目的数据闭环是：\n\n1. 资料入库：题库 Excel/Word、规章 Word、站室配置进入系统。\n2. 内容生成：AI 生成题目、知识点和解析，经审核后发布。\n3. 学习练习：员工练习、错题、关注题和学习记录被沉淀。\n4. 能力画像：AI 分析错题和学习行为，形成个人画像。\n5. 智能推荐：画像反向驱动一键练习和推荐题单。\n6. 正式考试：审核题库支撑考试、评分、证书和排行榜。\n\n这个闭环把“考完之后就结束”变成“持续提升”。\n问题：可视化和统计能力有哪些？\n同义问法：可视化、看板、排行榜、热力图、时间线\n关键词：可视化、看板、排行榜、热力图、时间线、证书\n回答：系统提供培训看板、学习热力图、学习时间线、个人和站室排行榜，以及考试证书和成就奖牌。\n\n这些功能让培训管理者不仅能看到“考了多少分”，还能看到“谁在学、学了什么、哪里薄弱、趋势如何”。",
+    "text": "- 参数与站室：`stations`、`setup_*`、`package_info`、`verinfo`。\n\n项目还提供 `etest-tables.drawio` 数据库结构图，便于汇报时展示。\n问题：这个项目的数据闭环是什么？\n同义问法：业务闭环、数据流、学习闭环、全流程\n关键词：闭环、数据流、学习、练习、考试、画像\n回答：项目的数据闭环是：\n\n1. 资料入库：题库 Excel/Word、规章 Word、站室配置进入系统。\n2. 内容生成：AI 生成题目、知识点和解析，经审核后发布。\n3. 学习练习：员工练习、错题、关注题和学习记录被沉淀。\n4. 能力画像：AI 分析错题和学习行为，形成个人画像。\n5. 智能推荐：画像反向驱动一键练习和推荐题单。\n6. 正式考试：审核题库支撑考试、评分、证书和排行榜。\n\n这个闭环把“考完之后就结束”变成“持续提升”。\n问题：可视化和统计能力有哪些？\n同义问法：可视化、看板、排行榜、时间线\n关键词：可视化、看板、排行榜、时间线、证书\n回答：系统提供培训看板、学习时间线、个人和站室排行榜，以及考试证书和成就奖牌。\n\n这些功能让培训管理者不仅能看到“考了多少分”，还能看到“谁在学、学了什么、哪里薄弱、趋势如何”。",
     "id": "KB-0070",
-    "chars": 545
+    "chars": 531
   },
   {
     "source": "Demo/project_qa_kb.json",
     "section": "项目问答",
-    "text": "线、证书\n回答：系统提供培训看板、学习热力图、学习时间线、个人和站室排行榜，以及考试证书和成就奖牌。\n\n这些功能让培训管理者不仅能看到“考了多少分”，还能看到“谁在学、学了什么、哪里薄弱、趋势如何”。\n问题：使用手册在哪里？\n同义问法：手册、帮助文档、使用说明、PDF\n关键词：使用手册、PDF、下载、帮助\n回答：系统“关于”菜单里提供使用手册，页面内直接显示 PDF 并保留下载按钮。\n\n项目路径为 `Demo/ETest使用手册.pdf`，同时保留了 `Demo/ETest使用手册.docx` 便于后续修订。\n问题：关键代码文件分别负责什么？\n同义问法：代码结构、项目结构、文件职责、模块划分\n关键词：文件、模块、etest.py、commFunc.py、regFunc.py、regUI.py\n回答：主要文件职责如下：\n\n- `etest.py`：入口和主程序，All in one，承载页面、菜单和主流程。\n- `commFunc.py`：AES 加密、AI 调用、组卷、能力画像、通用 SQL 工具。\n- `commModules.py`：版本信息、表维护等公共模块。\n- `regFunc.py` / `regUI.py`：规章学习后端与界面。\n- `face_login.py`：人脸登录和人脸数据管理。\n- `gd_weather.py` / `hf_weather.py`：天气能力。\n- `db_tool.py`：数据库备份、恢复和密钥相关处理。",
+    "text": "线、证书\n回答：系统提供培训看板、学习时间线、个人和站室排行榜，以及考试证书和成就奖牌。\n\n这些功能让培训管理者不仅能看到“考了多少分”，还能看到“谁在学、学了什么、哪里薄弱、趋势如何”。\n问题：使用手册在哪里？\n同义问法：手册、帮助文档、使用说明、PDF\n关键词：使用手册、PDF、下载、帮助\n回答：系统“关于”菜单里提供使用手册，页面内直接显示 PDF 并保留下载按钮。\n\n项目路径为 `Demo/ETest使用手册.pdf`，同时保留了 `Demo/ETest使用手册.docx` 便于后续修订。\n问题：关键代码文件分别负责什么？\n同义问法：代码结构、项目结构、文件职责、模块划分\n关键词：文件、模块、etest.py、commFunc.py、regFunc.py、regUI.py\n回答：主要文件职责如下：\n\n- `etest.py`：入口和主程序，All in one，承载页面、菜单和主流程。\n- `commFunc.py`：AES 加密、AI 调用、组卷、能力画像、通用 SQL 工具。\n- `commModules.py`：版本信息、表维护等公共模块。\n- `regFunc.py` / `regUI.py`：规章学习后端与界面。\n- `face_login.py`：人脸登录和人脸数据管理。\n- `db_tool.py`：数据库备份、恢复和密钥相关处理。",
     "id": "KB-0071",
-    "chars": 634
+    "chars": 586
   },
   {
     "source": "Demo/project_qa_kb.json",
     "section": "项目问答",
-    "text": "ace_login.py`：人脸登录和人脸数据管理。\n- `gd_weather.py` / `hf_weather.py`：天气能力。\n- `db_tool.py`：数据库备份、恢复和密钥相关处理。\n问题：项目后续规划是什么？\n同义问法：后续计划、Todo、下一步、未来规划\n关键词：规划、Todo、本地部署、知识库、下一步\n回答：CHANGELOG 的 Todo 中明确列出两项：\n\n1. A.I. 试题生成大模型改为本地部署：降低外部依赖，增强数据可控性。\n2. 建立专用知识库：把项目资料、题库、规章和问答沉淀为可检索、可复用的知识体系。\n\n本次 Q&A Demo 可以作为“专用知识库”的轻量汇报原型。\n问题：这个 Q&A Demo 的知识来自哪里？\n同义问法：Q&A知识来源、问答依据、知识库范围、回答依据\n关键词：Q&A、知识库、来源、依据、范围\n回答：本 Demo 的回答来自项目自述资料，不索引敏感配置。\n\n知识来源包括：`README.md`、`CHANGELOG.md`、`requirements.txt`、代码目录结构、系统菜单和 `Demo/ETest使用手册.pdf`。\n\n 明确不纳入 `.mysql.cnf`、`.key.salt`、`mysql_pool.py`、数据库备份文件和密钥信息，保证汇报演示边界清晰。",
+    "text": "ace_login.py`：人脸登录和人脸数据管理。\n- `db_tool.py`：数据库备份、恢复和密钥相关处理。\n问题：项目后续规划是什么？\n同义问法：后续计划、Todo、下一步、未来规划\n关键词：规划、Todo、本地部署、知识库、下一步\n回答：CHANGELOG 的 Todo 中明确列出两项：\n\n1. A.I. 试题生成大模型改为本地部署：降低外部依赖，增强数据可控性。\n2. 建立专用知识库：把项目资料、题库、规章和问答沉淀为可检索、可复用的知识体系。\n\n本次 Q&A Demo 可以作为“专用知识库”的轻量汇报原型。\n问题：这个 Q&A Demo 的知识来自哪里？\n同义问法：Q&A知识来源、问答依据、知识库范围、回答依据\n关键词：Q&A、知识库、来源、依据、范围\n回答：本 Demo 的回答来自项目自述资料，不索引敏感配置。\n\n知识来源包括：`README.md`、`CHANGELOG.md`、`requirements.txt`、代码目录结构、系统菜单和 `Demo/ETest使用手册.pdf`。\n\n 明确不纳入 `.mysql.cnf`、`.key.salt`、`mysql_pool.py`、数据库备份文件和密钥信息，保证汇报演示边界清晰。",
     "id": "KB-0072",
-    "chars": 574
+    "chars": 532
   },
   {
     "source": "Demo/project_qa_kb.json",

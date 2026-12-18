@@ -2,7 +2,7 @@
 
 - E-Test 考培系统
 
-    ![E-Test ver](https://img.shields.io/badge/ver-1.15.5146-blue.svg)
+    ![E-Test ver](https://img.shields.io/badge/ver-1.15.5134)
     ![E-Test updated](https://img.shields.io/badge/updated-2026/12/17%2017:14-orange.svg)
     ![E-Test build](https://img.shields.io/badge/build-passing-green.svg)
 
@@ -32,7 +32,6 @@ E-Test 考培系统是一个前端基于 Streamlit、后端基于 Python 数据�
       - Streamlit # 前端框架
       - streamlit-antd-components/extras/keyup # 前端组件库
       - pycryptodome # 数据加密模块
-      - folium/pydeck # 地图可视化
       - python-docx # Word文档操作
       - openpyxl/XlsxWriter # Excel文档操作
       - ...
@@ -43,7 +42,6 @@ E-Test 考培系统是一个前端基于 Streamlit、后端基于 Python 数据�
       ![Pandas](https://img.shields.io/badge/Pandas-2.3.3-blue.svg)
       ![Plotly](https://img.shields.io/badge/Plotly-6.9.0-blue.svg)
       ![Openai](https://img.shields.io/badge/Openai-1.109.1-blue.svg)
-      ![Folium](https://img.shields.io/badge/Folium-0.20.0-blue.svg)
       ![Python-docx](https://img.shields.io/badge/Python_docx-1.2.0-blue.svg)
       ![Openpyxl](https://img.shields.io/badge/Openpyxl-3.1.5-blue.svg)
       ![XlsxWriter](https://img.shields.io/badge/XlsxWriter-3.3.5-blue.svg)
@@ -66,7 +64,6 @@ E-Test 考培系统是一个前端基于 Streamlit、后端基于 Python 数据�
 - commModules.py # 公共模块（版本信息、表维护）
 - face_login.py # 人脸登录/注册
 - regFunc.py / regUI.py # 规章学习（后端 / 界面）
-- gd_weather.py / hf_weather.py # 天气（高德 / 和风）
 - gen_badges.py # 徽章生成
 - mysql_pool.py # 数据库连接池（本地配置，不入库）
 - MyComponentsScript/ # 自定义前端组件（自包含 HTML：时钟、倒计时、访客计数等）
@@ -111,7 +108,7 @@ E-Test 考培系统是一个前端基于 Streamlit、后端基于 Python 数据�
 
 ### 排行与可视化
 
-- 个人及站室排行榜、学习热力图与时间线。
+- 个人及站室排行榜与时间线。
 
 ### 证书与成就
 
@@ -126,7 +123,7 @@ E-Test 考培系统是一个前端基于 Streamlit、后端基于 Python 数据�
 
 - 使用A.I.技术根据提供的参考资料自动生成试题，减少出题者的工作量。
 - 使用A.I.技术解析答案，详细描述答案推理过程及引用相关法律和条例，帮助用户更好地理解和掌握知识点。
-- 个人及站室排行榜及热力图，方便用户了解自己的成绩和排名情况。
+- 个人及站室排行榜，方便用户了解自己的成绩和排名情况。
 - 系统可扩展性：系统可以方便地扩展功能并实时体现，满足用户的需求。
 - 双重保护机制：用户密码和数据库关键数据采用AES 256bits加密技术，保护用户的数据安全，并对敏感操作进行二次身份验证。
 - 系统日志：系统记录用户的敏感操作，方便管理员进行管理和审计。

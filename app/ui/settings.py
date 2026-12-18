@@ -353,8 +353,6 @@ def addStation():
     flagSuccess = False
     # 创建一个空的区域用于放置界面元素
     itemArea = st.empty()
-    provinceOptions = [r[0] for r in execute_sql(cur,
-        "SELECT DISTINCT Adm1_Name_ZH FROM hf_cn_city WHERE ISO_3166_1 = 'CN' AND Adm1_Name_ZH IS NOT NULL ORDER BY Adm1_Name_ZH")]
     with itemArea.container():
         # 输入站室名称
         sn = st.text_input("站室名称", value="")
@@ -362,28 +360,15 @@ def addStation():
         sn = sn.replace("\n", "").replace("\t", "").strip()
         stationTable = f"setup_{normalize_identifier_part(sn)}"
         quotedStationTable = quote_identifier(stationTable)
-        province = st.selectbox("所在省/直辖市", provinceOptions, index=None, placeholder="请选择")
-        locationMap = {}
-        if province:
-            locations = execute_sql(cur, """
-                SELECT Location_ID, Location_Name_ZH, AD_code
-                FROM hf_cn_city
-                WHERE ISO_3166_1 = 'CN' AND Adm1_Name_ZH = %s
-                ORDER BY Location_ID
-            """, (province,))
-            locationMap = {f"{r[1]}（{r[2]}）": r[0] for r in locations}
-        locationLabel = st.selectbox("所在城市/区县", list(locationMap), index=None, placeholder="请先选择省份") if province and locationMap else None
         if sn:
             # 添加按钮
             buttonSubmit = st.button("添加站室名称")
-            if buttonSubmit and not locationLabel:
-                st.warning("请选择所在城市/区县，用于天气和地图定位")
-            elif buttonSubmit:
+            if buttonSubmit:
                 # 查询站室名称是否已存在
                 sql = "SELECT ID from stations where Station = %s"
                 if not execute_sql(cur, sql, (sn,)):
-                    sql = "INSERT INTO stations(Station, location_id) VALUES(%s, %s)"
-                    execute_sql_and_commit(conn, cur, sql, (sn, locationMap[locationLabel]))
+                    sql = "INSERT INTO stations(Station) VALUES(%s)"
+                    execute_sql_and_commit(conn, cur, sql, (sn,))
                     flagSuccess = True
                     # 清空区域
                     itemArea.empty()

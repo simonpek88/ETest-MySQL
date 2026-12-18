@@ -13,7 +13,8 @@
 - `app/db.py`：`session()` 返回 `(conn, cur)`；每会话一条连接跨 rerun 复用，游标每次新建；非 Streamlit 环境退化为新建连接（CLI 工具应直接用 `mysql_pool.get_connection()`，不经过此入口）。禁止模块级共享游标。
 - `app/audit.py`：`updateKeyAction()` 写 `keyactionlog`。
 - `app/ui/`：9 个页面模块；`app/services/`：`export.py`、`ai_judge.py`、`ability_profile.py`、`rag_client.py`（本地 RAG 检索 HTTP 客户端）。
-- 根目录：`commFunc.py`（加密/AI 出题/组卷/SQL helper）、`commModules.py`（版本与题库维护）、`regFunc.py`/`regUI.py`（规章学习）、`face_login.py`、`gd_weather.py`（在用）、`hf_weather.py`（未引用）、`project_rag.py`、`db_tool.py`、`gen_badges.py`、`mysql_pool.py`（本地配置，不入 git）。
+- 根目录：`commFunc.py`（加密/AI 出题/组卷/SQL helper）、`commModules.py`（版本与题库维护）、`regFunc.py`/`regUI.py`（规章学习）、`face_login.py`、`project_rag.py`、`db_tool.py`、`gen_badges.py`、`mysql_pool.py`（本地配置，不入 git）。天气模块 `gd_weather.py` / `hf_weather.py` 与 `commFunc.gen_jwt()` 已于 2026-12-18 删除，不要恢复。
+- 项目 Skill：`.codebuddy/skills/changelog-updater/`（已纳入 Git）。更新 CHANGELOG 必须先读其 `SKILL.md` 并按流程算版本，不得手工编造。
 - `local_rag/`（2026-12-16 迁入）：本地知识库检索服务程序（app/ + tools/），随项目 Git 同步；配置/模型/索引留本机 `D:\Local_RAG\`。`Test/rag_evals/`：RAG 评测脚本。详见 `mem:local_rag`。
 
 ## 不变量
@@ -21,7 +22,7 @@
 - 主密钥来自 `.key.salt`；`.mysql.cnf`、`mysql_pool.py`、`.key.salt` 不提交。
 - 版本号唯一入口 `app.ui.common.getAppVerInfo()`；主版本 `1.15`（`app/config.py` 的 `APP_VERSION`），完整版本 `1.15.<building>`；不要直接调 `getVerInfo()` 做展示。
 - 练习交卷写 `trainingresult`（一次交卷一条，`trainingID + userName` 去重）；`studyinfo` 只记题目首次学习、重练不刷新时间。培训看板练习指标查 `trainingresult`，不要再用 `studyinfo.startTime` 推断近期练习。
-- 备份为 `mysqldump -> gzip -> AES-256-CBC`，输出 `DB/MySQL_Backup/*.sql.enc`，兼容旧版未压缩备份；`backup` 自动取密码，`restore` 提示手工输入密码；取 `bskey` 用独立池连接，不关闭 Streamlit 会话连接。
+- 备份为 `mysqldump -> gzip -> AES-256-CBC`，输出 `DB/MySQL_Backup/*.sql.enc`，兼容旧版未压缩备份；`backup` 自动取密码，`restore` 提示手工输入密码；取 `bskey` 用独立池连接，不关闭 Streamlit 会话连接。`.sql.enc` 与同名 `.sha256` 校验文件纳入 Git 追踪，随代码提交。
 
 ## 其他记忆
 - 权威详细项目结构：`mem:project-overview`

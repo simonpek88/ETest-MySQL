@@ -23,14 +23,14 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 ### app/ui/ 页面模块
 | 文件 | 行数 | 职责 |
 |---|---:|---|
-| `common.py` | 303 | localStorage、登录令牌、表名校验、天气、访问计数徽章、时钟、表格高亮、版本信息 |
+| `common.py` | 303 | localStorage、登录令牌、表名校验、访问计数徽章、时钟、表格高亮、版本信息 |
 | `login.py` | 423 | token 恢复、登录/登出、人脸录入与比对、用户画像、密码校验 |
 | `query.py` | 423 | 信息查询、用户状态管理、答题记录/成绩查询 |
 | `demo.py` | 426 | A.I. 判题演示、练习评测演示、知识库 Q&A（RAG） |
 | `questions.py` | 706 | 题库录入（Word/AI）、试题修改与审核（含 doubtFlag 存疑复核）、章节权重 |
 | `account.py` | 233 | 用户编码查询、改密、重置密码、加密 |
 | `settings.py` | 816 | 参数设置（含 RAG检索背景材料 开关）、数据录入、站室/用户管理、AI 模型配置、数据库运维与备份 |
-| `study.py` | 809 | 学习信息、热力图、排行、证书、徽章、错题集、画像展示 |
+| `study.py` | 809 | 学习信息、排行、证书、徽章、错题集、画像展示（2026-12-18 已删地理热力图与登录热度图） |
 | `training.py` | 824 | 一键练习、推荐题单、专项练习、组卷、培训看板、练习结果表 `trainingresult` 建表/写入 |
 
 `page_home` / `page_reg_learn` / `page_reg_admin` / `page_exam` 留在 `etest.py`，是 `ROUTES` 落点。
@@ -48,9 +48,9 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `face_login.py`（281 行）：摄像头/WebRTC 人脸比对登录与录入，照片 SHA256 去重，写 `users_face_data`。
 - `project_rag.py`：两套 RAG 并存——①项目/软件文档在线 RAG `rag_answer()`（text-embedding-v4 + numpy 余弦 + qwen-max，语料 README/CHANGELOG/requirements/使用手册/智能练习 + `Demo/project_qa_kb.json` 的 25 条稳定问答，2026-12-14 起共 74 切片，产物在 `Demo/`），重建调用 DashScope embedding（付费）；②本地知识库问答 `local_rag_answer()`（走 rag_client 检索 + qwen-max 生成带引用）。命名/prompt 无 SOP/北京站字样。详见 `mem:local_rag`。
 - `mysql_pool.py`（24 行，已被 .gitignore 忽略但历史曾跟踪）：PooledDB 连接池，本机 MySQL 3001，库 `etest-mysql`；密码硬编码，勿提交。
-- `db_tool.py`（399 行）：备份/恢复 CLI（`init`/`backup`/`restore`），mysqldump → gzip(6) → AES-256-CBC，输出 `DB/MySQL_Backup/*.sql.enc`。备份密码从 `aikeys.bskey` 自动读取（由 `.key.salt` 主密钥加密）；`restore` 仍提示手工输入该密码。按 gzip 魔数兼容旧版未压缩备份。CLI 直接 `mysql_pool.get_connection()`，不经 `app.db.session()`，裸 Python/计划任务无 Streamlit `missing ScriptRunContext` 警告；网页端 `do_backup()` 也用独立池连接读 `bskey`，用完关闭，不动会话连接。
+- `db_tool.py`（399 行）：备份/恢复 CLI（`init`/`backup`/`restore`），mysqldump → gzip(6) → AES-256-CBC，输出 `DB/MySQL_Backup/*.sql.enc`。备份密码从 `aikeys.bskey` 自动读取（由 `.key.salt` 主密钥加密）；`restore` 仍提示手工输入该密码。按 gzip 魔数兼容旧版未压缩备份。CLI 直接 `mysql_pool.get_connection()`，不经 `app.db.session()`，裸 Python/计划任务无 Streamlit `missing ScriptRunContext` 警告；网页端 `do_backup()` 也用独立池连接读 `bskey`，用完关闭，不动会话连接。备份产物 `.sql.enc` 与同名 `.sha256` 校验文件纳入 Git 追踪，随代码提交。
 - `gen_badges.py`（117 行）：pybadges 生成 SVG 徽章到 `Images/badges/`，用 `package_info` 去重。
-- `gd_weather.py`（122 行）在用；`hf_weather.py`（384 行）零引用，备用。
+- 天气模块 `gd_weather.py`、`hf_weather.py` 与 `commFunc.gen_jwt()` 已于 2026-12-18 全部删除，不再恢复；`folium`/`pydeck`/`streamlit_folium`/`streamlit-nivo` 依赖同步移除。
 
 ### 本地知识库服务（2026-12-16 迁入项目）
 - `local_rag/`（顶层包，随项目 Git 同步）：`app/`（config/ingest/main/models/search/__init__，检索服务本体）、`tools/`（build_index.py 建索引 CLI、evaluate.py 离线评测、audit_chunks.py 切片审计）。import 一律 `local_rag.app.*`，避免与项目已有 `app/` 包撞名。
@@ -62,15 +62,15 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `QuesRefer/`：**企业文档与知识库语料，仅本地保留，已从 Git 追踪移除**（`.gitignore` 排除）；多来源文献目录——`北京站SOP/`、`天津站SOP/`、`武清站SOP/`、`总控室SOP/`、`调控中心体系/`、`国家标准/`、`公司体系/`（文件均无"修订版"版本号，内容变更靠清索引重建）；另有体系规章/、规程/、知识点/。来源映射见本地服务 `settings.yaml` 的 `source_catalog`。规章上传不再写入项目目录，改用系统临时目录解析后即删（原 RegWord/ 备份机制已取消）；目标规范 `Local_RAG_Deployment.md` 已迁至 `Documents/` 并去除版本号。
 - `Documents/`：规范文档 `Local_RAG_Deployment.md`（入库）；`人员名单.xlsx` 为敏感文件，已 `.gitignore` 排除。
 - `Test/`：5 个 `_test_*.py` 手工场景脚本（`_test_alloc.py`/`_test_gener*.py`，无 pytest/unittest `def test_`），pytest 默认不收集；涉及组卷/答题时手动运行。保留追踪用于多电脑同步。`Test/rag_evals/`：本地 RAG 评测脚本（judge / eval_questions / make_bj_sample + `data/` 样例），2026-12-16 从 `D:\Local_RAG\reports` 迁入，详见 `mem:local_rag`。
-- `.streamlit/`、`.playwright-mcp` 为本机缓存，已忽略。`.codebuddy/` 已不存在（旧记忆曾记载）。
-- **Streamlit 官方 agent skill（v1.68）**：`.agents/skills/developing-with-streamlit/` 与 `.claude/skills/developing-with-streamlit/` 均为符号链接 → `Streamlit 安装目录下的 .agents/skills/developing-with-streamlit`，是改 Streamlit 代码的标准参考（见 `mem:conventions`）。
+- `.streamlit/`、`.playwright-mcp` 为本机缓存，已忽略。`.codebuddy/` 现用于项目 Skill：`.codebuddy/skills/changelog-updater/`（SKILL.md + references/ + scripts/）。2026-12-18 调整 `.gitignore` 为 `.codebuddy/*` + `!.codebuddy/skills/`，仅同步 Skills 目录，其余本地文件仍忽略。
+- **Streamlit 官方 agent skill（v1.68）**：权威内容在项目根 `.claude/skills/developing-with-streamlit/`（真实目录，SKILL.md + references/ 30 篇，约 960KB），是改 Streamlit 代码的标准参考；`.agents/skills/developing-with-streamlit` 是指向不存在 K 盘的失效文本指针，忽略（见 `mem:conventions`）。
 - ~~本地知识库服务在 `本地知识库服务目录/`~~ 已过时：2026-12-16 程序迁入项目 `local_rag/`，仅配置/模型/索引仍在 `D:\Local_RAG\`；FastAPI 8765 + ritrieve_zh_v1(1792维) + Qwen3-Reranker-0.6B。详见 `mem:local_rag`。
 
 ## 版本号机制
 - 常量在 `app/config.py`（`APP_VERSION = "1.15"`）。`getVerInfo()` 返回 `(verinfo, verLM, likeCM)` = (`SUM(pyMC)`, `MAX(pyLM)`, 平均评分)；**building = `SUM(pyMC)`**（第一个返回值），不是三者相加。`updatePyFileinfo()` 按文件 mtime 变化给 `pyMC` +1。
 - 展示唯一入口 `app.ui.common.getAppVerInfo()`，模块级 `_APP_VER_CACHE` 每次脚本重跑只刷新一次；新增展示位不要再直接调 `getVerInfo()`。
 - 展示 4 处：侧边栏、关于页、badge、README。当前主版本 `1.15`，完整版本 `1.15.<building>`；`CHANGELOG.md` 标题格式 `### 版本 1.15.<building> (YYYY-MM-DD)`。
-- CHANGELOG 当前最新 `1.15.5066`（2026-12-14）；README badge 截至核对时仍显示旧值（`1.15.5062`），发布前按 `git log` 补齐并同步 badge。`get_update_content()` 只扫前 30 行，新条目必须放在前 30 行内。
+- CHANGELOG 当前最新 `1.15.5134`（2026-12-17）；README badge 已同步为 `1.15.5134`。更新 CHANGELOG 必须用项目 skill `.codebuddy/skills/changelog-updater/`：版本取 `APP_VERSION + SUM(pyMC)`，由 `scripts/next_version.py` 计算，文案通俗面向使用者，六类标签固定。`get_update_content()` 只扫前 30 行，新条目必须放在前 30 行内。
 
 ## 首页统计徽章
 - `displayVisitCounter_static()`（`@st.fragment`）渲染访问次数与在线人数两个徽章。
@@ -78,7 +78,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 
 ## 数据库约定
 - 业务连接统一 `app.db.session()`；命令行工具（`db_tool.py`）直接用 `mysql_pool.get_connection()`，避免裸 Python 访问 `st.session_state`。MCP 用 `.mcp.json`，备份 CLI 可用 `.mysql.cnf`。不要记录或提交明文密码。
-- 主要表：`users`、`users_face_data`、`aikeys`、`verinfo`、`keyactionlog`、`login_rec`、`questions`、`commquestions`、`morepractise`、`favques`、`studyinfo`、`trainingresult`、`questionaff`、`stations`、`setup_<站名>`/`setup_默认`、`examidd`、`examresult`、动态 `exam_*`/`exam_final_*`、`user_ability_profile`、`package_info`、`练习评测样本`、`hf_cn_city`、规章表。
+- 主要表：`users`、`users_face_data`、`aikeys`、`verinfo`、`keyactionlog`、`login_rec`、`questions`、`commquestions`、`morepractise`、`favques`、`studyinfo`、`trainingresult`、`questionaff`、`stations`、`setup_<站名>`/`setup_默认`、`examidd`、`examresult`、动态 `exam_*`/`exam_final_*`、`user_ability_profile`、`package_info`、`练习评测样本`、规章表。2026-12-18 已删除 `hf_cn_city` 表和 `stations.location_id` 列，代码与数据库均无引用；天气/热力图相关依赖与模块一并移除。
 - `verinfo` 双重用途：版本/building 统计与杂项状态，故 `SUM(pyMC)` 含这些计数。
 - 多处运行时自动迁移/补列（如 questions.py 的 `_ensure_question_doubt_column()`）。新题默认 `未审核`，组卷只取 `已审核`。
 - `questions`/`commquestions` 有 `doubtFlag TINYINT(1)`（AI 盲测存疑标记，默认 0）+ 索引 `idx_doubtFlag`；存疑题保持 `auditStatus='已审核'`，正常参与出题，同时进入审核复核列表。审核通过/保存时清 0。详见 `mem:local_rag`。设置参数 `RAG检索背景材料` 存在 setup_默认 + 5 个站室表（2026-12-14 起 param=1 默认打开）。
@@ -95,7 +95,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 
 ## 注意事项
 - Windows 能跑不代表 Linux 正常：`questionAff`/`questionaff` 大小写混用仍需留意。
-- 页面刷新会登出（依赖 session_state，仅登录态有 8 小时 token 兜底）。备份文件是加密压缩 `.sql.enc`，不能当普通 SQL 查看。
+- 页面刷新会登出（依赖 session_state，仅登录态有 8 小时 token 兜底）。备份文件是加密压缩 `.sql.enc`，不能当普通 SQL 查看；它与同名 `.sha256` 校验文件已纳入 Git 追踪。
 - 作答路径对性能敏感：避免在答题 fragment 内新增 SQL/文件 IO。
 - `dlib/*.dat` 与 `dlib/*.whl` 已取消追踪，本地保留。
 - `.serena/`（含 `project.yml` 与 `memories/`）随代码版本化；`.serena/.gitignore` 排除 `cache/` 与 `project.local.yml`。结构/约定变更后更新本文件再 push。

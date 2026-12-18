@@ -4,7 +4,7 @@
 - Streamlit 1.68.0（主框架）。
 - MySQL 8.4.9；PyMySQL 1.2.4；dbutils 3.2.0（PooledDB 连接池）。
 - 人脸识别：dlib 20.0.0、face_recognition 1.3.0、opencv-python 4.11.0.86。
-- 可视化：folium 0.20.0、pydeck 0.9.3、plotly 6.9.0、streamlit-folium、streamlit-nivo、streamlit_vis_timeline。
+- 可视化：plotly 6.9.0、streamlit_vis_timeline。2026-12-18 移除 folium / pydeck / streamlit-folium / streamlit-nivo（天气与热力图功能已删）。
 - 文档/表格：python-docx 1.2.0、openpyxl 3.1.5、xlsxwriter 3.3.5。
 - 数据：pandas 2.3.3、numpy 2.3.5。
 - 加密：pycryptodome 3.24.1（AES）。

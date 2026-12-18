@@ -5,9 +5,10 @@ Windows PowerShell / cmd，工作目录 = 项目根；中文路径建议加 `-X 
 - 运行应用：`python -X utf8 -m streamlit run etest.py --server.port 8501`（默认端口见 `.streamlit/config.toml`，测试实例常用 8502）。
 - 安装依赖：`pip install -r requirements.txt`。
 - 初始化备份密码：`python -X utf8 db_tool.py init`（密码用主密钥加密后写入 `aikeys.bskey`）。
-- 备份：`python -X utf8 db_tool.py backup`（mysqldump → gzip → AES，输出 `DB/MySQL_Backup/ETest-MySQL_Backup_<时间戳>.sql.enc`，完成会打印 KB 大小）。
+- 备份：`python -X utf8 db_tool.py backup`（mysqldump → gzip → AES，输出 `DB/MySQL_Backup/ETest-MySQL_Backup_<时间戳>.sql.enc` 与同名 `.sha256`，完成会打印 KB 大小；两个文件都纳入 Git 追踪，随代码提交）。
 - 恢复：`python -X utf8 db_tool.py restore <时间戳>`（会提示手工输入备份密码；旧版未压缩备份也可直接恢复）。
 - 生成 README 徽章：`python -X utf8 gen_badges.py`。
+- 更新 CHANGELOG：先完整读 `.codebuddy/skills/changelog-updater/SKILL.md`，再 `python .codebuddy/skills/changelog-updater/scripts/next_version.py` 取 `suggested_version`（禁止手工编版本号）；写完后用 `python .codebuddy/skills/changelog-updater/scripts/next_version.py --check-entry` 校验首条格式，再 `python .codebuddy/skills/changelog-updater/scripts/sync_readme_badge.py <版本>` 同步 README 徽章。
 - 本地知识库服务（2026-12-16 起程序在项目内）：双击 `D:\Local_RAG\start_local_rag.bat`（经 junction `D:\Local_RAG\project` 切到项目根，再 `python -m uvicorn local_rag.app.main:app --host 127.0.0.1 --port 8765`）。**冷启动加载模型约 30 秒**，期间 `/health` 连不上正常。也可在项目根直接跑这条 uvicorn 命令。`GET http://127.0.0.1:8765/health` 看 index_exists/chunks/dimension。
 - 建索引用 CLI（项目根执行）：`python -m local_rag.tools.build_index --status` 看分布、`--rebuild 北京站SOP`（或 `BJ`）清除该来源重建并合并、`--reset` 全清、无参全量；带分批进度输出。HTTP `POST /v1/reindex` 会全量重建且自动 reload，但 CLI 重建后须重启服务才生效。
 - 切片审计：`python -m local_rag.tools.audit_chunks --source BJ --tag <标签>`，报告写本机 `D:\Local_RAG\reports\`（不进 Git）。

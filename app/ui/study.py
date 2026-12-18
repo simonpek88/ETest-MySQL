@@ -1,20 +1,13 @@
 # -*- coding: utf-8 -*-
 """学习统计、错题集、个人画像、证书与榜单。"""
-import datetime
 import os
 import time
 
-import folium
-import nivo_chart as nc
-import pandas as pd
 import plotly.graph_objects as go
-import pydeck as pdk
 import streamlit as st
 import streamlit_antd_components as sac
-from folium.plugins import HeatMap, MiniMap
 from PIL import Image, ImageDraw, ImageFont
 from streamlit_extras.metric_cards import style_metric_cards
-from streamlit_folium import st_folium
 from streamlit_timeline import st_timeline
 
 from app.audit import updateKeyAction
@@ -55,7 +48,6 @@ def studyinfo():
             sac.SegmentedItem(label="学习进度", icon="grid-3x2-gap"),
             sac.SegmentedItem(label="错题集", icon="list-stars"),
             sac.SegmentedItem(label="章节时间线", icon="clock-history"),
-            sac.SegmentedItem(label="登录热度图", icon="calendar3-week"),
             sac.SegmentedItem(label="学习记录重置", icon="bootstrap-reboot"),
             sac.SegmentedItem(label="错题集重置", icon="journal-x"),
         ], align="center", color="red"
@@ -66,75 +58,12 @@ def studyinfo():
         displayErrorQues()
     elif study == "章节时间线":
         generTimeline()
-    elif study == "登录热度图":
-        cal_heatmap()
     elif study == "学习记录重置":
         studyReset()
     elif study == "错题集重置":
         ClearMP()
     if study is not None:
         updateActionUser(st.session_state[K.userName], f"查看信息-{study}", st.session_state[K.loginTime])
-
-
-def cal_heatmap():
-    _, cur = session()
-
-    display_area = st.empty()
-    currentYear = datetime.datetime.now().year
-    query_date_start = f'{currentYear}-01-01'
-    query_date_next = f'{currentYear + 1}-01-01'
-    cal_data, raws_data = [], []
-    if st.session_state[K.userType] == 'user':
-        sql = ("SELECT DATE(login_date), count(*) from login_rec "
-               "where userName = %s and login_date >= %s and login_date < %s "
-               "group by DATE(login_date)")
-        params = (st.session_state[K.userName], query_date_start, query_date_next)
-    else:
-        sql = ("SELECT DATE(login_date), count(*) from login_rec "
-               "where login_date >= %s and login_date < %s "
-               "group by DATE(login_date)")
-        params = (query_date_start, query_date_next)
-    rows = execute_sql(cur, sql, params)
-    for row in rows:
-        dayText = row[0].strftime("%Y-%m-%d") if hasattr(row[0], "strftime") else str(row[0])[:10]
-        raws_data.append([row[0], int(row[1])])
-        temp = {'value': int(row[1]), 'day': dayText}
-        cal_data.append(temp)
-    if raws_data:
-        with display_area.container(border=True):
-            df = pd.DataFrame(raws_data, columns=["日期", "登录次数"])
-            calendar_chart = {
-                "data": cal_data,
-                "layout": {
-                    "title": "登录热度图",
-                    "type": "calendar",
-                    "height": 500,
-                    "from": query_date_start,
-                    "to": f'{currentYear}-12-31',
-                    "emptyColor": "#eeeeee",
-                    "colors": ["#61cdbb", "#97e3d5", "#e8c1a0", "#f47560"],
-                    "margin": {"top": 40, "right": 40, "bottom": 40, "left": 40},
-                    "yearSpacing": 40,
-                    "monthBorderColor": "#ffffff",
-                    "dayBorderWidth": 2,
-                    "dayBorderColor": "#ffffff",
-                    "legends": [
-                        {
-                            "anchor": "bottom-right",
-                            "direction": "row",
-                            "translateY": 36,
-                            "itemCount": 4,
-                            "itemWidth": 42,
-                            "itemHeight": 36,
-                            "itemsSpacing": 14,
-                            "itemDirection": "right-to-left",
-                        }
-                    ],
-                },
-            }
-            nc.nivo_chart(data=calendar_chart["data"], layout=calendar_chart["layout"])
-        sac.divider(color='blue')
-        st.write(df)
 
 
 def userRanking():
@@ -159,12 +88,7 @@ def displayUserRanking():
     _, cur = session()
 
     xData, yData, boardInfo = [], [], ""
-    col1, col2, col3 = st.columns(3)
-    boardType = col1.radio("榜单", options=["个人榜", "站室榜"], index=0, horizontal=True)
-    heatmap = col2.radio("热力图", options=["Folium", "Pydeck"], index=0, horizontal=True)
-    #maptype = col3.radio("地图", options=["OpenStreetMap", "高德"], index=0, horizontal=True)
-    markertype = col3.radio("标记", options=["默认", "公司Logo"], index=1, horizontal=True)
-    maptype = "高德"
+    boardType = st.radio("榜单", options=["个人榜", "站室榜"], index=0, horizontal=True)
     if boardType == "个人榜":
         sql = "SELECT userCName, StationCN, userRanking from users where userRanking > 0 order by userRanking DESC, ID limit 0, 10"
     elif boardType == "站室榜":
@@ -191,101 +115,6 @@ def displayUserRanking():
     with itemArea.container(border=True):
         st.plotly_chart(fig, theme="streamlit", alt=f"{boardType[:-1]}刷题榜柱状图")
         #st.bar_chart(data=pd.DataFrame({"用户": xData, "试题数": yData}), x="用户", y="试题数", color=(155, 17, 30))
-    if boardType == "站室榜" and int(rows[0][2]) > 0:
-        if heatmap == "Pydeck":
-            data = []
-            sql = """
-                SELECT c.Latitude, c.Longitude
-                FROM stations s
-                JOIN hf_cn_city c ON s.location_id = c.Location_ID
-                WHERE s.Station = %s
-            """
-            for row in rows:
-                tmpTable = execute_sql(cur, sql, (row[0],))
-                for i in range(int(row[2])):
-                    data.append([tmpTable[0][0], tmpTable[0][1]])
-            chart_data = pd.DataFrame(data, columns=["lat", "lng"],)
-            st.pydeck_chart(
-                pdk.Deck(
-                    map_style="road",
-                    initial_view_state=pdk.ViewState(
-                        latitude=data[0][0],
-                        longitude=data[0][1],
-                        zoom=10,
-                        pitch=50,
-                    ),
-                    layers=[
-                        pdk.Layer(
-                            "HexagonLayer",
-                            data=chart_data,
-                            get_position="[lng, lat]",
-                            radius=200,
-                            elevation_scale=4,
-                            elevation_range=[0, 3000],
-                            pickable=True,
-                            extruded=True,
-                            coverage=1,
-                        ),
-                        pdk.Layer(
-                            "ScatterplotLayer",
-                            data=chart_data,
-                            get_position="[lng, lat]",
-                            get_color="[37, 150, 209, 160]",
-                            get_radius=200,
-                            coverage=1,
-                        ),
-                    ],
-                ),
-                alt="站室刷题量热力地图",
-            )
-        elif heatmap == "Folium":
-            heatData = []
-            sql = "SELECT StationCN, sum(userRanking) as Ranking from users GROUP BY StationCN having Ranking > 0 order by Ranking DESC"
-            rows = execute_sql(cur, sql)
-            sql = """
-                SELECT c.Latitude, c.Longitude
-                FROM stations s
-                JOIN hf_cn_city c ON s.location_id = c.Location_ID
-                WHERE s.Station = %s
-            """
-            row = execute_sql(cur, sql, (rows[0][0],))[0]
-            lat, lng = row[0], row[1]
-            m = None
-            if maptype == "OpenStreetMap":
-                m = folium.Map(location=[lat, lng], zoom_start=11, TileLayer="OpenStreetMap", control_scale=True)
-            elif maptype == "高德":
-                m = folium.Map(
-                    location=[lat, lng],
-                    tiles="https://wprd01.is.autonavi.com/appmaptile?x={x}&y={y}&z={z}&lang=zh_cn&size=1&scl=1&style=7",
-                    attr='高德-路网图',
-                    zoom_start=11,
-                    control_scale=True,
-                    )
-            for row in rows:
-                row2 = execute_sql(cur, sql, (row[0],))[0]
-                lat, lng = row2[0], row2[1]
-                iframe = folium.IFrame(f"{row[0]} 刷题{row[1]}道")
-                popup = folium.Popup(iframe, min_width=120, max_width=300)
-                icon = folium.features.CustomIcon(
-                    f"{IMAGES}/logos/cnaf-logo.png",
-                    icon_size=(40, 40),
-                    icon_anchor=(20, 40),
-                    popup_anchor=(0, -40),
-                )
-                if markertype == "默认":
-                    folium.Marker([lat, lng], popup=popup).add_to(m)
-                elif markertype == "公司Logo":
-                    folium.Marker([lat, lng], icon=icon, popup=popup).add_to(m)
-                heatData.append([lat, lng, int(row[1])])
-            HeatMap(heatData).add_to(m)
-            minimap = MiniMap(
-                toggle_display=True,
-                width=120,
-                height=120,
-                minimized=True,
-                )
-            m.add_child(minimap)
-            st_folium(m, use_container_width=True, height=430)
     st.subheader(boardInfo)
 
 

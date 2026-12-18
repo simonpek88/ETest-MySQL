@@ -29,7 +29,6 @@ from app.ui.common import (ANSWER_WIDGET_PREFIXES, aboutInfo, aboutReadme,
                            changelog, displayAppInfo_static,
                            displaySmallClock, displaySmallTime,
                            displayUserManual, displayVisitCounter_static,
-                           display_weather, get_station_ad_code,
                            getAppVerInfo, ls_remove, ls_set)
 from app.ui.demo import demo1, demo2, demo3, demo4
 from app.ui.login import get_users_portrait, login, logout, restore_login_from_token
@@ -1423,7 +1422,6 @@ def page_home():
     # 版本统计已由 getAppVerInfo() 在本次重跑内统一刷新
     #displayAppInfo(400)
     displayAppInfo_static()
-    display_weather(get_station_ad_code(st.session_state[K.StationCN]))
     st.divider()
     #displayVisitCounter()
     displayVisitCounter_static()
