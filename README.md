@@ -2,7 +2,7 @@
 
 - E-Test 考培系统
 
-    ![E-Test ver](https://img.shields.io/badge/ver-1.15.5134)
+    ![E-Test ver](https://img.shields.io/badge/ver-1.15.5147)
     ![E-Test updated](https://img.shields.io/badge/updated-2026/12/17%2017:14-orange.svg)
     ![E-Test build](https://img.shields.io/badge/build-passing-green.svg)
 
@@ -72,6 +72,7 @@ E-Test 考培系统是一个前端基于 Streamlit、后端基于 Python 数据�
 - README.md # 项目说明文件（本文件）
 - requirements.txt # 依赖清单（自动安装）
 - CSC-Project-CustomDict.txt # CSpell 自定义字典
+- Documents/ # 规则与操作文档（题库及知识点生成规则、切片补充材料规则等）
 - 其他各种导出导入文件目录
 
 ## Functions

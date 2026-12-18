@@ -6,6 +6,8 @@ import streamlit as st
 import streamlit_antd_components as sac
 from streamlit_extras.metric_cards import style_metric_cards
 
+import profAdminUI
+import profUI
 import regUI
 from commFunc import (execute_sql, execute_sql_and_commit, getParam,
                       tongyi_AI_fib, updateActionUser)
@@ -1311,6 +1313,7 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('生成题库', icon='list-task'),
                         sac.MenuItem('题库练习', icon='pencil-square'),
                         sac.MenuItem('规章学习', icon='book'),
+                        sac.MenuItem('职鉴学习', icon='award'),
                         sac.MenuItem('知识库Q&A', icon='robot'),
                     ]),
                     sac.MenuItem('智能练习', icon='magic', children=[
@@ -1326,6 +1329,7 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('文件导出', icon='journal-arrow-down'),
                         sac.MenuItem('题库功能', icon='database-gear'),
                         sac.MenuItem('规章管理', icon='journal-text'),
+                        sac.MenuItem('职鉴管理', icon='award'),
                         sac.MenuItem('参数设置', icon='gear'),
                         sac.MenuItem('知识库检索设置', icon='database-fill-gear'),
                         sac.MenuItem('数据库备份', icon='database-down'),
@@ -1360,6 +1364,7 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('生成题库', icon='list-task'),
                         sac.MenuItem('题库练习', icon='pencil-square'),
                         sac.MenuItem('规章学习', icon='book'),
+                        sac.MenuItem('职鉴学习', icon='award'),
                         sac.MenuItem('知识库Q&A', icon='robot'),
                     ]),
                     sac.MenuItem('智能练习', icon='magic', children=[
@@ -1426,6 +1431,16 @@ def page_reg_learn():
     regUI.regLearnPage(conn, cur)
 
 
+def page_prof_learn():
+    conn, cur = session()
+    profUI.profLearnPage(conn, cur)
+
+
+def page_prof_admin():
+    conn, cur = session()
+    profAdminUI.profAdminPage(conn, cur)
+
+
 def page_reg_admin():
     conn, cur = session()
     if st.session_state[K.userType] in ("admin", "supervisor"):
@@ -1474,6 +1489,8 @@ ROUTES = {
     "生成题库": page_generate,
     "选择考试": page_generate,
     "规章学习": page_reg_learn,
+    "职鉴学习": page_prof_learn,
+    "职鉴管理": page_prof_admin,
     "规章管理": page_reg_admin,
     "一键练习": smartTraining,
     "推荐题单": recommendedQuestions,

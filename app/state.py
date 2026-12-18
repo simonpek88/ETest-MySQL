@@ -22,6 +22,11 @@ class K:
     reg_name = "reg_name"
     reg_practice = "reg_practice"
     reg_review = "reg_review"
+    # 职鉴学习（profUI）与职鉴管理（profAdminUI）
+    prof_practice = "prof_practice"
+    prof_review = "prof_review"
+    prof_import_summary = "prof_import_summary"
+    prof_import_signature = "prof_import_signature"
     # A.I. 与缓存
     aiOptionCache = "aiOptionCache"
     aiProviderChoice = "aiProviderChoice"
