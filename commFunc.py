@@ -15,6 +15,7 @@ from Crypto.Cipher import AES
 from app.db import session
 from app.paths import ROOT, SALT_FILE
 from app.services.ai_http import make_openai_client
+from app.services.crypto import decrypt_config
 
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
@@ -123,40 +124,11 @@ def decrypt(encrypted, passphrase):
 
 
 def getEncryptKeys(keyname):
-    # 从本地 .key.salt 读取主密钥
+    """从 aikeys 读取配置并用 Fernet 解密。"""
     _, cur2 = session()
-    key = _read_master_key()
-
-    # 构建SQL查询语句，用于查询指定键名的加密数据
     sql = "SELECT aikey FROM aikeys WHERE keyname = %s"
-    # 执行SQL查询并获取结果中的第一个值作为加密数据
     encrypt_data = execute_sql(cur2, sql, (keyname,))[0][0]
-
-    # 使用密钥对加密数据进行解密
-    #encrypt_data = encrypt(data, key).decode("utf-8")
-    decrypt_data = decrypt(encrypt_data, key).decode("utf-8")
-
-    # 返回解密后的数据
-    return decrypt_data
-
-
-# noinspection GrazieInspection
-def getUserEDKeys(userStr, edType):
-    # 初始化加密后的字符串为空
-    strED = ""
-    # 从本地 .key.salt 读取主密钥
-    key = _read_master_key()
-    # 判断加密类型是否为"enc"（加密）
-    if edType == "enc":
-        # 对用户输入字符串进行加密，并将加密后的字符串解码为UTF-8格式
-        strED = encrypt(userStr, key).decode("utf-8")
-    # 判断加密类型是否为"dec"（解密）
-    elif edType == "dec":
-        # 对用户输入字符串进行解密，并将解密后的字符串解码为UTF-8格式
-        strED = decrypt(userStr, key).decode("utf-8")
-
-    # 返回加密或解密后的字符串
-    return strED
+    return decrypt_config(encrypt_data)
 
 
 def build_gener_prompt(quesType, quesCount):

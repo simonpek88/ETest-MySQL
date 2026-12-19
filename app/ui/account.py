@@ -6,10 +6,10 @@ import streamlit as st
 
 from app.audit import updateKeyAction
 from app.db import session
+from app.services.crypto import hash_password
 from app.state import K
 from app.ui.login import logout, verifyUserPW
-from commFunc import (execute_sql, execute_sql_and_commit, getUserEDKeys,
-                      updateActionUser)
+from commFunc import execute_sql, execute_sql_and_commit, updateActionUser
 
 
 @st.fragment
@@ -76,20 +76,17 @@ def changePassword():
 
     # 检查原密码是否为空
     if oldPassword:
-        # 验证用户原密码
-        verifyUPW = verifyUserPW(st.session_state[K.userName], oldPassword)
-        if verifyUPW[0]:
-            oldPassword = verifyUPW[1]
-        # 构造SQL查询语句，验证用户名和密码是否匹配
-        sql = "SELECT ID from users where userName = %s and userPassword = %s"
-        if execute_sql(cur, sql, (st.session_state[K.userName], oldPassword)):
+        # 验证用户原密码（Argon2 哈希校验）
+        sql = "SELECT ID from users where userName = %s"
+        if verifyUserPW(st.session_state[K.userName], oldPassword)[0] and execute_sql(
+                cur, sql, (st.session_state[K.userName],)):
             # 检查新密码和确认密码是否填写且一致
             if newPassword and confirmPassword and newPassword != "":
                 if newPassword == confirmPassword:
                     # 确认修改按钮是否被点击
                     if buttonSubmit:
-                        # 加密新密码
-                        newPassword = getUserEDKeys(newPassword, "enc")
+                        # 生成 Argon2 哈希
+                        newPassword = hash_password(newPassword)
                         # 构造SQL更新语句，更新用户密码
                         sql = "UPDATE users set userPassword = %s where userName = %s"
                         # 执行SQL语句并提交
@@ -186,8 +183,8 @@ def actionResetUserPW(rUserName, rOption1, rOption2, rUserType):
 
     # 如果 rOption1 为真
     if rOption1:
-        # 获取用户加密密钥
-        resetPW = getUserEDKeys("1234", "enc")
+        # 生成默认密码的 Argon2 哈希
+        resetPW = hash_password("1234")
         # 构建 SQL 更新语句
         sql = "UPDATE users SET userPassword = %s where userName = %s"
         # 执行 SQL 并提交
@@ -226,5 +223,5 @@ def ENCYPassword():
     st.markdown("**请输入要加密的密码**")
     pwd_input = st.text_input("请输入要加密的密码", placeholder="请输入要加密的密码", autocomplete="off")
     if pwd_input:
-        enc_pwd = getUserEDKeys(pwd_input, "enc")
-        st.markdown(f"**加密后的密码为: {enc_pwd}**")
+        enc_pwd = hash_password(pwd_input)
+        st.markdown(f"**哈希后的密码为: {enc_pwd}**")

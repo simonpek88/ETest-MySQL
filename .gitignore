@@ -18,6 +18,7 @@ vsc-extensions.txt
 
 # ===== 密钥 / 本机配置（勿入库）=====
 .key.salt
+.fernet.key
 .mcp.json
 .playwright-mcp
 

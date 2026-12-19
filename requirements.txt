@@ -1,3 +1,5 @@
+argon2-cffi==25.1.0
+cryptography==45.0.4
 dashscope==1.27.8
 dbutils==3.2.0
 dlib==20.0.0

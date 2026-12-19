@@ -11,10 +11,11 @@ from app.config import APPNAME_CN, APPNAME_EN, APP_VERSION, LOGIN_TOKEN_KEY
 from app.db import close_session, session
 from app.paths import ID_PHOTOS, ensure_dir
 from app.services.ai_local import local_server_available
+from app.services.crypto import verify_password
 from app.state import K
 from app.ui.common import _make_login_token, _parse_login_token, is_valid_table_name, ls_get, ls_remove
 from commFunc import (execute_sql, execute_sql_and_commit, getParam,
-                      getUserEDKeys, updateActionUser, updatePyFileinfo)
+                      updateActionUser, updatePyFileinfo)
 from commModules import ClearTables, getVerInfo
 from face_login import (face_login_cv, face_login_webrtc, get_file_sha256,
                         open_local_camera, read_local_frame,
@@ -323,21 +324,18 @@ def login():
             if login_type == "密码登录":
                 # 如果用户编码和密码不为空
                 if userName and userPassword:
-                    # 验证用户密码
-                    verifyUPW = verifyUserPW(userName, userPassword)
-                    if not verifyUPW[0]:
+                    # 验证用户密码（Argon2 哈希校验）
+                    if not verifyUserPW(userName, userPassword)[0]:
                         st.error("登录失败, 请检查密码, 若忘记密码请联系管理员重置")
                     else:
-                        userPassword = verifyUPW[1]
-                        # 根据选择的模式类型执行不同的逻辑
-                        loginParams = (userName, userPassword)
+                        loginParams = (userName,)
                         if examType == "练习":
                             st.session_state[K.examType] = "training"
                             st.session_state[K.examName] = "练习题库"
-                            sql = "SELECT userName, userCName, userType, StationCN from users where userName = %s and userPassword = %s"
+                            sql = "SELECT userName, userCName, userType, StationCN from users where userName = %s"
                         elif examType == "考试":
                             st.session_state[K.examType] = "exam"
-                            sql = "SELECT userName, userCName, userType, StationCN from users where userName = %s and userPassword = %s and activeUser = 0"
+                            sql = "SELECT userName, userCName, userType, StationCN from users where userName = %s and activeUser = 0"
                         else:
                             sql = ""
                         result = execute_sql(cur, sql, loginParams) if sql else None
@@ -398,16 +396,11 @@ def logout():
 def verifyUserPW(vUserName, vUserPW):
     _, cur = session()
     st.session_state[K.userPwRecheck] = False
-    vUserEncPW = ""
     sql = "SELECT userPassword from users where userName = %s"
     pwTable = execute_sql(cur, sql, (vUserName,))
-    if pwTable:
-        vUserEncPW = pwTable[0][0]
-        vUserDecPW = getUserEDKeys(vUserEncPW, "dec")
-        if vUserPW == vUserDecPW:
-            st.session_state[K.userPwRecheck] = True
-
-    return st.session_state[K.userPwRecheck], vUserEncPW
+    if pwTable and verify_password(vUserPW, pwTable[0][0]):
+        st.session_state[K.userPwRecheck] = True
+    return st.session_state[K.userPwRecheck], pwTable[0][0] if pwTable else ""
 
 
 def login_record():

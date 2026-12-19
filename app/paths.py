@@ -37,6 +37,7 @@ LICENSE_FILE = ROOT / "LICENSE"
 
 # 本机敏感配置（不入版本库）
 SALT_FILE = ROOT / ".key.salt"
+FERNET_KEY_FILE = ROOT / ".fernet.key"
 MYSQL_CNF = ROOT / ".mysql.cnf"
 
 

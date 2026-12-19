@@ -7,36 +7,36 @@
     python db_tool.py restore <时间戳>      # 解密（必要时解压）并恢复（手工输入密码）
 
 格式说明：
-    新备份流程为 mysqldump -> gzip -> AES-256-CBC，文件名仍为 .sql.enc。
-    恢复时按 gzip 魔数自动识别：新备份先解压，旧备份直接按明文 SQL 导入，
-    因此已有历史备份仍可正常恢复。备份会生成同名 .sha256 校验文件并在完成后回读自检；
-    恢复前自动保存当前库快照（文件名带 `_snapshot` 标识），并校验备份文件与解密后 SQL 的完整性。
+    备份流程为 mysqldump -> gzip -> Fernet，文件名仍为 .sql.enc。
+    恢复时按 gzip 魔数自动识别是否需要解压；本版本只支持 Fernet 备份格式。
+    旧版 AES 备份请用 Git 回退到旧版 db_tool.py 后恢复。
+    备份会生成同名 .sha256 校验文件并在完成后回读自检；恢复前自动保存当前库快照。
 
 加密说明：
-    复用与 commFunc.encrypt/decrypt 相同的算法（MD5 派生 + AES-CBC，Salted__ 格式），
-    但采用流式分块处理，适合大文件，且格式与现有密钥存储完全兼容。
+    备份文件用输入的备份密码经 PBKDF2 派生 Fernet 密钥，盐随文件保存；
+    aikeys 中的 bskey 用本机 .fernet.key 加密保存。
 """
 import argparse
 import base64
 import getpass
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import zlib
 from datetime import datetime
-from hashlib import md5, sha256
+from hashlib import pbkdf2_hmac, sha256
 if sys.platform == "win32":
     import msvcrt
 else:
     msvcrt = None
-from Crypto import Random
-from Crypto.Cipher import AES
-from Crypto.Util.Padding import pad, unpad
+from cryptography.fernet import Fernet
 
 from mysql_pool import get_connection
 
-from app.paths import BACKUP_DIR, ROOT, SALT_FILE
+from app.paths import BACKUP_DIR, ROOT
+from app.services.crypto import decrypt_config, encrypt_config
 
 # 路径常量统一由 app.paths 提供（以项目根目录为基准，不写死绝对路径）
 DB_NAME = "etest-mysql"
@@ -80,89 +80,38 @@ def input_password(prompt):
 
 
 # ---------------------------------------------------------------------------
-# 加密（与 commFunc.encrypt/decrypt 算法一致，流式分块版本）
+# Fernet 备份加密（文件头 + PBKDF2 盐 + token）
 # ---------------------------------------------------------------------------
 
-def _bytes_to_key(data, salt, output=48):
-    """由口令 + 盐派生密钥（与 commFunc.bytes_to_key 一致）。"""
-    data = data.encode("utf-8")
-    assert len(salt) == 8, len(salt)
-    data += salt
-    key = md5(data).digest()
-    final_key = key
-    while len(final_key) < output:
-        key = md5(key + data).digest()
-        final_key += key
-    return final_key[:output]
+_BACKUP_MAGIC = b"DBFERNET1"
+_SALT_SIZE = 16
+_PBKDF2_ROUNDS = 480000
 
 
-def _derive(passphrase, salt):
-    key_iv = _bytes_to_key(passphrase, salt, 32 + 16)
-    return key_iv[:32], key_iv[32:]
-
-
-def encrypt_str(message, passphrase):
-    """加密短字符串，返回 base64 字符串（与 commFunc.encrypt 同格式）。"""
-    salt = Random.new().read(8)
-    key, iv = _derive(passphrase, salt)
-    aes = AES.new(key, AES.MODE_CBC, iv)
-    raw = aes.encrypt(pad(message.encode("utf-8"), 16))
-    return base64.b64encode(b"Salted__" + salt + raw).decode("ascii")
-
-
-def decrypt_str(encrypted, passphrase):
-    """解密短字符串（与 commFunc.decrypt 同格式），返回 bytes。"""
-    data = base64.b64decode(encrypted)
-    if data[:8] != b"Salted__":
-        raise ValueError("无效的加密数据")
-    salt = data[8:16]
-    key, iv = _derive(passphrase, salt)
-    aes = AES.new(key, AES.MODE_CBC, iv)
-    return unpad(aes.decrypt(data[16:]), 16)
+def _derive_backup_key(password, salt):
+    raw = pbkdf2_hmac("sha256", password.encode("utf-8"), salt, _PBKDF2_ROUNDS, 32)
+    return base64.urlsafe_b64encode(raw)
 
 
 def encrypt_stream(fin, fout, passphrase):
-    """流式加密：从 fin 读取，加密后写入 fout。"""
-    salt = Random.new().read(8)
-    key, iv = _derive(passphrase, salt)
-    aes = AES.new(key, AES.MODE_CBC, iv)
-    fout.write(b"Salted__" + salt)
-
-    buffer = b""
-    while True:
-        chunk = fin.read(CHUNK)
-        if not chunk:
-            break
-        buffer += chunk
-        n = (len(buffer) // 16) * 16
-        if n:
-            fout.write(aes.encrypt(buffer[:n]))
-            buffer = buffer[n:]
-    fout.write(aes.encrypt(pad(buffer, 16)))
+    """把输入流整体 Fernet 加密后写入输出流。"""
+    salt = os.urandom(_SALT_SIZE)
+    token = Fernet(_derive_backup_key(passphrase, salt)).encrypt(fin.read())
+    fout.write(_BACKUP_MAGIC + salt + token)
 
 
 def decrypt_stream(fin, fout, passphrase):
-    """流式解密：从 fin 读取，解密后写入 fout。"""
-    header = fin.read(16)
-    if len(header) < 16 or header[:8] != b"Salted__":
-        raise ValueError("无效的加密文件（缺少 Salted__ 头）")
-    salt = header[8:16]
-    key, iv = _derive(passphrase, salt)
-    aes = AES.new(key, AES.MODE_CBC, iv)
-
-    prev = b""
-    while True:
-        chunk = fin.read(CHUNK)
-        if not chunk:
-            break
-        if prev:
-            fout.write(aes.decrypt(prev))
-        prev = chunk
-    if prev:
-        try:
-            fout.write(unpad(aes.decrypt(prev), 16))
-        except ValueError as exc:
-            raise ValueError("解密失败，密码可能不正确") from exc
+    """按新格式解密备份文件；旧格式请用旧版 db_tool.py 恢复。"""
+    head_size = len(_BACKUP_MAGIC) + _SALT_SIZE
+    header = fin.read(head_size)
+    if len(header) != head_size or header[:len(_BACKUP_MAGIC)] != _BACKUP_MAGIC:
+        raise ValueError("不是 Fernet 备份格式，旧版备份请用旧版 db_tool.py 恢复")
+    salt = header[len(_BACKUP_MAGIC):]
+    try:
+        plain = Fernet(_derive_backup_key(passphrase, salt)).decrypt(fin.read())
+    except Exception as exc:
+        raise ValueError("解密失败，备份密码可能不正确") from exc
+    fout.write(plain)
 
 
 # ---------------------------------------------------------------------------
@@ -323,24 +272,14 @@ def _read_key(conn, keyname):
         return row[0] if row else None
 
 
-def _read_master_key():
-    """从项目根目录的 .key.salt 读取主密钥（仅去掉行尾换行）。"""
-    if not SALT_FILE.exists():
-        raise RuntimeError(f"未找到主密钥文件：{SALT_FILE}")
-    key = SALT_FILE.read_text(encoding="utf-8").rstrip("\r\n")
-    if not key:
-        raise RuntimeError(f"主密钥文件为空：{SALT_FILE}")
-    return key
-
-
 def _read_backup_password():
-    """从 aikeys 表读取 bskey，并用 .key.salt 中的主密钥解密得到备份密码。"""
+    """从 aikeys 表读取 bskey，并用本机 Fernet 密钥解密得到备份密码。"""
     conn = _get_db_conn()
     try:
         bskey_enc = _read_key(conn, BKEY)
         if not bskey_enc:
             raise RuntimeError("aikeys 表缺少 bskey，请先运行 `python db_tool.py init`")
-        return decrypt_str(bskey_enc, _read_master_key()).decode("utf-8")
+        return decrypt_config(bskey_enc)
     finally:
         conn.close()
 
@@ -359,7 +298,7 @@ def cmd_init():
 
     conn = _get_db_conn()
     try:
-        enc = encrypt_str(password, _read_master_key())
+        enc = encrypt_config(password)
         with conn.cursor() as cur:
             cur.execute("DELETE FROM aikeys WHERE keyname = %s", (BKEY,))
             cur.execute("INSERT INTO aikeys (keyname, aikey) VALUES (%s, %s)", (BKEY, enc))

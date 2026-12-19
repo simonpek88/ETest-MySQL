@@ -14,9 +14,10 @@ import db_tool
 from app.audit import updateKeyAction
 from app.db import session
 from app.paths import INPUT_QUES, ensure_dir
+from app.services.crypto import hash_password
 from app.services.export import examResulttoExcel, questoWord, resultExcel
 from app.state import K
-from commFunc import (execute_sql, execute_sql_and_commit, getUserEDKeys,
+from commFunc import (execute_sql, execute_sql_and_commit,
                       normalize_identifier_part, quote_identifier,
                       updateActionUser)
 from commModules import ClearTables, getStationCNALL
@@ -474,7 +475,7 @@ def addUser():
                     exists = execute_sql(cur, sql, (un,))
                     if not exists:
                         # 加密密码
-                        userPassword1 = getUserEDKeys(userPassword1, "enc")
+                        userPassword1 = hash_password(userPassword1)
                         # 插入新用户数据
                         sql = "INSERT INTO users(userName, userCName, userType, StationCN, userPassword) VALUES(%s, %s, %s, %s, %s)"
                         execute_sql_and_commit(conn, cur, sql, (un, userCName, ut, station, userPassword1))
