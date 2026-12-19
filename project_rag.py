@@ -8,7 +8,8 @@ from pathlib import Path
 import numpy as np
 
 import commFunc
-from app.services.ai_http import make_openai_client
+from app.services.ai_http import make_cached_openai_client, make_openai_client
+from app.services.ai_local import get_local_config, local_server_available
 
 ROOT = Path(__file__).resolve().parent
 DEMO_DIR = ROOT / "Demo"
@@ -353,17 +354,13 @@ def rag_answer(question, topK=TOP_K, model=CHAT_MODEL, chunks=None, vectors=None
         _close_client(client)
 
 
-def local_rag_answer(question, topK=8, model=CHAT_MODEL):
-    """本地知识库问答：从本地 RAG 检索条款，再用 Qwen 生成带引用的答案。
-
-    检索层复用 app.services.rag_client（HTTP 调用本地知识库服务，数据不出本机），
-    生成层仍走 DashScope 的 qwen-max。本地服务不可用时明确返回错误，不降级到在线项目索引。
-    """
+def _local_rag_context(question, topK=8):
+    """本地知识库检索，返回 (提问内容, 引用列表, 错误结果)。"""
     from app.services.rag_client import retrieve_open
 
     context, rawRefs = retrieve_open(question, top_k=topK)
     if not context:
-        return {
+        return None, [], {
             "answer": "本地知识库检索服务当前不可用或未建立索引，未能获取条款。请启动本地知识库服务并确认索引已建立后重试。",
             "references": [],
             "error": True,
@@ -382,8 +379,15 @@ def local_rag_answer(question, topK=8, model=CHAT_MODEL):
             "score": float(item.get("score") or 0),
             "text": item.get("text", ""),
         })
+    return f"用户问题：{question}\n\n本地知识库条款：\n{context}", references, None
 
-    userContent = f"用户问题：{question}\n\n本地知识库条款：\n{context}"
+
+def local_rag_answer(question, topK=8, model=CHAT_MODEL):
+    """知识库+Qwen：从本地 RAG 检索条款，再用 Qwen 生成带引用的答案。"""
+    userContent, references, error = _local_rag_context(question, topK)
+    if error:
+        return error
+
     client = None
     try:
         client = _get_client()
@@ -401,9 +405,45 @@ def local_rag_answer(question, topK=8, model=CHAT_MODEL):
         return {"answer": answer.strip(), "references": references, "error": False}
     except Exception as e:
         return {
-            "answer": f"本地知识库问答调用失败：{type(e).__name__}: {str(e)[:200]}",
+            "answer": f"知识库问答调用失败：{type(e).__name__}: {str(e)[:200]}",
             "references": references,
             "error": True,
         }
     finally:
         _close_client(client)
+
+
+def local_model_rag_answer(question, topK=8):
+    """知识库+本地大模型：检索走本地知识库，生成走本机 llama.cpp 服务。"""
+    userContent, references, error = _local_rag_context(question, topK)
+    if error:
+        return error
+    if not local_server_available():
+        return {
+            "answer": "本地大模型服务未启动，请先运行本地模型启动脚本。",
+            "references": references,
+            "error": True,
+        }
+
+    conf = get_local_config()
+    try:
+        client = make_cached_openai_client(api_key="local", base_url=conf["base_url"])
+        response = client.chat.completions.create(
+            model=conf["model"],
+            messages=[
+                {"role": "system", "content": LOCAL_RAG_SYSTEM_PROMPT},
+                {"role": "user", "content": userContent},
+            ],
+            temperature=0.1,
+            max_tokens=1024,
+            stream=False,
+            extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+        )
+        answer = response.choices[0].message.content or ""
+        return {"answer": answer.strip(), "references": references, "error": False}
+    except Exception as e:
+        return {
+            "answer": f"本地大模型问答调用失败：{type(e).__name__}: {str(e)[:200]}",
+            "references": references,
+            "error": True,
+        }

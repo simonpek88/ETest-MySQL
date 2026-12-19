@@ -5,6 +5,7 @@ import os
 import random
 import re
 import time
+import unicodedata
 from hashlib import md5
 from pathlib import Path
 
@@ -252,27 +253,6 @@ def tongyi_AI_GenerQues(reference, quesType, quesCount, useModel='qwen-max', thi
         return ""
 
 
-def tongyi_AI_fib(ques, ques2, useModel='qwen-max'):
-    # 通义千问 填空题答案评判模块
-    try:
-        aikey = getEncryptKeys("tyqw")
-        prompt = "我给你一行话，请根据我给你的参考资料判断提供的答案替换参考资料中括号内的内容后是否正确，不做推导过程，只输出正确还是错误，格式如下:<参考资料>:\n\n<答案>:\n\n"
-        client = make_openai_client(api_key=aikey, base_url="https://dashscope.aliyuncs.com/compatible-mode/v1")
-        completion = client.chat.completions.create(
-            model=useModel,
-            messages=[
-                {
-                    "role": "user",
-                    "content": f"{prompt}\n<参考资料>:\n\n{ques2}\n\n<答案>:\n\n{ques}"
-                }
-            ]
-        )
-        return completion.choices[0].message.content
-    except Exception as e:
-        logging.error(f"An error occurred while judging fill-in-the-blank with Tongyi Qianwen AI: {e}")
-        return ""
-
-
 def _toText(value, default=""):
     if value is None:
         return default
@@ -300,6 +280,23 @@ def _toNumber(value, default=0):
 
 def _clamp(value, minValue, maxValue):
     return min(max(value, minValue), maxValue)
+
+
+def answers_equal(qAnswer, userAnswer, qType=""):
+    """统一规范化后比较题库答案与用户答案；填空题按空逐个比对。"""
+    qText = "" if qAnswer is None else str(qAnswer)
+    uText = "" if userAnswer is None else str(userAnswer)
+    if qType != "填空题":
+        return qText.replace(" ", "").lower() == uText.replace(" ", "").lower()
+
+    def normalize(value):
+        text = unicodedata.normalize("NFKC", str(value or ""))
+        text = re.sub(r"\s+", "", text)
+        return text.strip("。．，,；;、:：!！?？").lower()
+
+    qParts = [normalize(x) for x in re.split(r"[;；]", qText)]
+    uParts = [normalize(x) for x in re.split(r"[;；]", uText)]
+    return qParts == uParts
 
 
 def CreateExamTable(tablename, examRandom):

@@ -8,6 +8,7 @@ import os
 import re
 
 import streamlit as st
+import streamlit_antd_components as sac
 from streamlit_extras.metric_cards import style_metric_cards
 
 import project_rag
@@ -154,8 +155,8 @@ def project_qa_answer(question, items):
 
 
 def demo4():
-    st.subheader(":orange[项目知识库 Q&A]", divider="rainbow")
-    st.caption("支持稳定问答、Qwen RAG 在线问答（项目文档）和本地知识库问答（本地检索 + Qwen 生成）三种模式。")
+    st.subheader(":orange[企业知识库]", divider="rainbow")
+    st.caption("支持项目问答、知识库+Qwen 和知识库+本地大模型三种模式。")
     st.markdown("""
     <style>
     div[data-testid="stChatMessage"] p,
@@ -190,14 +191,18 @@ def demo4():
         st.error("未找到 Demo/project_qa_kb.json，请检查知识库数据文件。")
         return
 
-    if K.project_qa_mode not in st.session_state:
-        st.session_state[K.project_qa_mode] = "稳定问答"
+    modes = ("项目问答", "知识库+Qwen", "知识库+本地大模型")
+    localAvailable = bool(st.session_state.get(K.local_llm_available, False))
+    if st.session_state.get(K.project_qa_mode) not in modes:
+        st.session_state[K.project_qa_mode] = "项目问答"
+    if st.session_state[K.project_qa_mode] == "知识库+本地大模型" and not localAvailable:
+        st.session_state[K.project_qa_mode] = "知识库+Qwen"
     if K.project_qa_messages not in st.session_state:
         st.session_state[K.project_qa_messages] = []
-    if K.project_rag_messages not in st.session_state:
-        st.session_state[K.project_rag_messages] = []
     if K.project_local_messages not in st.session_state:
         st.session_state[K.project_local_messages] = []
+    if K.project_local_llm_messages not in st.session_state:
+        st.session_state[K.project_local_llm_messages] = []
 
     def submit_project_qa(question):
         question = str(question or "").strip()
@@ -210,21 +215,6 @@ def demo4():
             "content": answer,
             "sources": sources,
             "matched": matched,
-        })
-        st.rerun()
-
-    def submit_project_rag(question):
-        question = str(question or "").strip()
-        if not question:
-            return
-        with st.spinner("正在检索项目资料并调用 Qwen 生成回答..."):
-            result = project_rag.rag_answer(question)
-        st.session_state[K.project_rag_messages].append({"role": "user", "content": question})
-        st.session_state[K.project_rag_messages].append({
-            "role": "assistant",
-            "content": result.get("answer", ""),
-            "references": result.get("references", []),
-            "error": result.get("error", False),
         })
         st.rerun()
 
@@ -243,58 +233,64 @@ def demo4():
         })
         st.rerun()
 
-    mode = st.radio("演示模式", ("稳定问答", "Qwen RAG 问答", "本地知识库问答"),
-                    horizontal=True, key="project_qa_mode")
+    def submit_project_local_llm(question):
+        question = str(question or "").strip()
+        if not question:
+            return
+        with st.spinner("正在检索本地知识库并调用本地大模型生成回答，请稍候..."):
+            result = project_rag.local_model_rag_answer(question)
+        st.session_state[K.project_local_llm_messages].append({"role": "user", "content": question})
+        st.session_state[K.project_local_llm_messages].append({
+            "role": "assistant",
+            "content": result.get("answer", ""),
+            "references": result.get("references", []),
+            "error": result.get("error", False),
+        })
+        st.rerun()
 
-    if mode == "稳定问答":
+    mode = sac.segmented(
+        items=[
+            sac.SegmentedItem(label="项目问答", icon="patch-check"),
+            sac.SegmentedItem(label="知识库+Qwen", icon="robot"),
+            sac.SegmentedItem(label="知识库+本地大模型", icon="lightning-charge",
+                              disabled=not localAvailable),
+        ],
+        align="center", color="orange", key=K.project_qa_mode,
+    )
+    if not mode:
+        mode = st.session_state.get(K.project_qa_mode) or "项目问答"
+
+    if mode == "项目问答":
         metricCols = st.columns(4)
         metricCols[0].metric("知识条目", len(items))
         metricCols[1].metric("知识分类", len(categories))
         metricCols[2].metric("覆盖来源", len({s for item in items for s in item.get("sources", [])}))
         metricCols[3].metric("演示模式", "离线可运行")
-    elif mode == "Qwen RAG 问答":
-        status = project_rag.index_status()
-        metricCols = st.columns(4)
-        metricCols[0].metric("索引切片", status.get("chunks", 0))
-        metricCols[1].metric("向量维度", status.get("dimension", 0))
-        metricCols[2].metric("生成模型", project_rag.CHAT_MODEL)
-        metricCols[3].metric("状态", "已建立" if status.get("exists") else "未建立")
-        if not status.get("exists"):
-            st.warning("尚未找到 RAG 索引，请重建知识索引后再提问。")
-        if st.session_state.get(K.userType) == "admin":
-            if st.button("重建知识索引", key="project_rag_rebuild"):
-                try:
-                    with st.spinner("正在读取文档并生成向量索引..."):
-                        count = project_rag.build_index()
-                    st.success(f"知识索引重建完成，共 {count} 条切片。")
-                    st.rerun()
-                except Exception as e:
-                    st.error(f"索引重建失败：{type(e).__name__}: {str(e)[:200]}")
     else:
         metricCols = st.columns(3)
         metricCols[0].metric("检索方式", "本地知识库检索")
-        metricCols[1].metric("生成模型", project_rag.CHAT_MODEL)
+        metricCols[1].metric("生成模型", "本地大模型" if mode == "知识库+本地大模型" else project_rag.CHAT_MODEL)
         metricCols[2].metric("引用", "带出处标注")
     style_metric_cards(border_left_color="#FF8C00")
 
     filterCol, clearCol = st.columns([5, 1])
     with filterCol:
-        if mode != "本地知识库问答":
+        if mode == "项目问答":
             selectedCategory = st.radio("按主题筛选", ["全部"] + categories,
                                         horizontal=True, key="project_qa_category")
     with clearCol:
         if st.button("清空对话", key=f"project_qa_clear_{mode}"):
-            if mode == "稳定问答":
+            if mode == "项目问答":
                 st.session_state[K.project_qa_messages] = []
-            elif mode == "Qwen RAG 问答":
-                st.session_state[K.project_rag_messages] = []
+            elif mode == "知识库+本地大模型":
+                st.session_state[K.project_local_llm_messages] = []
             else:
                 st.session_state[K.project_local_messages] = []
             st.rerun()
 
     st.markdown("##### 推荐问题")
     quickCols = st.columns(3)
-    if mode == "本地知识库问答":
+    if mode in ("知识库+Qwen", "知识库+本地大模型"):
         localQuestions = [
             "清管器发送出站的操作步骤是什么？",
             "储油罐高低液位报警带油测试如何操作？",
@@ -306,7 +302,10 @@ def demo4():
         for idx, question in enumerate(localQuestions):
             with quickCols[idx % 3]:
                 if st.button(question, key=f"project_local_quick_{idx}", width="stretch"):
-                    submit_project_local(question)
+                    if mode == "知识库+本地大模型":
+                        submit_project_local_llm(question)
+                    else:
+                        submit_project_local(question)
     else:
         filteredItems = items if selectedCategory == "全部" else [
             item for item in items if item.get("category") == selectedCategory
@@ -316,26 +315,23 @@ def demo4():
                 question = item.get("question", "")
                 key = f"project_qa_quick_{mode}_{item.get('id', idx)}"
                 if st.button(question, key=key, width="stretch"):
-                    if mode == "稳定问答":
-                        submit_project_qa(question)
-                    else:
-                        submit_project_rag(question)
+                    submit_project_qa(question)
 
     st.divider()
-    if mode == "稳定问答":
+    if mode == "项目问答":
         messages = st.session_state[K.project_qa_messages]
-    elif mode == "Qwen RAG 问答":
-        messages = st.session_state[K.project_rag_messages]
+    elif mode == "知识库+本地大模型":
+        messages = st.session_state[K.project_local_llm_messages]
     else:
         messages = st.session_state[K.project_local_messages]
     if not messages:
         with st.chat_message("assistant"):
-            if mode == "稳定问答":
+            if mode == "项目问答":
                 st.markdown("您好，我是 E-Test 项目知识库助手。您可以问我项目定位、功能模块、技术架构、AI 能力、安全机制等问题。")
-            elif mode == "Qwen RAG 问答":
-                st.markdown("您好，当前是 Qwen RAG 模式。我会先从项目文档中检索相关片段，再由 Qwen 生成答案，并展示引用依据。")
+            elif mode == "知识库+本地大模型":
+                st.markdown("您好，当前是知识库+本地大模型模式。我会从本地知识库检索相关条款，再由本机大模型生成答案，并展示引用依据。")
             else:
-                st.markdown("您好，当前是本地知识库问答模式。我会从本地知识库检索相关条款，再由 Qwen 生成答案，并展示引用依据。")
+                st.markdown("您好，当前是知识库+Qwen模式。我会从本地知识库检索相关条款，再由 Qwen 生成答案，并展示引用依据。")
             st.caption("点击上方推荐问题，或直接在下方输入问题。")
 
     for msg in messages:
@@ -347,7 +343,7 @@ def demo4():
                 st.caption("来源：" + "；".join(f"`{s}`" for s in msg["sources"]))
             if msg.get("references"):
                 with st.expander(f"召回依据（{len(msg['references'])}）", expanded=False):
-                    scoreLabel = "相关度" if mode == "本地知识库问答" else "相似度"
+                    scoreLabel = "相关度" if mode in ("知识库+Qwen", "知识库+本地大模型") else "相似度"
                     for ref in msg["references"]:
                         st.markdown(
                             f"**[{ref['rank']}] {ref['source']} / {ref['section']}** "
@@ -356,18 +352,18 @@ def demo4():
                         text = ref["text"]
                         st.markdown(text[:600] + ("..." if len(text) > 600 else ""))
             if msg.get("error"):
-                if mode == "本地知识库问答":
-                    st.caption("本次回答未能正常完成，请确认本地知识库检索服务已启动，或切换其他模式继续演示。")
+                if mode in ("知识库+Qwen", "知识库+本地大模型"):
+                    st.caption("本次回答未能正常完成，请确认本地知识库检索服务已启动；本地大模型模式还需确认本地模型服务已启动。")
                 else:
-                    st.caption("本次回答未能正常完成，可切换“稳定问答”模式继续演示。")
+                    st.caption("本次回答未能正常完成，可切换“项目问答”模式继续演示。")
 
     userQuestion = st.chat_input(
         "请输入问题，例如：项目有哪些亮点？", key="project_qa_chat_input"
     )
     if userQuestion:
-        if mode == "稳定问答":
+        if mode == "项目问答":
             submit_project_qa(userQuestion)
-        elif mode == "Qwen RAG 问答":
-            submit_project_rag(userQuestion)
+        elif mode == "知识库+本地大模型":
+            submit_project_local_llm(userQuestion)
         else:
             submit_project_local(userQuestion)

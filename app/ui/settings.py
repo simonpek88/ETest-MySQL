@@ -655,9 +655,6 @@ def page_settings():
                 updateSwitchOption(row[0])
             elif row[0] == "考试时间":
                 st.slider(row[0], min_value=30, max_value=150, value=row[1], step=15, key=f"dasetup_{row[2]}", help="建议为60-90分钟")
-            elif row[0] == "使用大模型评判错误的填空题答案":
-                st.toggle(row[0], value=bool(row[1]), key=row[0])
-                updateSwitchOption(row[0])
             else:
                 st.slider(row[0], min_value=1, max_value=150, value=row[1], key=f"dasetup_{row[2]}")
         updateDA = st.button("考试参数更新", on_click=updateDAParam, args=("考试",))

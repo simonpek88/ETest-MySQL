@@ -10,8 +10,8 @@ import profAdminUI
 import profPracUI
 import profUI
 import regUI
-from commFunc import (execute_sql, execute_sql_and_commit, getParam,
-                      tongyi_AI_fib, updateActionUser)
+from commFunc import (answers_equal, execute_sql, execute_sql_and_commit,
+                      getParam, updateActionUser)
 from commModules import reviseQues
 
 from app.services.ai_judge import (MANUAL_ANALYSIS_MARKER, aiAnalysisJson_AI,
@@ -241,7 +241,6 @@ def calcScore():
     st.session_state[K.confirmSubmit] = True
     st.session_state[K.curQues] = 0
     st.session_state[K.flagCompleted] = False
-    flagUseAIFIB = bool(getParam("使用大模型评判错误的填空题答案", st.session_state[K.StationCN]))
     quesScore = getParam("单题分值", st.session_state[K.StationCN])
     passScore = getParam("合格分数线", st.session_state[K.StationCN])
     userScore = 0
@@ -253,9 +252,7 @@ def calcScore():
     if st.session_state[K.examType] == "training":
         passScore = int(len(rows) * quesScore * 0.8)
     for row in rows:
-        # [使用大模型评判错误的填空题答案] 该模块不稳定, 强制不使用
-        flagAIScore = False
-        if row[0].replace(" ", "").lower() == row[2].replace(" ", "").lower():
+        if answers_equal(row[0], row[2], row[1]):
             correctCount += 1
             userScore += quesScore
             sql = "UPDATE users set userRanking = userRanking + 1 where userName = %s"
@@ -267,50 +264,21 @@ def calcScore():
                 execute_sql_and_commit(conn, cur, sql, (row[3], row[1], row[6]))
             execute_sql_and_commit(conn, cur, sql="DELETE from morepractise where WrongTime < 1")
         else:
-            if row[1] == "填空题":
-                if flagUseAIFIB:
-                    fibQues = row[3]
-                    fibQues2 = row[3]
-                    userAP = row[2].split(";")
-                    quesAP = row[0].split(";")
-                    if fibQues.count("()") == len(userAP):
-                        #st.toast("正在使用 :red[通义千问大模型] 对答案进行分析, 请稍等...")
-                        for index, value in enumerate(userAP):
-                            b1 = fibQues.find("()")
-                            c1 = fibQues2.find("()")
-                            if b1 != -1:
-                                fibQues = f"{fibQues[:b1]}({value}){fibQues[b1 + 2:]}"
-                                fibQues2 = f"{fibQues2[:c1]}({quesAP[index]}){fibQues2[c1 + 2:]}"
-                        fibAI = tongyi_AI_fib(fibQues, fibQues2)
-                        if fibAI != "" and fibAI.find("无法直接回答") == -1 and fibAI.find("尚未查询") == -1 and fibAI.find("我不确定您想要表达什么意思") == -1 and fibAI.find("由于信息不足，无法给出准确答案") == -1 and fibAI.find("无法确定正确答案") == -1 and fibAI.find("无法提供准确答案") == -1:
-                            if st.session_state[K.debug]:
-                                print(f"debug: [{row[3]}] [Q:{row[0]} / A:{row[2]}] / A.I.判断: [{fibAI}]")
-                            if fibAI == "正确":
-                                correctCount += 1
-                                userScore += quesScore
-                                sql = "UPDATE users set userRanking = userRanking + 1 where userName = %s"
-                                execute_sql_and_commit(conn, cur, sql, (st.session_state[K.userName],))
-                                flagAIScore = True
-                            else:
-                                flagAIScore = False
-                    else:
-                        st.error("⚠️ 试题或是答案数量不匹配, 请检查")
-            if not flagAIScore:
-                sql = "SELECT ID from morepractise where Question = %s and qType = %s and userName = %s"
-                if not execute_sql(cur, sql, (row[3], row[1], row[6])):
-                    sql = ("INSERT INTO morepractise(Question, qOption, qAnswer, qType, qAnalysis, "
-                           "userAnswer, userName, WrongTime, StationCN, SourceType, trainingID) "
-                           "VALUES(%s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s)")
-                    execute_sql_and_commit(conn, cur, sql,
-                                           (row[3], row[4], row[0], row[1], row[5], row[2], row[6],
-                                            st.session_state[K.StationCN], row[7],
-                                            st.session_state[K.trainingID]))
-                else:
-                    sql = ("UPDATE morepractise set WrongTime = WrongTime + 1, userAnswer = %s "
-                           "where Question = %s and qType = %s and userName = %s and trainingID <> %s")
-                    execute_sql_and_commit(conn, cur, sql,
-                                           (row[2], row[3], row[1], row[6],
-                                            st.session_state[K.trainingID]))
+            sql = "SELECT ID from morepractise where Question = %s and qType = %s and userName = %s"
+            if not execute_sql(cur, sql, (row[3], row[1], row[6])):
+                sql = ("INSERT INTO morepractise(Question, qOption, qAnswer, qType, qAnalysis, "
+                       "userAnswer, userName, WrongTime, StationCN, SourceType, trainingID) "
+                       "VALUES(%s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s)")
+                execute_sql_and_commit(conn, cur, sql,
+                                       (row[3], row[4], row[0], row[1], row[5], row[2], row[6],
+                                        st.session_state[K.StationCN], row[7],
+                                        st.session_state[K.trainingID]))
+            else:
+                sql = ("UPDATE morepractise set WrongTime = WrongTime + 1, userAnswer = %s "
+                       "where Question = %s and qType = %s and userName = %s and trainingID <> %s")
+                execute_sql_and_commit(conn, cur, sql,
+                                       (row[2], row[3], row[1], row[6],
+                                        st.session_state[K.trainingID]))
     wrongCount = len(rows) - correctCount
     if st.session_state[K.examType] == "training":
         saveTrainingResult(userScore, passScore, correctCount, wrongCount, len(rows))
@@ -989,24 +957,6 @@ def delAnalysis(row):
         st.info("本题解析已删除")
 
 
-def manualFIB(rowID):
-    _, cur = session()
-    fibAI = ""
-    sql = f"SELECT Question, qAnswer, userAnswer from {st.session_state[K.examFinalTable]} where ID = %s"
-    fibRow = execute_sql(cur, sql, (rowID,))[0]
-    fibQues = fibRow[0]
-    userAP = fibRow[2].split(";")
-    qAP = fibRow[1].split(";")
-    if len(qAP) == len(userAP):
-        for each in qAP:
-            b1 = fibQues.find("()")
-            if b1 != -1:
-                fibQues = f"{fibQues[:b1]}({each}){fibQues[b1 + 2:]}"
-        fibAI = tongyi_AI_fib(userAP, fibQues)
-
-    return fibAI
-
-
 def getStandardAnswer(qRow):
     radioOption, standardAnswer = ["A", "B", "C", "D", "E", "F", "G", "H"], ""
     if qRow[4] == "单选题" or qRow[4] == "多选题":
@@ -1290,10 +1240,9 @@ if st.session_state[K.logged_in]:
         if st.session_state[K.examType] == "exam":
             examMenuItems = [
                 sac.MenuItem('主页', icon='house'),
-                sac.MenuItem('功能', icon='grid-3x3-gap', children=[
+                sac.MenuItem('考试', icon='grid-3x3-gap', children=[
                     sac.MenuItem('选择考试', icon='list-task'),
                     sac.MenuItem('开始考试', icon='pencil-square'),
-                    sac.MenuItem('知识库Q&A', icon='robot'),
                 ]),
             ]
             if st.session_state[K.userType] in ("admin", "supervisor"):
@@ -1324,13 +1273,13 @@ if st.session_state[K.logged_in]:
             if st.session_state[K.userType] == "admin" or st.session_state[K.userType] == 'supervisor':
                 selected = sac.menu([
                     sac.MenuItem('主页', icon='house'),
-                    sac.MenuItem('功能', icon='grid-3x3-gap', children=[
+                    sac.MenuItem('练习与培训', icon='grid-3x3-gap', children=[
                         sac.MenuItem('生成题库', icon='list-task'),
                         sac.MenuItem('题库练习', icon='pencil-square'),
                         sac.MenuItem('规章学习', icon='book'),
                         sac.MenuItem('职鉴理论学习', icon='award'),
                         sac.MenuItem('职鉴实操模拟', icon='pencil-square'),
-                        sac.MenuItem('知识库Q&A', icon='robot'),
+                        sac.MenuItem('企业知识库', icon='robot'),
                     ]),
                     sac.MenuItem('智能练习', icon='magic', children=[
                         sac.MenuItem('个人画像', icon='person-badge'),
@@ -1375,13 +1324,13 @@ if st.session_state[K.logged_in]:
             elif st.session_state[K.userType] == "user":
                 selected = sac.menu([
                     sac.MenuItem('主页', icon='house'),
-                    sac.MenuItem('功能', icon='grid-3x3-gap', children=[
+                    sac.MenuItem('练习与培训', icon='grid-3x3-gap', children=[
                         sac.MenuItem('生成题库', icon='list-task'),
                         sac.MenuItem('题库练习', icon='pencil-square'),
                         sac.MenuItem('规章学习', icon='book'),
                         sac.MenuItem('职鉴理论学习', icon='award'),
                         sac.MenuItem('职鉴实操模拟', icon='pencil-square'),
-                        sac.MenuItem('知识库Q&A', icon='robot'),
+                        sac.MenuItem('企业知识库', icon='robot'),
                     ]),
                     sac.MenuItem('智能练习', icon='magic', children=[
                         sac.MenuItem('个人画像', icon='person-badge'),
@@ -1539,7 +1488,7 @@ ROUTES = {
     "登出": logout,
     "填空题Demo": demo1,
     "简答题Demo": demo2,
-    "知识库Q&A": demo4,
+    "企业知识库": demo4,
     "违章AI识别Demo": lambda: __import__("ViolationDemo.app", fromlist=["render_violation_demo"]).render_violation_demo(),
     "Changelog": changelog,
     "Readme": aboutReadme,
