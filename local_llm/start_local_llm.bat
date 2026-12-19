@@ -9,4 +9,4 @@ if not exist "%MODEL_PATH%" (
 )
 
 echo Starting local LLM: %MODEL_PATH%
-llama-server -m "%MODEL_PATH%" -a qwen3.5-4b-local -c 8192 -n 1536 --host 127.0.0.1 --port %PORT% --n-gpu-layers %NGL%
+llama-server -m "%MODEL_PATH%" -a qwen3.5-4b-local -c 8192 -n 1536 -np 1 --host 127.0.0.1 --port %PORT% --n-gpu-layers %NGL%

@@ -729,7 +729,15 @@ def page_settings():
 
 def page_data_entry():
     st.subheader(":orange[基础数据录入]", divider="violet")
-    selectFunc = st.selectbox("请选择数据表", ["考试场次", "站室", "用户"], index=None, help="请选择数据表")
+    st.html("<div style='text-align:center'><small>请选择新增类型</small></div>")
+    selectFunc = sac.segmented(
+        items=[
+            sac.SegmentedItem(label="考试场次", icon="calendar2"),
+            sac.SegmentedItem(label="站室", icon="house"),
+            sac.SegmentedItem(label="用户", icon="people"),
+        ],
+        align="center", color="red",
+    )
     stationCName = getStationCNALL()
     if selectFunc == "考试场次":
         buttonAdd = st.button("新增")

@@ -1300,9 +1300,9 @@ if st.session_state[K.logged_in]:
                 examMenuItems.append(sac.MenuItem('管理', icon='gear', children=[
                     sac.MenuItem('培训看板', icon='bar-chart-line-fill'),
                     sac.MenuItem('数据录入', icon='database-add'),
+                    sac.MenuItem('题库功能', icon='database-gear'),
                     sac.MenuItem('试题审核', icon='clipboard-check'),
                     sac.MenuItem('文件导出', icon='journal-arrow-down'),
-                    sac.MenuItem('题库功能', icon='database-gear'),
                     sac.MenuItem('参数设置', icon='gear'),
                     sac.MenuItem('知识库检索设置', icon='database-fill-gear'),
                     sac.MenuItem('数据库备份', icon='database-down'),
@@ -1340,9 +1340,9 @@ if st.session_state[K.logged_in]:
                     sac.MenuItem('管理', icon='gear', children=[
                         sac.MenuItem('培训看板', icon='bar-chart-line-fill'),
                         sac.MenuItem('数据录入', icon='database-add'),
+                        sac.MenuItem('题库功能', icon='database-gear'),
                         sac.MenuItem('试题审核', icon='clipboard-check'),
                         sac.MenuItem('文件导出', icon='journal-arrow-down'),
-                        sac.MenuItem('题库功能', icon='database-gear'),
                         sac.MenuItem('规章管理', icon='journal-text'),
                         sac.MenuItem('职鉴管理', icon='award'),
                         sac.MenuItem('参数设置', icon='gear'),

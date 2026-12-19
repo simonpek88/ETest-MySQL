@@ -10,7 +10,7 @@ import re
 import time
 
 from app.db import session
-from app.services.ai_http import make_openai_client
+from app.services.ai_http import make_cached_openai_client, make_openai_client
 from app.services.ai_local import (get_local_config, local_server_available,
                                    strip_think)
 from app.services.ability_profile import _normalizeInsightItems
@@ -692,7 +692,10 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
     client = None
     try:
         aikey = getEncryptKeys(conf["key"]) if conf["key"] else "local"
-        client = make_openai_client(api_key=aikey, base_url=conf["base_url"])
+        if providerName == "本地大模型":
+            client = make_cached_openai_client(api_key=aikey, base_url=conf["base_url"])
+        else:
+            client = make_openai_client(api_key=aikey, base_url=conf["base_url"])
         resolvedModel = _toText(useModel, conf["model"])
         if not resolvedModel:
             raise ValueError("未指定有效模型")
@@ -739,7 +742,8 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
         logging.error(f"An error occurred while generating {errorLabel} JSON with {AIModelName}: {e}")
         return {"_error": f"【错误】{AIModelName} {errorLabel}生成失败: {e}"}
     finally:
-        if client is not None:
+        # 本地客户端是复用的，不能关闭；在线客户端仍按原逻辑关闭
+        if client is not None and providerName != "本地大模型":
             try:
                 client.close()
             except Exception:
