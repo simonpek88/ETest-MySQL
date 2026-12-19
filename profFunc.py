@@ -40,7 +40,6 @@ LEVELS = (
 ANALYSIS_MODELS = {
     "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
     "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
-    "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
 }
 
 

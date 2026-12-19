@@ -78,7 +78,7 @@ def _regImport(conn, cur):
         if picked != "--新建规章--":
             reg_name = picked
 
-    ai_model = st.selectbox("AI模型", ["DeepSeek", "通义千问", "Kimi"])
+    ai_model = st.selectbox("AI模型", ["DeepSeek", "通义千问"])
 
     # 目标题量：按规章整体目标均分到各切片，小规章也能生成足够题目
     st.markdown("###### 目标题量（题库总量，按切片均分生成）")
@@ -343,7 +343,7 @@ def _regReview(conn, cur):
         st.text_area("解析", value=q_analysis or "", height=300, key=f"rev_an_{obj_id}")
         st.caption(f"来源模型: {source_model or '-'}　生成时间: {_fmt_time(create_time)}　知识点ID: {point_id}　切片号: {chunk_no}")
 
-        model_options = ["DeepSeek", "通义千问", "Kimi"]
+        model_options = ["DeepSeek", "通义千问"]
         default_model = source_model if source_model in model_options else "DeepSeek"
         ai_col1, ai_col2 = st.columns([2, 1])
         ana_model = ai_col1.selectbox("解析模型", model_options,

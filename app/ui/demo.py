@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """演示页面与知识库问答（Demo 菜单）。
 
-包含：AI 判题演示、练习评测演示、知识库 Q&A（含 RAG）。
+包含：AI 判题演示、知识库 Q&A（含 RAG）。
 """
 import json
 import os
@@ -11,18 +11,14 @@ import streamlit as st
 from streamlit_extras.metric_cards import style_metric_cards
 
 import project_rag
-from app.db import session
-from app.state import K, canUseOpenRouter
-from app.services.openrouter_models import getOpenRouterModels, refreshOpenRouterModels
-from app.services.ai_judge import (examEvaluateJson_AI, fibJudgeJson_AI,
-                                   shortAnswerJudgeJson_AI)
-from commFunc import execute_sql
+from app.state import K
+from app.services.ai_judge import fibJudgeJson_AI, shortAnswerJudgeJson_AI
 
 
 def demo1():
     st.subheader(":orange[A.I. 填空题答案判断]", divider="rainbow")
     st.caption("整体语义判断, 而非逐字比较。A.I. 返回结构化 JSON, 页面以 Markdown 展示 (Demo)")
-    AIModelName = st.radio("选择判断模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False, key="demo1_model")
+    AIModelName = st.radio("选择判断模型", ("通义千问", "DeepSeek"), horizontal=False, key="demo1_model")
     text1 = st.text_area("挖空题干(空格用 () 表示)", value="发送清管器时，手动开启电动阀()，开度在10%左右，向发球筒内充油。当发球筒内充满油以后，打开发球筒上端()进行放气，注意控制开度，使其缓慢充油。开启电动阀3209、3211，关闭电动阀()，使清管器发送出站。")
     text2 = st.text_area("标准答案(多空用 ; 分隔)", value="3209;排气阀;3210")
     text3 = st.text_area("用户填空(多空用 ; 分隔)", placeholder="例如：3209;排气阀;3210")
@@ -46,7 +42,7 @@ def demo1():
 def demo2():
     st.subheader(":orange[A.I. 简答题答案判断]", divider="rainbow")
     st.caption("整体语义判断并核对关键点覆盖情况。A.I. 返回结构化 JSON, 页面以 Markdown 展示 (Demo)")
-    AIModelName = st.radio("选择判断模型", ("通义千问", "Kimi", "DeepSeek"), horizontal=False, key="demo2_model")
+    AIModelName = st.radio("选择判断模型", ("通义千问", "DeepSeek"), horizontal=False, key="demo2_model")
     text1 = st.text_area("简答题题干", value="请简述发送清管器出站的操作流程。")
     text2 = st.text_area("参考答案(含关键要点)", value="1. 手动开启电动阀3209，开度约10%，向发球筒内充油。\n2. 发球筒充满油后，打开发球筒上端排气阀放气，注意控制开度，使其缓慢充油。\n3. 开启电动阀3209、3211，关闭电动阀3210，使清管器发送出站。")
     text3 = st.text_area("用户回答", placeholder="请输入你的回答，例如：先开电动阀3209充油，充满后打开排气阀放气，最后开启3209、3211并关闭3210发球。")
@@ -72,19 +68,6 @@ def demo3_split_answer(value):
     return [x.strip() for x in text.replace("；", ";").split(";") if x.strip()]
 
 
-def demo3_is_correct(qType, qAnswer, userAnswer):
-    if qType == "填空题":
-        std = "" if qAnswer is None else str(qAnswer)
-        user = "" if userAnswer is None else str(userAnswer)
-        return std.replace(" ", "").lower() == user.replace(" ", "").lower()
-    std, user = demo3_split_answer(qAnswer), demo3_split_answer(userAnswer)
-    if not std or not user:
-        return False
-    if qType == "多选题":
-        return sorted(set(std)) == sorted(set(user))
-    return std == user
-
-
 def demo3_format_answer(qType, qOption, answer):
     parts = demo3_split_answer(answer)
     if qType == "判断题":
@@ -102,116 +85,6 @@ def demo3_format_answer(qType, qOption, answer):
                 texts.append(p)
         return "、".join(texts)
     return "；".join(parts)
-
-
-def demo3():
-    _, cur = session()
-    st.subheader(":orange[A.I. 练习评测]", divider="rainbow")
-    st.caption("数据来源: 练习评测样本; A.I. 返回结构化 JSON, 页面以 Markdown 展示强项与弱项 (Demo)")
-    modelOptions = ["通义千问", "Kimi", "DeepSeek"]
-    if canUseOpenRouter():
-        modelOptions.append("OpenRouter")
-    AIModelName = st.radio("选择评测模型", modelOptions, horizontal=False, key="demo3_model")
-    if AIModelName == "OpenRouter":
-        orModels = getOpenRouterModels()
-        orModel = st.selectbox("OpenRouter 模型", list(orModels.keys()), key="demo3_or_model")
-        if st.button("刷新模型列表", key="demo3_or_refresh", help="重新获取 OpenRouter 最新模型"):
-            refreshOpenRouterModels()
-            st.rerun()
-        AIModelName = f"OpenRouter / {orModels[orModel]}"
-    st.markdown("**评测依据**: 题型、题干、选项、标准答案、用户答案、判题结果及已有解析。\n\n点击“开始评测”将整份练习卷和用户每题是否正确发送给 A.I.")
-    if not st.button("开始评测", type="primary"):
-        return
-
-    sql = ("SELECT TABLE_NAME FROM information_schema.TABLES "
-           "WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = LOWER(%s)")
-    tables = execute_sql(cur, sql, ("练习评测样本",))
-    if not tables:
-        st.error("未找到数据表 练习评测样本, 请检查数据库")
-        return
-    tableName = tables[0][0]
-
-    sql = (f"SELECT ID, Question, qOption, qAnswer, qType, qAnalysis, userAnswer "
-           f"FROM `{tableName}` WHERE userAnswer IS NOT NULL AND userAnswer <> '' ORDER BY ID")
-    rows = execute_sql(cur, sql)
-    if not rows:
-        st.warning("该表中暂无已作答的练习记录")
-        return
-
-    wrongLines, examLines = [], []
-    rightCount = 0
-    for row in rows:
-        qid, question, qOption, qAnswer, qType, qAnalysis, userAnswer = row
-        qType = "" if qType is None else str(qType).strip()
-        correct = demo3_is_correct(qType, qAnswer, userAnswer)
-        if correct:
-            rightCount += 1
-        stdText = demo3_format_answer(qType, qOption, qAnswer)
-        userText = demo3_format_answer(qType, qOption, userAnswer)
-        if qType in ("单选题", "多选题", "选择题"):
-            optionText = " / ".join(
-                f"{chr(65 + i)}. {o.strip()}"
-                for i, o in enumerate(str(qOption or "").replace("；", ";").split(";"))
-                if o.strip()
-            )
-        else:
-            optionText = ""
-        analysisText = "" if qAnalysis is None else str(qAnalysis).strip()[:1200]
-
-        if not correct:
-            wrongLines.append(
-                f"【第{qid}题 | {qType}】\n"
-                f"题目: {question}\n"
-                + (f"选项: {optionText}\n" if optionText else "")
-                + f"正确答案: {stdText}\n用户答案: {userText}\n"
-                + (f"解析: {analysisText}\n" if analysisText else "")
-            )
-        examLines.append(
-            f"【第{qid}题 | {qType}】\n"
-            f"题目: {question}\n"
-            + (f"选项: {optionText}\n" if optionText else "")
-            + f"标准答案(qAnswer): {qAnswer} -> {stdText}\n"
-            + f"用户答案(userAnswer): {userAnswer} -> {userText}\n"
-            + f"系统判定: {'正确' if correct else '错误'}\n"
-            + (f"解析: {analysisText}\n" if analysisText else "")
-        )
-
-    wrongCount = len(rows) - rightCount
-    summary = (f"总题数: {len(rows)} | 正确: {rightCount} | 错误: {wrongCount} | "
-               f"正确率: {rightCount / len(rows):.0%}")
-    wrongText = summary + "\n\n" + ("\n".join(wrongLines) if wrongLines else "全部答对, 暂无错题。")
-    examText = f"练习概览: {summary}\n\n" + "\n\n".join(examLines)
-
-    #st.markdown("**错误题目 / 正确答案 / 用户答案**")
-    st.title("错误题目 / 正确答案 / 用户答案")
-    st.text_area("错误详情", value=wrongText, height=340, key="demo3_wrong_text", label_visibility="collapsed")
-
-    with st.spinner(f"正在使用 :red[{AIModelName}] 评测整份练习卷..."):
-        result = examEvaluateJson_AI(examText, AIModelName)
-    if not result:
-        if AIModelName.startswith("OpenRouter / "):
-            st.error("评测失败, 请检查 OpenRouter 配置和配额")
-        else:
-            st.error("评测失败, 请检查对应模型的 API 密钥配置或稍后重试")
-        return
-    if result.get("_error"):
-        st.error(result.get("_error"))
-        return
-    if not result.get("reportMarkdown"):
-        st.error("评测结果格式异常, 请稍后重试")
-        return
-
-    st.markdown("<style>"
-                "div[data-testid='stMarkdownContainer'] h1,"
-                "div[data-testid='stMarkdownContainer'] h2{font-size:1.2rem!important;line-height:1.6!important;margin:0.6rem 0 0.3rem!important}"
-                "div[data-testid='stMarkdownContainer'] h3{font-size:1.1rem!important;margin:0.5rem 0 0.25rem!important}"
-                "div[data-testid='stMarkdownContainer'] p,"
-                "div[data-testid='stMarkdownContainer'] li{font-size:1.15rem!important;line-height:1.85!important}"
-                "textarea{font-size:1.1rem!important;line-height:1.7!important}"
-                "</style>", unsafe_allow_html=True)
-    #st.markdown("**A.I. 评测报告**")
-    st.title("A.I. 练习评测报告 :blue[cool] :sunglasses:")
-    st.markdown(result.get("reportMarkdown"))
 
 
 def project_qa_normalize(value):

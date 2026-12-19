@@ -21,8 +21,8 @@ from app.state import K
 from app.ui.settings import (dbinput, delExamTable, delStaticExamTable,
                              delUserUploadFiles)
 from commFunc import (deepseek_AI_GenerQues, execute_sql,
-                      execute_sql_and_commit, kimi_AI_GenerQues,
-                      tongyi_AI_GenerQues, updateActionUser)
+                      execute_sql_and_commit, tongyi_AI_GenerQues,
+                      updateActionUser)
 from commModules import (ClearTables, answer_to_letters, clearModifyQues,
                          fib_blank_count, letters_to_answer, normalize_fib_question,
                          validate_edited_question)
@@ -222,7 +222,7 @@ def AIGenerQues():
             st.caption(f"分为 {len(chunks)} 片处理")
     AIModelNamePack = [st.selectbox(
         "AI模型",
-        ["DeepSeek", "通义千问", "Kimi"],
+        ["DeepSeek", "通义千问"],
         key="ai_gener_model",
     )]
     quesTypePack = st.multiselect(
@@ -270,9 +270,7 @@ def AIGenerQues():
                             remaining = quota
                             while remaining > 0 and requested < quesCount:
                                 batch = min(8, remaining, quesCount - requested)
-                                if AIModelName == "Kimi":
-                                    raw = kimi_AI_GenerQues(chunk, quesType, batch)
-                                elif AIModelName == "DeepSeek":
+                                if AIModelName == "DeepSeek":
                                     raw = deepseek_AI_GenerQues(chunk, quesType, batch)
                                 elif AIModelName == "通义千问":
                                     raw = tongyi_AI_GenerQues(chunk, quesType, batch)

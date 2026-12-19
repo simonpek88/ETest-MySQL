@@ -628,110 +628,9 @@ def shortAnswerJudgeJson_AI(ques, refAnswer, userAnswer, AIModelName="通义千�
     return result
 
 
-def renderExamEvaluateMarkdown(data):
-    result = data if isinstance(data, dict) else {}
-    strengths = result.get("strengths") if isinstance(result.get("strengths"), list) else []
-    weakPoints = result.get("weakPoints") if isinstance(result.get("weakPoints"), list) else []
-    advices = result.get("advices") if isinstance(result.get("advices"), list) else []
-    lines = [
-        "### 总体评价",
-        "",
-        f"**综合等级**：{_toText(result.get('overallLevel'), '未评估')}",
-        f"**综合得分**：{_toText(result.get('overallScore'), '0')}",
-        "",
-        _toText(result.get("summary"), "暂无总体评价。"),
-        "",
-        "### 强项",
-        "",
-    ]
-    if strengths:
-        for item in strengths:
-            if not isinstance(item, dict):
-                continue
-            lines.append(f"- **{_toText(item.get('name'), '未命名')}**：{_toText(item.get('evidence'), '暂无依据')}")
-            suggestion = _toText(item.get("suggestion"))
-            if suggestion:
-                lines.append(f"  - 建议：{suggestion}")
-    else:
-        lines.append("- 暂无明确强项。")
-
-    lines.extend(["", "### 弱项", ""])
-    if weakPoints:
-        for item in weakPoints:
-            if not isinstance(item, dict):
-                continue
-            score = _toText(item.get("score"), "0")
-            level = _toText(item.get("level"), "未评估")
-            lines.append(f"- **{_toText(item.get('name'), '未命名')}**（{level}，{score}分）")
-            evidence = _toText(item.get("evidence"))
-            if evidence:
-                lines.append(f"  - 依据：{evidence}")
-            suggestion = _toText(item.get("suggestion"))
-            if suggestion:
-                lines.append(f"  - 建议：{suggestion}")
-    else:
-        lines.append("- 暂无明确弱项。")
-
-    lines.extend(["", "### 加强建议", ""])
-    if advices:
-        for item in advices:
-            if not isinstance(item, dict):
-                continue
-            lines.append(f"- **{_toText(item.get('name'), '建议')}**：{_toText(item.get('detail'), '暂无说明')}")
-    else:
-        lines.append("- 暂无明确加强建议。")
-    return "\n".join(lines)
-
-
-def examEvaluateJson_AI(examText, AIModelName="通义千问"):
-    # 练习评测 JSON 模块: 返回结构化强项/弱项/建议, 再由 renderExamEvaluateMarkdown 渲染展示
-    prompt = (
-        "你是一名有经验的培训辅导老师。我会提供一份完整练习卷：题型、题干、选项、标准答案、用户答案、系统判定结果和已有解析。\n"
-        "系统判定已经按 qAnswer 得出，请以此为准；每个判断都要能在给定数据里找到依据，不臆造题目中未出现的知识点。\n"
-        "每个强项、弱项和建议都要引用具体题号或题干关键词作为锚点；资料不足时明确说明，不要推断。\n"
-        "禁止使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
-        "只输出一个合法 JSON 对象，不要输出 Markdown，不要输出额外解释。\n"
-        "JSON 结构固定如下：\n"
-        "{\n"
-        "  \"overallLevel\": \"合格\",\n"
-        "  \"overallScore\": 70,\n"
-        "  \"summary\": \"总体评价\",\n"
-        "  \"strengths\": [{\"name\": \"题型或知识点\", \"evidence\": \"依据\", \"suggestion\": \"建议\"}],\n"
-        "  \"weakPoints\": [{\"name\": \"题型或知识点\", \"level\": \"薄弱\", \"score\": 50, \"evidence\": \"依据\", \"suggestion\": \"建议\"}],\n"
-        "  \"advices\": [{\"name\": \"建议主题\", \"detail\": \"具体建议\"}]\n"
-        "}\n"
-        "overallLevel 只能是：优秀 / 良好 / 合格 / 需加强；overallScore 为 0-100 的数字。"
-    )
-    raw = _callAIModelJson(AIModelName, prompt, examText, "练习评测")
-    if raw.get("_error"):
-        return raw
-    result = {
-        "schemaVersion": "exam-evaluate-v1",
-        "overallLevel": _normalizeEnum(
-            raw.get("overallLevel"), ("优秀", "良好", "合格", "需加强"), "未评估", "练习综合等级"
-        ),
-        "overallScore": round(_clamp(_toNumber(raw.get("overallScore"), 0), 0, 100), 1),
-        "summary": _toText(raw.get("summary"), "暂无总体评价。"),
-        "strengths": _normalizeInsightItems(raw.get("strengths")),
-        "weakPoints": _normalizeInsightItems(raw.get("weakPoints"), withScore=True),
-        "advices": [],
-        "modelName": _toText(raw.get("_model")),
-    }
-    advices = raw.get("advices") if isinstance(raw.get("advices"), list) else []
-    for item in advices:
-        if not isinstance(item, dict):
-            continue
-        result["advices"].append({
-            "name": _toText(item.get("name"), "建议"),
-            "detail": _toText(item.get("detail") or item.get("suggestion")),
-        })
-    result["reportMarkdown"] = renderExamEvaluateMarkdown(result)
-    return result
-
-
 def wrongBookProfileEvaluateJson_AI(analysisText, AIModelName="通义千问"):
     # 错题集能力画像模块: 接收错题汇总文本, 返回严格 JSON 结构化画像
-    # AIModelName 可选: 通义千问(默认) / Kimi / DeepSeek / OpenRouter / <model-id>
+    # AIModelName 可选: 通义千问(默认) / DeepSeek
     try:
         prompt = (
             "你是一名有经验的培训辅导老师。我会提供某位学员的多源学习数据，可能包括：错题汇总、学习记录、个人题型设置、积分和考试辅助数据。\n"
@@ -772,30 +671,12 @@ def wrongBookProfileEvaluateJson_AI(analysisText, AIModelName="通义千问"):
         return {"_error": f"【错误】{AIModelName} 能力画像生成失败: {e}"}
 
 
-def _openRouterErrorHint(error):
-    """按 OpenRouter 返回的错误类型给出针对性提示，避免误导用户检查配额。"""
-    message = str(error).lower()
-    if "404" in message or "no longer available" in message or "no provider" in message:
-        return "；该模型已下线或无可用供应商，请在模型列表中选择其他模型"
-    if "401" in message or "invalid api key" in message or "authentication" in message:
-        return "；请检查 OpenRouter API Key 配置"
-    if "402" in message or "429" in message or "insufficient" in message or "quota" in message or "credit" in message:
-        return "；OpenRouter 账户余额或配额不足，请充值后重试"
-    return "；请检查 OpenRouter 配置和配额"
-
-
 def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel="", thinking=False):
     modelConf = {
         "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
-        "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
         "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
-        "OpenRouter": {"key": "openrouter", "base_url": "https://openrouter.ai/api/v1", "model": ""},
     }
-    # AIModelName 形如 "OpenRouter / qwen/qwen4-max" 时, 拆出厂商与具体 model id
     providerName = AIModelName
-    if AIModelName.startswith("OpenRouter / "):
-        providerName = "OpenRouter"
-        useModel = AIModelName.split(" / ", 1)[1]
     conf = modelConf.get(providerName)
     if not conf:
         return {"_error": f"不支持的模型: {AIModelName}"}
@@ -806,14 +687,14 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
         client = make_openai_client(api_key=aikey, base_url=conf["base_url"])
         resolvedModel = _toText(useModel, conf["model"])
         if not resolvedModel:
-            raise ValueError("OpenRouter 未指定有效模型")
+            raise ValueError("未指定有效模型")
         requestArgs = {
             "model": resolvedModel,
             "messages": [
                 {"role": "system", "content": systemPrompt},
                 {"role": "user", "content": content},
             ],
-            "temperature": 1 if providerName == "Kimi" else 0.1,
+            "temperature": 0.1,
             "stream": False,
         }
         if providerName == "通义千问":
@@ -843,8 +724,7 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
         raise lastError
     except Exception as e:
         logging.error(f"An error occurred while generating {errorLabel} JSON with {AIModelName}: {e}")
-        hint = _openRouterErrorHint(e) if providerName == "OpenRouter" else ""
-        return {"_error": f"【错误】{AIModelName} {errorLabel}生成失败: {e}{hint}"}
+        return {"_error": f"【错误】{AIModelName} {errorLabel}生成失败: {e}"}
     finally:
         if client is not None:
             try:

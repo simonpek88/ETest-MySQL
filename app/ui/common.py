@@ -202,7 +202,7 @@ def aboutInfo():
     st.caption("软件作者：Simon Lau")
     st.subheader(":blue[Powered by Python and Streamlit]")
     cols_limit = 5
-    module_pack = ['Python', 'MySQL', 'Streamlit', 'Pandas', 'Python-Docx', 'Openpyxl', 'Dlib', 'DeepSeek', '通义千问', 'Kimi']
+    module_pack = ['Python', 'MySQL', 'Streamlit', 'Pandas', 'Python-Docx', 'Openpyxl', 'Dlib', 'DeepSeek', '通义千问']
     module_img = st.columns(cols_limit)
     for index, value in enumerate(module_pack):
         module_img[index % cols_limit].caption(value)
@@ -242,7 +242,7 @@ def display_pypi():
 
 def aboutReadme():
     new_content = ''
-    package_pack = ['Streamlit', 'Pandas', 'Plotly', 'Openai', 'Moonshot', 'Python-docx', 'Openpyxl', 'XlsxWriter']
+    package_pack = ['Streamlit', 'Pandas', 'Plotly', 'Openai', 'Python-docx', 'Openpyxl', 'XlsxWriter']
     with open(f'{README_FILE}', 'r', encoding='utf-8') as file:
         lines = file.readlines()
 

@@ -719,7 +719,7 @@ def page_settings():
             AIModel.append(value[0])
             if value[1] == 1:
                 AIModelIndex = index
-        st.radio("选择LLM大模型", options=AIModel, index=AIModelIndex, key="AIModel", horizontal=True, on_change=updateAIModel, help="DeepSeek擅长数理逻辑推理拆解；通义千问综合均衡、多模态与业务解析能力突出；Kimi优势在于长文档内的内容解析与原文溯源。")
+        st.radio("选择LLM大模型", options=AIModel, index=AIModelIndex, key="AIModel", horizontal=True, on_change=updateAIModel, help="DeepSeek擅长数理逻辑推理拆解；通义千问综合均衡、多模态与业务解析能力突出。")
     st.divider()
     buttonReset = st.button("重置所有设置", type="primary")
     if buttonReset:

@@ -33,7 +33,7 @@ from app.ui.common import (ANSWER_WIDGET_PREFIXES, aboutInfo, aboutReadme,
                            displaySmallClock, displaySmallTime,
                            displayUserManual, displayVisitCounter_static,
                            getAppVerInfo, ls_remove, ls_set)
-from app.ui.demo import demo1, demo2, demo3, demo4
+from app.ui.demo import demo1, demo2, demo4
 from app.ui.login import get_users_portrait, login, logout, restore_login_from_token
 from app.ui.query import displayKeyAction, page_query, userStatus
 from app.ui.questions import (_ensure_question_audit_column,
@@ -45,7 +45,7 @@ from app.ui.settings import (dbBackup, dboutput, ensureAIModelSubParams,
                              updateAIModelSetting)
 from app.ui.study import studyinfo, userRanking, wrongBookAnalysis
 from app.ui.training import (page_generate, recommendedQuestions,
-                             saveTrainingResult, smartTraining, specialPractice,
+                             saveTrainingResult, smartTraining,
                              trainingDashboard)
 from app.audit import updateKeyAction
 
@@ -553,9 +553,6 @@ def exam(row):
                 {"label": "Max", "model": "qwen-max", "thinking": False, "value": 0},
                 {"label": "推理", "model": "qwen3.8-max", "thinking": True, "value": 1},
             ]},
-            {"label": "Kimi", "family": "Kimi", "provider": "Kimi大模型", "subParam": "", "subs": [
-                {"label": "", "model": "kimi-k3.1-pro", "thinking": False, "value": 0},
-            ]},
             {"label": "DeepSeek", "family": "DeepSeek", "provider": "DeepSeek大模型", "subParam": "DeepSeek解析模式", "subs": [
                 {"label": "Flash", "model": "deepseek-flash", "thinking": False, "value": 0},
                 {"label": "Pro", "model": "deepseek-v4-pro", "thinking": True, "value": 1},
@@ -563,7 +560,7 @@ def exam(row):
         ]
 
         savedProvider = AIOption[AIOptionIndex] if AIOption else "通义千问大模型"
-        savedProviderIndex = {"通义千问大模型": 0, "Kimi大模型": 1, "DeepSeek大模型": 2}.get(savedProvider, 0)
+        savedProviderIndex = {"通义千问大模型": 0, "DeepSeek大模型": 1}.get(savedProvider, 0)
 
         # 用原生 st.segmented_control: sac.segmented 是 iframe 组件, 切换时整块重挂会闪一下
         providerLabels = [item["label"] for item in providerOptions]
@@ -581,7 +578,7 @@ def exam(row):
         selectedProviderIndex = providerLabels.index(providerChoice)
         selectedProvider = providerOptions[selectedProviderIndex]
 
-        # 首次进入某厂商时写死默认子模型(千问=Max、DeepSeek=Flash、Kimi=默认), 之后本次会话内保留用户改动
+        # 首次进入某厂商时写死默认子模型(千问=Max、DeepSeek=Flash), 之后本次会话内保留用户改动
         appliedProviderIndex = st.session_state.get(K.ai_applied_provider_index, None)
 
         with col2:
@@ -589,7 +586,7 @@ def exam(row):
             subKey = f"aiSubChoice_{selectedProvider['label']}"
             if subKey not in st.session_state:
                 st.session_state[subKey] = subLabels[0]
-            # 只有单模式(Kimi)时不渲染该控件: 两列同行, 右侧留空不会改变行高
+            # 只有一个模式时不渲染该控件: 两列同行, 右侧留空不会改变行高
             subChoice = None
             if len(subLabels) > 1:
                 subChoice = st.segmented_control(
@@ -1322,7 +1319,6 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('个人画像', icon='person-badge'),
                         sac.MenuItem('一键练习', icon='lightning-charge'),
                         sac.MenuItem('推荐题单', icon='list-check'),
-                        sac.MenuItem('专项练习卷', icon='file-earmark-richtext'),
                     ]),
                     sac.MenuItem('管理', icon='gear', children=[
                         sac.MenuItem('培训看板', icon='bar-chart-line-fill'),
@@ -1374,7 +1370,6 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('个人画像', icon='person-badge'),
                         sac.MenuItem('一键练习', icon='lightning-charge'),
                         sac.MenuItem('推荐题单', icon='list-check'),
-                        sac.MenuItem('专项练习卷', icon='file-earmark-richtext'),
                     ]),
                     sac.MenuItem('信息', icon='info-circle', children=[
                         sac.MenuItem('学习信息', icon='book'),
@@ -1504,7 +1499,6 @@ ROUTES = {
     "规章管理": page_reg_admin,
     "一键练习": smartTraining,
     "推荐题单": recommendedQuestions,
-    "专项练习卷": specialPractice,
     "题库练习": page_exam,
     "开始考试": page_exam,
     "培训看板": trainingDashboard,
@@ -1528,7 +1522,6 @@ ROUTES = {
     "登出": logout,
     "填空题Demo": demo1,
     "简答题Demo": demo2,
-    "练习评测Demo": demo3,
     "知识库Q&A": demo4,
     "违章AI识别Demo": lambda: __import__("ViolationDemo.app", fromlist=["render_violation_demo"]).render_violation_demo(),
     "Changelog": changelog,

@@ -10,7 +10,7 @@
 - rag_sources 索引来源列表
 - rag_search  检索测试（可带来源权重、阶段调试）
 - rag_diagnose 单题检索诊断（dense/BM25/RRF/重排各阶段）
-- rag_eval    批量评测（Hit@N / MRR@N，规则判题）
+- rag_eval    批量评测（Hit@N / MRR@N，规则判题）+ 未命中题归因
 """
 import importlib.util
 import json
@@ -32,6 +32,7 @@ for _stream in (sys.stdout, sys.stderr):
 PROJECT_ROOT = Path(__file__).resolve().parent
 LOCAL_RAG_ROOT = Path(r"d:\Local_RAG")
 JUDGE_SCRIPT = PROJECT_ROOT / "Test" / "rag_evals" / "judge.py"
+ATTRIBUTE_SCRIPT = PROJECT_ROOT / "rag_attribute.py"
 DEFAULT_QUESTIONS = (
     PROJECT_ROOT / "Test" / "rag_evals" / "data" / "test_北京站_30.jsonl"
 )
@@ -86,6 +87,11 @@ def _load_module(name: str, path: Path):
 def _load_judge():
     """加载项目内规则判题脚本，口径与本地评测一致。"""
     return _load_module("_etest_rag_judge", JUDGE_SCRIPT)
+
+
+def _load_attribute():
+    """加载项目内错例归因脚本（只读诊断，不检索、不调模型）。"""
+    return _load_module("_etest_rag_attribute", ATTRIBUTE_SCRIPT)
 
 
 # ---------------------------------------------------------------- HTTP 助手
@@ -256,6 +262,9 @@ def rag_eval(questions_path: str = "", top_k: int = 8,
              offset: int = 0, limit: int = 0) -> str:
     """批量评测，只输出本次 Hit@N / MRR@N 与逐题命中排名，不做历史对比。
 
+    未命中题会附带只读归因（attribution）：复用本次已召回的 TopN 判为知识缺失、
+    解析漏抽、证据分散或判题口径问题，输出分布与待复核清单；不额外检索、不调模型。
+
     参数：
       questions_path 题库 jsonl 路径，默认用 Test/rag_evals/data/test_北京站_30.jsonl
       top_k 召回条数（默认 8）
@@ -276,11 +285,14 @@ def rag_eval(questions_path: str = "", top_k: int = 8,
     try:
         questions = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         judge_mod = _load_judge()
+        attribute_mod = _load_attribute()
     except Exception as e:
         return _err(e, need_source=True)
 
     questions = questions[offset:] if not limit else questions[offset:offset + limit]
     w = weights if weights is not None else _default_weights(path)
+
+    missed_cases = []  # 未命中题的 (题目, 已召回 TopN)，复用同一份检索结果做归因
 
     def evaluate_one(q):
         data = _search(q.get("Question", ""), top_k, w, False)
@@ -310,6 +322,7 @@ def rag_eval(questions_path: str = "", top_k: int = 8,
         }
         if hit_rank == 0:
             row["semantic_hint"] = _semantic_hint(q, results, judge_mod)
+            missed_cases.append((q, results))
         return row
 
     started = time.time()
@@ -333,6 +346,16 @@ def rag_eval(questions_path: str = "", top_k: int = 8,
         if rows:
             summary[qtype] = summarize(rows)
 
+    # 未命中题归因：复用 evaluate_one 里已拿到的 TopN，不额外检索、不调用大模型
+    try:
+        attr_cases = [
+            attribute_mod.attribute_one(q, results, judge_mod, hit_rank=0)
+            for q, results in missed_cases
+        ]
+        attribution = attribute_mod.build_attribution(attr_cases)
+    except Exception as e:
+        attribution = {"error": f"归因失败：{type(e).__name__}: {str(e)[:200]}"}
+
     payload = {
         "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "questions_file": str(path),
@@ -344,6 +367,7 @@ def rag_eval(questions_path: str = "", top_k: int = 8,
         "weights": w,
         "elapsed_sec": round(elapsed, 1),
         "summary": summary,
+        "attribution": attribution,
         "missed_ids": [r["ID"] for r in details if r["hit_rank"] == 0],
         "low_evidence_ids": [r["ID"] for r in details if r["low_evidence"] and r["hit_rank"] == 0],
         "semantic_hint_ids": [

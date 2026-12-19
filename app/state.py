@@ -5,10 +5,7 @@
 键名拼错只需对照本文件即可发现，改名也不会漏改（引用不存在的 K 属性会被 IDE 标红）。
 
 新增会话状态时：先在这里登记属性，再到使用处用 ``K.<name>`` 引用。
-本模块同时提供少量与会话强相关的共享定义（OpenRouter 测试白名单与模型清单）。
 """
-
-import streamlit as st
 
 
 class K:
@@ -118,27 +115,3 @@ class K:
     analysis_rag = "analysis_rag"
     # 参数缓存
     paramCache = "paramCache"
-
-
-# OpenRouter 属于外网访问，仅对测试账号开放（姓名 + 站室双条件）
-OPENROUTER_TEST_USER = "刘斌"
-OPENROUTER_TEST_STATION = "北京站"
-
-# OpenRouter 可选模型：显示名 -> model ID
-OPENROUTER_MODELS = {
-    "Qwen4 Max": "qwen/qwen4-max",
-    "GLM 5.4": "z-ai/glm-5.4",
-    "MiniMax M4": "minimax/minimax-m4",
-    "腾讯 Hy4": "tencent/hy4",
-    "小米 MiMo V2.6 Flash": "xiaomi/mimo-v2.6-flash",
-    "NVIDIA Nemotron 3.5 Super VL (free)": "nvidia/nemotron-3.5-super-vl:free",
-    "Meta Muse Ember 1.1 (free)": "meta/muse-ember-1.1:free",
-}
-
-
-def canUseOpenRouter():
-    """是否允许当前用户使用 OpenRouter（测试白名单：刘斌 / 北京站）。"""
-    return (
-        st.session_state.get(K.userCName) == OPENROUTER_TEST_USER
-        and st.session_state.get(K.StationCN) == OPENROUTER_TEST_STATION
-    )

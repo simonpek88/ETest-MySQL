@@ -273,34 +273,6 @@ def tongyi_AI_fib(ques, ques2, useModel='qwen-max'):
         return ""
 
 
-def kimi_AI_GenerQues(reference, quesType, quesCount, useModel='kimi-k3.1-pro'):
-    # Kimi(月之暗面) AI 出题模块
-    # 可选模型: kimi-k3.1-pro(默认)、kimi-k3 等
-    try:
-        aikey = getEncryptKeys("kimi")
-        prompt = build_gener_prompt(quesType, quesCount)
-        client = make_openai_client(api_key=aikey, base_url="https://api.moonshot.cn/v1")
-        response = client.chat.completions.create(
-            model=useModel,
-            messages=[
-                {
-                    "role": "system",
-                    "content": prompt
-                },
-                {
-                    "role": "user",
-                    "content": reference
-                },
-            ],
-            stream=False
-        )
-
-        return response.choices[0].message.content
-    except Exception as e:
-        logging.error(f"An error occurred while generating questions with Kimi AI: {e}")
-        return ""
-
-
 def _toText(value, default=""):
     if value is None:
         return default

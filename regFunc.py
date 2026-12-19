@@ -8,7 +8,7 @@ import time
 
 from app.services.ai_http import make_openai_client
 from commFunc import (deepseek_AI_GenerQues, execute_sql, execute_sql_and_commit,
-                      getEncryptKeys, kimi_AI_GenerQues, tongyi_AI_GenerQues)
+                      getEncryptKeys, tongyi_AI_GenerQues)
 
 # cSpell:ignoreRegExp /[^\s]{16,}/
 
@@ -17,7 +17,6 @@ OVERLAP = 200                # 相邻切片重叠字数，避免断点丢知识�
 GENERATORS = {
     "DeepSeek": (deepseek_AI_GenerQues, "DeepSeek"),
     "通义千问": (tongyi_AI_GenerQues, "通义千问"),
-    "Kimi": (kimi_AI_GenerQues, "Kimi"),
 }
 
 AUDIT_PENDING = "未审核"
@@ -204,11 +203,11 @@ def ai_extract_points(reference, ai_model="DeepSeek"):
             client = make_openai_client(api_key=aikey, base_url="https://dashscope.aliyuncs.com/compatible-mode/v1")
             model = "qwen-max"
             extra = {"enable_thinking": False}
-        else:  # Kimi
-            aikey = getEncryptKeys("kimi")
-            client = make_openai_client(api_key=aikey, base_url="https://api.moonshot.cn/v1")
-            model = "kimi-k3.1-pro"
-            extra = {}
+        else:  # 未知模型回退到 DeepSeek
+            aikey = getEncryptKeys("deepseek")
+            client = make_openai_client(api_key=aikey, base_url="https://api.deepseek.com")
+            model = "deepseek-flash"
+            extra = {"thinking": {"type": "disabled"}, "reasoning_effort": "none"}
 
         kwargs = dict(model=model, messages=[
             {"role": "system", "content": POINT_PROMPT},
@@ -600,7 +599,6 @@ def get_audit_stats(conn, cur):
 ANALYSIS_MODELS = {
     "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
     "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
-    "Kimi": {"key": "kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
 }
 
 

@@ -63,3 +63,7 @@ dist/
 .coverage.*
 htmlcov/
 Documents/人员名单.xlsx
+
+# ===== 本机数据库快照备份（不入库）=====
+*_snapshot.sql.enc
+*_snapshot.sql.enc.sha256

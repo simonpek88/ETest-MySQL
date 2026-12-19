@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""练习模式：一键练习、推荐题单、专项练习卷、培训看板与组卷参数。"""
+"""练习模式：一键练习、推荐题单、培训看板与组卷参数。"""
 import datetime
 import time
 
@@ -443,12 +443,83 @@ def smartTraining():
     )
 
 
+def _recommend_answer_correct(qType, qAnswer, userAnswer):
+    """判用户作答是否正确（与 demo3 判题口径一致，0-based 下标）。"""
+    if qType == "填空题":
+        std = "" if qAnswer is None else str(qAnswer)
+        user = "" if userAnswer is None else str(userAnswer)
+        return std.replace(" ", "").lower() == user.replace(" ", "").lower()
+
+    def split_answer(value):
+        return [p.strip() for p in str(value or "").replace("；", ";").split(";") if p.strip()]
+
+    std, user = split_answer(qAnswer), split_answer(userAnswer)
+    if not std or not user:
+        return False
+    if qType == "多选题":
+        return sorted(set(std)) == sorted(set(user))
+    return std == user
+
+
+def readExamFinalFeedback(stationCN, userName):
+    """读最近一次练习卷的作答反馈，返回 (章节提权, 排除的 SourceID 集合)。
+
+    表名 = exam_final_{stationCN}_{userName}_练习题库；表不存在返回空，不影响推荐。
+    有作答且答错 → 反查章节提权；未作答题 → 只加入排除集，不提权。
+    """
+    empty = ({}, set())
+    _, cur = session()
+    table = f"exam_final_{stationCN}_{userName}_练习题库"
+    exists = execute_sql(
+        cur,
+        "SELECT TABLE_NAME FROM information_schema.TABLES "
+        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s",
+        (table,),
+    )
+    if not exists:
+        return empty
+
+    quoted = quote_identifier(table)
+    try:
+        rows = execute_sql(
+            cur,
+            f"SELECT qType, qAnswer, userAnswer, SourceTable, SourceID FROM {quoted} "
+            "WHERE SourceID IS NOT NULL AND SourceID > 0",
+        )
+    except Exception:
+        return empty
+
+    boosts, excluded = {}, set()
+    for qType, qAnswer, userAnswer, sourceTable, sourceID in rows:
+        src = str(sourceTable or "")
+        try:
+            sid = int(sourceID)
+        except (TypeError, ValueError):
+            continue
+        if src == "questions":
+            excluded.add(sid)
+            user_ans = str(userAnswer or "").strip()
+            if not user_ans:
+                continue  # 未作答：只排除，不提权
+            if _recommend_answer_correct(qType, qAnswer, user_ans):
+                continue
+            ch = execute_sql(cur, "SELECT chapterName FROM questions WHERE ID = %s", (sid,))
+            chapter = str(ch[0][0]) if ch and ch[0] and ch[0][0] else ""
+            if chapter:
+                boosts[chapter] = boosts.get(chapter, 0) + 1
+    return boosts, excluded
+
+
 def getRecommendedQuestionRows(profile, stationCN, userName, limit=50):
     _, cur = session()
 
     chapterPack, quesType, ratioPack, flagNewOnly, sources = buildProfileTrainingParams(
         profile, stationCN, userName
     )
+    # 最近一次练习卷反馈：答错章节提权，未作答题仅排除原题
+    boosts, excluded_ids = readExamFinalFeedback(stationCN, userName)
+    for chapter, times in boosts.items():
+        ratioPack[chapter] = ratioPack.get(chapter, 5) + times * 3
     normalChapters = [each for each in chapterPack if each not in ("错题集", "公共题库", "关注题集")]
     includePublic = "公共题库" in chapterPack
     includeWrong = "错题集" in chapterPack
@@ -457,29 +528,41 @@ def getRecommendedQuestionRows(profile, stationCN, userName, limit=50):
 
     def addRows(rows, sourceName, quota, reasonBuilder):
         ranked = sorted(rows, key=lambda row: (-float(ratioPack.get(row[5], 5)), str(row[0])))
-        for row in ranked[:quota]:
+        for row in ranked:
+            if len(result) >= limit:
+                break
             key = (str(row[0]), str(row[3]))
             if key in seen:
                 continue
+            # 最近一次练习卷里出现过的题不再重复推荐（含未作答的题）
+            try:
+                if row[-1] is not None and int(row[-1]) in excluded_ids:
+                    continue
+            except (TypeError, ValueError):
+                pass
             seen.add(key)
+            chapter = str(row[5] or "未分类")
+            reason = reasonBuilder(row)
+            if chapter in boosts:
+                reason += "；上次练习答错，本章节重点巩固"
             result.append({
                 "来源": sourceName,
-                "章节": str(row[5] or "未分类"),
+                "章节": chapter,
                 "题型": str(row[3] or "未分类"),
                 "题干": str(row[0] or "")[:120],
-                "推荐理由": reasonBuilder(row),
+                "推荐理由": reason,
             })
 
     for qType, count in quesType:
         quotaPack = distributeSourceCounts(min(int(count), limit), sources)
         if includeWrong:
-            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType, WrongTime "
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType, WrongTime, ID "
                    "from morepractise where qType = %s and userName = %s order by WrongTime DESC")
             rows = execute_sql(cur, sql, ("错题集", qType, userName))
             addRows(rows, "错题巩固", quotaPack["wrong"], lambda row: f"错题，错误频次 {int(row[7] or 0)}")
 
         if normalChapters:
-            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType, ID from questions "
                    "where ID not in (SELECT cid from studyinfo where questable = 'questions' and userName = %s) "
                    "and StationCN = %s and qType = %s and ("
                    + " or ".join(["chapterName = %s"] * len(normalChapters)) + ")")
@@ -487,7 +570,7 @@ def getRecommendedQuestionRows(profile, stationCN, userName, limit=50):
             rows = execute_sql(cur, sql, tuple(params))
             addRows(rows, "未学习题", quotaPack["unlearned"], lambda row: "画像范围内未学习题，优先覆盖")
 
-            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType from questions "
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, chapterName, SourceType, ID from questions "
                    "where StationCN = %s and qType = %s and ("
                    + " or ".join(["chapterName = %s"] * len(normalChapters)) + ")")
             params = [stationCN, qType] + normalChapters
@@ -495,18 +578,18 @@ def getRecommendedQuestionRows(profile, stationCN, userName, limit=50):
             addRows(rows, "普通题库", quotaPack["normal"], lambda row: "画像范围内普通题，保持基础覆盖")
 
         if includePublic:
-            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType from commquestions "
+            sql = ("SELECT Question, qOption, qAnswer, qType, qAnalysis, %s, SourceType, ID from commquestions "
                    "where ID not in (SELECT cid from studyinfo where questable = 'commquestions' and userName = %s) "
                    "and qType = %s")
             rows = execute_sql(cur, sql, ("公共题库", userName, qType))
             addRows(rows, "未学习题", quotaPack["unlearned"], lambda row: "公共题库未学习题，优先覆盖")
 
-    return result[:limit], chapterPack, quesType, sources
+    return result[:limit], chapterPack, quesType, sources, ratioPack
 
 
 def recommendedQuestions():
     st.subheader(":violet[推荐题单]", divider="rainbow")
-    st.caption("根据个人画像生成推荐题目列表, 用于查看练什么和为什么练, 不会自动进入答题环节。")
+    st.caption("结合个人画像与最近一次练习卷的作答情况, 推荐该练什么和为什么练, 也可按此题单生成练习卷。")
 
     if st.session_state[K.examType] != "training":
         st.warning("推荐题单只在练习模式可用, 请先切换到练习模式")
@@ -517,7 +600,7 @@ def recommendedQuestions():
         st.info("当前用户暂无个人画像, 请先到“个人画像”生成画像")
         return
 
-    rows, chapterPack, quesType, sources = getRecommendedQuestionRows(
+    rows, chapterPack, quesType, sources, ratioPack = getRecommendedQuestionRows(
         profile,
         st.session_state[K.StationCN],
         st.session_state[K.userName],
@@ -531,69 +614,28 @@ def recommendedQuestions():
         "画像范围: " + "、".join(chapterPack)
         + f"；题源比例: 错题{sources['wrong']:.0%} / 未学习{sources['unlearned']:.0%} / 普通题库{sources['normal']:.0%}"
     )
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-    st.caption("推荐题单仅作查看和训练建议, 不会改变当前答题流程。")
-
-
-def specialPractice():
-    st.subheader(":violet[专项练习卷]", divider="rainbow")
-    st.caption("从个人画像的薄弱章节和题型中选择一个方向, 生成练习卷；仅用于 training 模式。")
-
-    if st.session_state[K.examType] != "training":
-        st.warning("专项练习卷只在练习模式可用, 请先切换到练习模式")
-        return
-
-    profile = getUserAbilityProfile(st.session_state[K.userName])
-    if not profile:
-        st.info("当前用户暂无个人画像, 请先到“个人画像”生成画像")
-        return
-
-    chapterPack, quesType, ratioPack, flagNewOnly, sources = buildProfileTrainingParams(
-        profile,
-        st.session_state[K.StationCN],
-        st.session_state[K.userName],
+    st.dataframe(
+        pd.DataFrame(rows), hide_index=True, width="stretch",
+        alt="按画像与最近一次练习卷作答情况排序的推荐题目清单",
     )
-    if not chapterPack or not quesType:
-        st.warning("画像中没有可用的专项范围, 请重新生成个人画像")
-        return
 
-    col1, col2 = st.columns(2)
-    focusChapter = col1.selectbox("专项章节", chapterPack, index=0, key="special_practice_chapter")
-    typeNames = [item[0] for item in quesType]
-    focusType = col2.selectbox("专项题型", typeNames, index=0, key="special_practice_type")
-    defaultCount = min(10, sum(int(item[1]) for item in quesType))
-    questionCount = st.number_input("练习卷题量", min_value=5, max_value=50, value=max(5, defaultCount), step=5)
-
-    if not st.button("生成专项练习卷", type="primary", key="special_practice_generate"):
-        return
-
-    focusRatio = {focusChapter: 10}
-    if focusChapter == "错题集":
-        focusRatio["错题集"] = 10
-    focusSources = sources
-    if focusChapter == "错题集":
-        focusSources = {"wrong": 1.0, "unlearned": 0.0, "normal": 0.0}
-    elif focusChapter == "公共题库":
-        focusSources = {"wrong": 0.0, "unlearned": 0.3, "normal": 0.7}
-
-    st.session_state[K.examName] = "练习题库"
-    reviseQues()
-    genResult = GenerAdaptiveExam(
-        [focusChapter],
-        st.session_state[K.StationCN],
-        st.session_state[K.userName],
-        st.session_state[K.examName],
-        [[focusType, int(questionCount)]],
-        focusSources,
-        focusRatio,
-    )
-    if not genResult or not genResult[0]:
-        st.error("专项练习卷生成失败, 请检查该章节/题型的候选题数量")
-        return
-
-    applyGeneratedExamSession(genResult, "生成专项练习试题")
-    st.success(f"专项练习卷生成完毕, 共 {genResult[1]} 道题, 请到左侧“题库练习”开始答题")
-    st.markdown(f"专项范围: {focusChapter} / {focusType}；题量: {questionCount}题")
+    if st.button("按此题单生成练习卷", type="primary", key="recommended_generate"):
+        st.session_state[K.examName] = "练习题库"
+        reviseQues()
+        genResult = GenerAdaptiveExam(
+            chapterPack,
+            st.session_state[K.StationCN],
+            st.session_state[K.userName],
+            st.session_state[K.examName],
+            [[item[0], int(item[1])] for item in quesType],
+            sources,
+            ratioPack,
+        )
+        if not genResult or not genResult[0]:
+            st.error("按题单生成练习卷失败, 请检查候选题数量")
+            return
+        applyGeneratedExamSession(genResult, "生成推荐题单练习卷")
+        st.success(f"练习卷生成完毕, 共 {genResult[1]} 道题, 请到左侧“题库练习”开始答题")
 
 
 def buildProfileDataSourceText(userName):

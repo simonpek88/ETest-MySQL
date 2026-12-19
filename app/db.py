@@ -13,29 +13,24 @@
 - 连接不可用（关闭 / MySQL 重启）时自动重建；
 - 非 Streamlit 环境（命令行脚本）退化为每次新建连接，不写 session_state。
 """
-import time
-
 import streamlit as st
 
 from app.state import K
 from mysql_pool import get_connection
 
-# 活性检查的最小间隔（秒）：ping 会多一次往返，按时间节流，
-# 避免 getParam 这类高频调用每次都 ping
-_CHECK_SECONDS = 5.0
-_last_check = 0.0
-
 
 def _alive(conn) -> bool:
-    """连接可用性检查：空闲超时或 MySQL 重启后由 ping 自动重连。"""
+    """连接可用性检查：已归还连接池或服务端断开时返回 False。
+
+    不做时间节流——模块级节流变量会被所有会话共享，某个会话刚 ping 过后，
+    其它会话在窗口内会跳过检查，拿到已关闭的连接（_rfile 为 None）或状态错乱
+    的连接（Packet sequence number wrong）。
+    """
     if conn is None:
         return False
-    global _last_check
-    now = time.time()
-    if now - _last_check < _CHECK_SECONDS:
-        return True
-    _last_check = now
     try:
+        # 已归还池的连接会抛 InvalidConnectionError；空闲超时 / MySQL 重启
+        # 则由 reconnect=True 自动重连。失败即判定不可用，由 session() 重建。
         conn.ping(reconnect=True)
         return True
     except Exception:
@@ -50,8 +45,14 @@ def session():
         conn = get_connection()
         return conn, conn.cursor()
 
-    conn = cached
-    if not _alive(conn):
+    if _alive(cached):
+        conn = cached
+    else:
+        if cached is not None:
+            try:
+                cached.close()  # 归还坏连接，避免继续占用池名额
+            except Exception:
+                pass
         conn = get_connection()
         st.session_state[K.db_conn] = conn
     return conn, conn.cursor()
