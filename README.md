@@ -1,14 +1,14 @@
-# 调控中心安全生产业务考培系统
+# 安全生产业务学习考试系统
 
-- E-Test 考培系统
+- E-Test 安全生产业务学习考试系统
 
-    ![E-Test ver](https://img.shields.io/badge/ver-1.15.5194)
+    ![E-Test ver](https://img.shields.io/badge/ver-1.15.5195)
     ![E-Test updated](https://img.shields.io/badge/updated-2026/12/19%2017:43-orange.svg)
     ![E-Test build](https://img.shields.io/badge/build-passing-green.svg)
 
 ## 简介
 
-E-Test 考培系统是一个前端基于 Streamlit、后端基于 Python 数据处理的 Web 应用，旨在帮助用户进行专业技能自我评估与提升。它集考试、练习、查询、题库管理、A.I. 试题生成与答案解析于一体，为用户提供全面的学习与评估平台。
+E-Test 安全生产业务学习考试系统是一个前端基于 Streamlit、后端基于 Python 数据处理的 Web 应用，旨在帮助用户进行专业技能自我评估与提升。它集考试、练习、查询、题库管理、A.I. 试题生成与答案解析于一体，为用户提供全面的学习与评估平台。
 
 ## Contents
 
@@ -133,7 +133,7 @@ E-Test 考培系统是一个前端基于 Streamlit、后端基于 Python 数据�
 
 ## Git Repository
 
-[E-Test 考培系统](https://github.com/simonpek88/ETest-MySQL.git)
+[E-Test 安全生产业务学习考试系统](https://github.com/simonpek88/ETest-MySQL.git)
 
 ## 作者
 

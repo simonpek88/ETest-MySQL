@@ -2,7 +2,7 @@
   {
     "source": "README.md",
     "section": "Install",
-    "text": "# 调控中心安全生产业务考培系统\n- E-Test 考培系统\n![E-Test ver](https://img.shields.io/badge/ver-1.15.5062-blue.svg)\n    ![E-Test updated](https://img.shields.io/badge/updated-2026/12/13%2022:05-orange.svg)\n    ![E-Test build](https://img.shields.io/badge/build-passing-green.svg)\n## 简介\nE-Test 考培系统是一个前端基于 Streamlit、后端基于 Python 数据处理的 Web 应用，旨在帮助用户进行专业技能自我评估与提升。它集考试、练习、查询、题库管理、A.I. 试题生成与答案解析于一体，为用户提供全面的学习与评估平台。\n## Contents\n- [简介](#简介)\n- [安装](#install)\n- [项目结构](#construction)\n- [功能](#functions)\n- [特色](#features)\n- [Git 仓库](#git-repository)\n- [许可证](#license)\n## Install",
+    "text": "# 安全生产业务学习考试系统\n- E-Test 安全生产业务学习考试系统\n![E-Test ver](https://img.shields.io/badge/ver-1.15.5062-blue.svg)\n    ![E-Test updated](https://img.shields.io/badge/updated-2026/12/13%2022:05-orange.svg)\n    ![E-Test build](https://img.shields.io/badge/build-passing-green.svg)\n## 简介\nE-Test 安全生产业务学习考试系统是一个前端基于 Streamlit、后端基于 Python 数据处理的 Web 应用，旨在帮助用户进行专业技能自我评估与提升。它集考试、练习、查询、题库管理、A.I. 试题生成与答案解析于一体，为用户提供全面的学习与评估平台。\n## Contents\n- [简介](#简介)\n- [安装](#install)\n- [项目结构](#construction)\n- [功能](#functions)\n- [特色](#features)\n- [Git 仓库](#git-repository)\n- [许可证](#license)\n## Install",
     "id": "KB-0001",
     "chars": 551
   },
@@ -44,7 +44,7 @@
   {
     "source": "README.md",
     "section": "License",
-    "text": "与时间线。\n### 证书与成就\n- 生成考试证书与成就奖牌。\n### 系统管理\n- 用户、站室、考试信息管理，数据导入导出与过期表清理。\n- A.I. 模型切换与系统参数设置。\n## Features\n- 使用A.I.技术根据提供的参考资料自动生成试题，减少出题者的工作量。\n- 使用A.I.技术解析答案，详细描述答案推理过程及引用相关法律和条例，帮助用户更好地理解和掌握知识点。\n- 个人及站室排行榜，方便用户了解自己的成绩和排名情况。\n- 系统可扩展性：系统可以方便地扩展功能并实时体现，满足用户的需求。\n- 双重保护机制：用户密码和数据库关键数据采用AES 256bits加密技术，保护用户的数据安全，并对敏感操作进行二次身份验证。\n- 系统日志：系统记录用户的敏感操作，方便管理员进行管理和审计。\n- 系统兼容性：系统可以兼容多种浏览器，方便用户使用。\n- 系统易用性：系统界面友好，操作简单。\n## Git Repository\n[E-Test 考培系统](https://github.com/simonpek88/ETest-MySQL.git)\n## 作者\n- 软件作者：Simon Lau\n## License\n![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)\nMIT © 2024-2027 Simon Lau TradeMark :rainbow[Enjoy for AP] ™",
+    "text": "与时间线。\n### 证书与成就\n- 生成考试证书与成就奖牌。\n### 系统管理\n- 用户、站室、考试信息管理，数据导入导出与过期表清理。\n- A.I. 模型切换与系统参数设置。\n## Features\n- 使用A.I.技术根据提供的参考资料自动生成试题，减少出题者的工作量。\n- 使用A.I.技术解析答案，详细描述答案推理过程及引用相关法律和条例，帮助用户更好地理解和掌握知识点。\n- 个人及站室排行榜，方便用户了解自己的成绩和排名情况。\n- 系统可扩展性：系统可以方便地扩展功能并实时体现，满足用户的需求。\n- 双重保护机制：用户密码和数据库关键数据采用AES 256bits加密技术，保护用户的数据安全，并对敏感操作进行二次身份验证。\n- 系统日志：系统记录用户的敏感操作，方便管理员进行管理和审计。\n- 系统兼容性：系统可以兼容多种浏览器，方便用户使用。\n- 系统易用性：系统界面友好，操作简单。\n## Git Repository\n[E-Test 安全生产业务学习考试系统](https://github.com/simonpek88/ETest-MySQL.git)\n## 作者\n- 软件作者：Simon Lau\n## License\n![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)\nMIT © 2024-2027 Simon Lau TradeMark :rainbow[Enjoy for AP] ™",
     "id": "KB-0007",
     "chars": 641
   },
@@ -422,7 +422,7 @@
   {
     "source": "Demo/project_qa_kb.json",
     "section": "项目问答",
-    "text": "问题：这个项目是做什么的？\n同义问法：项目定位、系统简介、E-Test是什么、一句话介绍项目\n关键词：项目、定位、简介、做什么、E-Test、一句话\n回答：一句话概括：E-Test 是一套面向调控中心安全生产业务的考培系统，把考试、练习、题库管理、AI 出题、AI 解析、规章学习和能力画像整合在一个 Web 应用里。\n\n它的目标不是单纯“在线考试”，而是形成一个学习—练习—考试—分析—再学习的闭环，用于提升员工专业技能并辅助培训管理。\n问题：这个软件是谁开发的？\n同义问法：作者、制作者、谁做的、开发者、谁开发的\n关键词：作者、制作者、开发、Simon、Lau\n回答：E-Test 考培系统的软件作者是 Simon Lau。\n问题：这个项目的核心亮点是什么？\n同义问法：亮点、优势、特色、为什么做这个项目\n关键词：亮点、优势、特色、价值、核心\n回答：核心亮点有五个：\n\n1. AI 出题：根据参考资料自动生成试题和解析，减少人工出题工作量。\n2. 智能练习：基于个人能力画像生成个性化练习卷，而不是所有人做同一套题。\n3. 规章学习：支持上传 Word 规章，自动提炼知识点和练习题，且与正式考试隔离。\n4. 安全与审计：AES-256 加密、人脸登录、敏感操作二次验证、操作日志。\n5. 管理可视化：培训看板、排行榜、时间线和证书奖牌。",
+    "text": "问题：这个项目是做什么的？\n同义问法：项目定位、系统简介、E-Test是什么、一句话介绍项目\n关键词：项目、定位、简介、做什么、E-Test、一句话\n回答：一句话概括：E-Test 是一套面向安全生产业务的学习考试系统，把考试、练习、题库管理、AI 出题、AI 解析、规章学习和能力画像整合在一个 Web 应用里。\n\n它的目标不是单纯“在线考试”，而是形成一个学习—练习—考试—分析—再学习的闭环，用于提升员工专业技能并辅助培训管理。\n问题：这个软件是谁开发的？\n同义问法：作者、制作者、谁做的、开发者、谁开发的\n关键词：作者、制作者、开发、Simon、Lau\n回答：E-Test 安全生产业务学习考试系统的软件作者是 Simon Lau。\n问题：这个项目的核心亮点是什么？\n同义问法：亮点、优势、特色、为什么做这个项目\n关键词：亮点、优势、特色、价值、核心\n回答：核心亮点有五个：\n\n1. AI 出题：根据参考资料自动生成试题和解析，减少人工出题工作量。\n2. 智能练习：基于个人能力画像生成个性化练习卷，而不是所有人做同一套题。\n3. 规章学习：支持上传 Word 规章，自动提炼知识点和练习题，且与正式考试隔离。\n4. 安全与审计：AES-256 加密、人脸登录、敏感操作二次验证、操作日志。\n5. 管理可视化：培训看板、排行榜、时间线和证书奖牌。",
     "id": "KB-0061",
     "chars": 571
   },

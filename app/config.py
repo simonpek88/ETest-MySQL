@@ -8,7 +8,7 @@
 注意：修改 LOGIN_TOKEN_KEY 会使已登录浏览器的令牌失效（用户需重新登录）。
 """
 
-APPNAME_CN = "调控中心安全生产业务考培系统"
+APPNAME_CN = "安全生产业务学习考试系统"
 APPNAME_EN = "E-Test"
 APP_VERSION = "1.15"
 
