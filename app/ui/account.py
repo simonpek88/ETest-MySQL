@@ -218,10 +218,3 @@ def actionResetUserPW(rUserName, rOption1, rOption2, rUserType):
     st.success(f"**{rInfo[:-3]}**")
 
 
-def ENCYPassword():
-    st.subheader(":blue[密码加密]", divider="rainbow")
-    st.markdown("**请输入要加密的密码**")
-    pwd_input = st.text_input("请输入要加密的密码", placeholder="请输入要加密的密码", autocomplete="off")
-    if pwd_input:
-        enc_pwd = hash_password(pwd_input)
-        st.markdown(f"**哈希后的密码为: {enc_pwd}**")

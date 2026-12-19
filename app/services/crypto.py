@@ -4,8 +4,12 @@
 - aikeys 等配置使用 Fernet 对称加密，密钥只存本机 `.fernet.key`，不进版本库。
 - 用户密码使用 Argon2id 哈希，数据库只存哈希，不再存可逆密文。
 """
+import base64
+
 from argon2 import PasswordHasher
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from app.paths import FERNET_KEY_FILE
 
@@ -21,13 +25,29 @@ def generate_fernet_key(force=False):
     return key
 
 
-def _fernet():
+def _key_bytes():
     if not FERNET_KEY_FILE.exists():
         raise RuntimeError(f"未找到本地密钥文件：{FERNET_KEY_FILE}")
     key = FERNET_KEY_FILE.read_bytes().strip()
     if not key:
         raise RuntimeError(f"本地密钥文件为空：{FERNET_KEY_FILE}")
-    return Fernet(key)
+    return key
+
+
+def _fernet():
+    return Fernet(_key_bytes())
+
+
+def backup_fernet():
+    """从本机密钥派生备份专用子密钥，避免备份和 aikeys 共用同一把密钥。"""
+    raw = base64.urlsafe_b64decode(_key_bytes())
+    derived = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=b"etest-db-backup",
+        info=b"etest-db-backup-v1",
+    ).derive(raw)
+    return Fernet(base64.urlsafe_b64encode(derived))
 
 
 def encrypt_config(value):

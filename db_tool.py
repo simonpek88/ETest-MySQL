@@ -2,115 +2,60 @@
 """数据库压缩加密备份 / 恢复工具。
 
 用法：
-    python db_tool.py init                 # 初始化备份密码（加密写入 aikeys 表的 bskey）
     python db_tool.py backup               # 备份数据库、gzip 压缩并加密，输出到 DB/MySQL_Backup/
-    python db_tool.py restore <时间戳>      # 解密（必要时解压）并恢复（手工输入密码）
+    python db_tool.py restore <时间戳>      # 解密（必要时解压）并恢复
 
 格式说明：
     备份流程为 mysqldump -> gzip -> Fernet，文件名仍为 .sql.enc。
-    恢复时按 gzip 魔数自动识别是否需要解压；本版本只支持 Fernet 备份格式。
-    旧版 AES 备份请用 Git 回退到旧版 db_tool.py 后恢复。
+    恢复时按 gzip 魔数自动识别是否需要解压；本版本只支持密钥文件备份格式。
+    旧版 AES 或密码派生密钥备份请用 Git 回退到旧版 db_tool.py 后恢复。
     备份会生成同名 .sha256 校验文件并在完成后回读自检；恢复前自动保存当前库快照。
 
 加密说明：
-    备份文件用输入的备份密码经 PBKDF2 派生 Fernet 密钥，盐随文件保存；
-    aikeys 中的 bskey 用本机 .fernet.key 加密保存。
+    备份文件用本机 .fernet.key 派生的专用子密钥加密，不再使用备份密码或 aikeys.bskey。
 """
 import argparse
-import base64
-import getpass
-import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import zlib
 from datetime import datetime
-from hashlib import pbkdf2_hmac, sha256
-if sys.platform == "win32":
-    import msvcrt
-else:
-    msvcrt = None
-from cryptography.fernet import Fernet
-
-from mysql_pool import get_connection
+from hashlib import sha256
 
 from app.paths import BACKUP_DIR, ROOT
-from app.services.crypto import decrypt_config, encrypt_config
+from app.services.crypto import backup_fernet
 
 # 路径常量统一由 app.paths 提供（以项目根目录为基准，不写死绝对路径）
 DB_NAME = "etest-mysql"
-BKEY = "bskey"                           # 备份密码 keyname
 CHUNK = 1024 * 1024                      # 流式加解密分块大小（1MB）
 GZIP_LEVEL = 6                           # gzip 压缩级别（6 已接近 9 的压缩率且更快）
 GZIP_MAGIC = b"\x1f\x8b"                 # gzip 文件头魔数，用于兼容旧版未压缩备份
 DUMP_EOF_MARK = b"-- Dump completed on"   # mysqldump 结束标记，用于校验 SQL 完整性
 
 
-def input_password(prompt):
-    """读取密码，按输入长度回显 *，退格可删除；非 Windows 退化为 getpass。"""
-    if msvcrt is None:
-        return getpass.getpass(prompt)
-    sys.stdout.write(prompt)
-    sys.stdout.flush()
-    chars = []
-    while True:
-        ch = msvcrt.getwch()
-        if ch in ("\r", "\n"):
-            sys.stdout.write("\n")
-            break
-        if ch == "\x03":
-            sys.stdout.write("\n")
-            raise KeyboardInterrupt
-        if ch in ("\x08", "\x7f"):
-            if chars:
-                chars.pop()
-                sys.stdout.write("\b \b")
-                sys.stdout.flush()
-            continue
-        if ch in ("\x00", "\xe0"):
-            msvcrt.getwch()
-            continue
-        if ch < " ":
-            continue
-        chars.append(ch)
-        sys.stdout.write("*")
-        sys.stdout.flush()
-    return "".join(chars)
-
-
 # ---------------------------------------------------------------------------
-# Fernet 备份加密（文件头 + PBKDF2 盐 + token）
+# Fernet 备份加密（文件头 + 本机密钥派生子密钥 token）
 # ---------------------------------------------------------------------------
 
-_BACKUP_MAGIC = b"DBFERNET1"
-_SALT_SIZE = 16
-_PBKDF2_ROUNDS = 480000
+_BACKUP_MAGIC = b"ETESTBK01"
 
 
-def _derive_backup_key(password, salt):
-    raw = pbkdf2_hmac("sha256", password.encode("utf-8"), salt, _PBKDF2_ROUNDS, 32)
-    return base64.urlsafe_b64encode(raw)
-
-
-def encrypt_stream(fin, fout, passphrase):
+def encrypt_stream(fin, fout):
     """把输入流整体 Fernet 加密后写入输出流。"""
-    salt = os.urandom(_SALT_SIZE)
-    token = Fernet(_derive_backup_key(passphrase, salt)).encrypt(fin.read())
-    fout.write(_BACKUP_MAGIC + salt + token)
+    token = backup_fernet().encrypt(fin.read())
+    fout.write(_BACKUP_MAGIC + token)
 
 
-def decrypt_stream(fin, fout, passphrase):
-    """按新格式解密备份文件；旧格式请用旧版 db_tool.py 恢复。"""
-    head_size = len(_BACKUP_MAGIC) + _SALT_SIZE
-    header = fin.read(head_size)
-    if len(header) != head_size or header[:len(_BACKUP_MAGIC)] != _BACKUP_MAGIC:
-        raise ValueError("不是 Fernet 备份格式，旧版备份请用旧版 db_tool.py 恢复")
-    salt = header[len(_BACKUP_MAGIC):]
+def decrypt_stream(fin, fout):
+    """按密钥文件格式解密备份；旧格式请用旧版 db_tool.py 恢复。"""
+    magic_len = len(_BACKUP_MAGIC)
+    if fin.read(magic_len) != _BACKUP_MAGIC:
+        raise ValueError("不是密钥文件备份格式，旧版备份请用旧版 db_tool.py 恢复")
     try:
-        plain = Fernet(_derive_backup_key(passphrase, salt)).decrypt(fin.read())
+        plain = backup_fernet().decrypt(fin.read())
     except Exception as exc:
-        raise ValueError("解密失败，备份密码可能不正确") from exc
+        raise ValueError("解密失败，请确认本机 .fernet.key 是否正确") from exc
     fout.write(plain)
 
 
@@ -227,11 +172,11 @@ def _write_checksums(enc_path, sql_hash):
     )
 
 
-def _verify_backup(enc_path, password):
+def _verify_backup(enc_path):
     """回读解密并解压备份，校验 SQL 完整性，返回明文 SQL 的 SHA256。"""
     with enc_path.open("rb") as fin:
         plain = tempfile.SpooledTemporaryFile(max_size=64 * CHUNK)
-        decrypt_stream(fin, plain, password)
+        decrypt_stream(fin, plain)
         plain.seek(0)
         magic = plain.read(2)
         plain.seek(0)
@@ -257,65 +202,13 @@ def _verify_backup(enc_path, password):
     return digest.hexdigest()
 
 
-# ---------------------------------------------------------------------------
-# 读取 aikeys 表中的 bskey
-# ---------------------------------------------------------------------------
-
-def _get_db_conn():
-    return get_connection()
-
-
-def _read_key(conn, keyname):
-    with conn.cursor() as cur:
-        cur.execute("SELECT aikey FROM aikeys WHERE keyname = %s", (keyname,))
-        row = cur.fetchone()
-        return row[0] if row else None
-
-
-def _read_backup_password():
-    """从 aikeys 表读取 bskey，并用本机 Fernet 密钥解密得到备份密码。"""
-    conn = _get_db_conn()
-    try:
-        bskey_enc = _read_key(conn, BKEY)
-        if not bskey_enc:
-            raise RuntimeError("aikeys 表缺少 bskey，请先运行 `python db_tool.py init`")
-        return decrypt_config(bskey_enc)
-    finally:
-        conn.close()
-
-
-# ---------------------------------------------------------------------------
-# 命令实现
-# ---------------------------------------------------------------------------
-
-def cmd_init():
-    password = input_password("请输入备份密码（用于加密数据库备份）：")
-    confirm = input_password("请再次输入确认：")
-    if password != confirm:
-        raise RuntimeError("两次输入不一致")
-    if not password:
-        raise RuntimeError("密码不能为空")
-
-    conn = _get_db_conn()
-    try:
-        enc = encrypt_config(password)
-        with conn.cursor() as cur:
-            cur.execute("DELETE FROM aikeys WHERE keyname = %s", (BKEY,))
-            cur.execute("INSERT INTO aikeys (keyname, aikey) VALUES (%s, %s)", (BKEY, enc))
-        conn.commit()
-    finally:
-        conn.close()
-    print(f"已将备份密码加密写入 aikeys 表（keyname={BKEY}）")
-
-
 def do_backup(snapshot=False):
     """执行一次压缩加密备份，返回 (enc_path, enc_name)。
 
     snapshot=True 时文件名带 `_snapshot` 后缀，用于恢复前自动留快照。
-    流程：mysqldump -> gzip -> AES-256-CBC。先写同目录临时文件，
+    流程：mysqldump -> gzip -> Fernet。先写同目录临时文件，
     确认 mysqldump 成功后再原子替换为目标文件，避免留下半截备份。
     """
-    password = _read_backup_password()
     ts = datetime.now().strftime("%Y%m%d%H%M%S")
     suffix = "_snapshot" if snapshot else ""
     enc_name = f"ETest-MySQL_Backup_{ts}{suffix}.sql.enc"
@@ -333,7 +226,7 @@ def do_backup(snapshot=False):
     )
     try:
         with open(tmp_path, "wb") as fout:
-            encrypt_stream(_gzip_compress_reader(proc.stdout), fout, password)
+            encrypt_stream(_gzip_compress_reader(proc.stdout), fout)
 
         ret = proc.wait()
         err_file.seek(0)
@@ -342,7 +235,7 @@ def do_backup(snapshot=False):
             raise RuntimeError(f"mysqldump 失败：{stderr.strip()}")
 
         tmp_path.replace(enc_path)
-        sql_hash = _verify_backup(enc_path, password)
+        sql_hash = _verify_backup(enc_path)
         _write_checksums(enc_path, sql_hash)
         return enc_path, enc_name
     except Exception:
@@ -371,7 +264,6 @@ def cmd_restore(timestamp):
     except Exception as exc:
         print(f"警告：恢复前自动备份失败（{exc}），继续恢复", file=sys.stderr)
 
-    password = input_password("请输入备份解密密码：")
     enc_name = f"ETest-MySQL_Backup_{timestamp}.sql.enc"
     enc_path = BACKUP_DIR / enc_name
     if not enc_path.exists():
@@ -396,7 +288,7 @@ def cmd_restore(timestamp):
         with open(enc_path, "rb") as fin, \
                 tempfile.SpooledTemporaryFile(max_size=64 * CHUNK) as plain, \
                 tempfile.SpooledTemporaryFile(max_size=64 * CHUNK) as sql:
-            decrypt_stream(fin, plain, password)
+            decrypt_stream(fin, plain)
             plain.seek(0)
             magic = plain.read(2)
             plain.seek(0)
@@ -462,7 +354,6 @@ def main():
     parser = argparse.ArgumentParser(description="数据库压缩加密备份 / 恢复工具")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("init", help="初始化备份密码（加密写入 aikeys.bskey）")
     sub.add_parser("backup", help="备份数据库、gzip 压缩并加密")
     p_restore = sub.add_parser("restore", help="解密（必要时解压）并恢复数据库")
     p_restore.add_argument("timestamp", help="备份时间戳，例如 20261210170926")
@@ -470,9 +361,7 @@ def main():
     args = parser.parse_args()
 
     try:
-        if args.cmd == "init":
-            cmd_init()
-        elif args.cmd == "backup":
+        if args.cmd == "backup":
             cmd_backup()
         elif args.cmd == "restore":
             cmd_restore(args.timestamp)

@@ -27,7 +27,7 @@ from app.config import APP_VERSION, LOGIN_TOKEN_KEY
 from app.db import session
 from app.paths import COMPONENTS, IMAGES
 from app.state import K
-from app.ui.account import changePassword, ENCYPassword, resetPassword
+from app.ui.account import changePassword, resetPassword
 from app.ui.common import (ANSWER_WIDGET_PREFIXES, aboutInfo, aboutReadme,
                            changelog, displayAppInfo_static,
                            displaySmallClock, displaySmallTime,
@@ -1310,7 +1310,6 @@ if st.session_state[K.logged_in]:
                     sac.MenuItem('账户', icon='person-gear', children=[
                         sac.MenuItem('密码修改', icon='key'),
                         sac.MenuItem('密码重置', icon='bootstrap-reboot'),
-                        sac.MenuItem('密码加密', icon='lock'),
                         sac.MenuItem('人脸识别数据录入', icon='person-bounding-box'),
                         sac.MenuItem('登出', icon='box-arrow-right'),
                     ]),
@@ -1483,7 +1482,6 @@ ROUTES = {
     "证书及榜单": userRanking,
     "密码修改": changePassword,
     "密码重置": resetPassword,
-    "密码加密": ENCYPassword,
     "人脸识别数据录入": get_users_portrait,
     "登出": logout,
     "填空题Demo": demo1,

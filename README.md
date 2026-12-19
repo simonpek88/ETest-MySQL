@@ -2,7 +2,7 @@
 
 - E-Test 安全生产业务学习考试系统
 
-    ![E-Test ver](https://img.shields.io/badge/ver-1.15.5198)
+    ![E-Test ver](https://img.shields.io/badge/ver-1.15.5201)
     ![E-Test updated](https://img.shields.io/badge/updated-2026/12/19%2017:43-orange.svg)
     ![E-Test build](https://img.shields.io/badge/build-passing-green.svg)
 

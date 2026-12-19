@@ -784,7 +784,7 @@ def _backup_zip_bytes(path):
 
 def dbBackup():
     st.subheader(":orange[数据库加密备份]", divider="violet")
-    st.caption("备份数据库并加密保存到程序目录，备份密码加密存储于 aikeys 表，主密钥保存在本地 .key.salt")
+    st.caption("备份数据库并加密保存到程序目录，加密密钥来自本机 .fernet.key，请妥善备份该文件")
     updateActionUser(st.session_state[K.userName], "数据库备份", st.session_state[K.loginTime])
 
     if st.button("立即备份", type="primary", icon=":material/download:"):
