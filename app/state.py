@@ -34,6 +34,7 @@ class K:
     ai_applied_provider_index = "ai_applied_provider_index"
     ai_applied_sub_index = "ai_applied_sub_index"
     ai_word_chunks = "ai_word_chunks"
+    local_llm_available = "local_llm_available"
     ai_word_path = "ai_word_path"
     ai_word_signature = "ai_word_signature"
     ai_word_text = "ai_word_text"

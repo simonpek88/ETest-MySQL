@@ -10,6 +10,7 @@ import streamlit_antd_components as sac
 from app.config import APPNAME_CN, APPNAME_EN, APP_VERSION, LOGIN_TOKEN_KEY
 from app.db import close_session, session
 from app.paths import ID_PHOTOS, ensure_dir
+from app.services.ai_local import local_server_available
 from app.state import K
 from app.ui.common import _make_login_token, _parse_login_token, is_valid_table_name, ls_get, ls_remove
 from commFunc import (execute_sql, execute_sql_and_commit, getParam,
@@ -54,6 +55,8 @@ def restore_login_from_token():
         st.session_state[K.examRandom] = True
     else:
         st.session_state[K.examRandom] = bool(getParam("考试题库每次随机生成", row[3]))
+    # 本地模型服务只在登录成功时探活一次，后续 rerun 直接复用结果
+    st.session_state[K.local_llm_available] = local_server_available(timeout=0.5)
     return True
 
 
@@ -188,6 +191,8 @@ def login_success(result, examType, login_area=None):
     elif examType == "考试":
         st.session_state[K.examType] = "exam"
         st.session_state[K.examRandom] = bool(getParam("考试题库每次随机生成", st.session_state[K.StationCN]))
+    # 本地模型服务只在登录成功时探活一次，后续作答不重复请求
+    st.session_state[K.local_llm_available] = local_server_available(timeout=0.5)
     # 更新登录时间
     sql = ("UPDATE users set activeUser = 1, loginTime = %s, activeTime_session = 0, "
            "actionUser = '空闲' where userName = %s")

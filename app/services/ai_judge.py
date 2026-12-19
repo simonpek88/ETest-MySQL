@@ -11,6 +11,8 @@ import time
 
 from app.db import session
 from app.services.ai_http import make_openai_client
+from app.services.ai_local import (get_local_config, local_server_available,
+                                   strip_think)
 from app.services.ability_profile import _normalizeInsightItems
 from commFunc import (_clamp, _normalizeEnum, _toNumber, _toText,
                       execute_sql, execute_sql_and_commit, getEncryptKeys)
@@ -77,7 +79,7 @@ AI_ANALYSIS_FORBIDDEN_WORDS = ("完全", "无任何", "严格遵循", "确保")
 
 
 def extractJsonObject(text):
-    content = "" if text is None else str(text).strip()
+    content = strip_think("" if text is None else str(text)).strip()
     if content.startswith("```"):
         lines = content.splitlines()
         if lines and lines[0].strip().startswith("```"):
@@ -677,13 +679,19 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
         "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
     }
     providerName = AIModelName
-    conf = modelConf.get(providerName)
+    if providerName == "本地大模型":
+        localConf = get_local_config()
+        conf = {"key": None, "base_url": localConf["base_url"], "model": localConf["model"]}
+        if not local_server_available():
+            return {"_error": "【错误】本地模型服务未启动，请先运行本地模型启动脚本"}
+    else:
+        conf = modelConf.get(providerName)
     if not conf:
         return {"_error": f"不支持的模型: {AIModelName}"}
 
     client = None
     try:
-        aikey = getEncryptKeys(conf["key"])
+        aikey = getEncryptKeys(conf["key"]) if conf["key"] else "local"
         client = make_openai_client(api_key=aikey, base_url=conf["base_url"])
         resolvedModel = _toText(useModel, conf["model"])
         if not resolvedModel:
@@ -697,6 +705,11 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
             "temperature": 0.1,
             "stream": False,
         }
+        if providerName == "本地大模型":
+            # Qwen3.5 模板只认 chat_template_kwargs，正文里的 /no_think 无效；
+            # 同时限制输出长度，避免 CPU 上生成几千 token 后撞到客户端超时
+            requestArgs["max_tokens"] = 1024
+            requestArgs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
         if providerName == "通义千问":
             requestArgs["response_format"] = {"type": "json_object"}
             if thinking:
@@ -708,7 +721,7 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
             }
 
         lastError = None
-        for attempt in range(2):
+        for attempt in range(1 if providerName == "本地大模型" else 2):
             try:
                 response = client.chat.completions.create(**requestArgs)
                 data = extractJsonObject(response.choices[0].message.content)

@@ -558,12 +558,24 @@ def exam(row):
                 {"label": "Pro", "model": "deepseek-v4-pro", "thinking": True, "value": 1},
             ]},
         ]
+        # 可用性在登录时探活一次并存会话, 这里不重复请求端口
+        localAvailable = bool(st.session_state.get(K.local_llm_available, False))
+        if localAvailable:
+            providerOptions.append({
+                "label": "本地模型", "family": "本地大模型", "provider": "本地大模型", "subParam": "", "subs": [
+                    {"label": "Qwen3.5-4B", "model": "", "thinking": False, "value": 0},
+                ],
+            })
 
         savedProvider = AIOption[AIOptionIndex] if AIOption else "通义千问大模型"
         savedProviderIndex = {"通义千问大模型": 0, "DeepSeek大模型": 1}.get(savedProvider, 0)
 
         # 用原生 st.segmented_control: sac.segmented 是 iframe 组件, 切换时整块重挂会闪一下
         providerLabels = [item["label"] for item in providerOptions]
+        if (K.aiProviderChoice in st.session_state
+                and st.session_state[K.aiProviderChoice] not in providerLabels):
+            # 兼容改名前的旧值，以及服务不可用时残留的本地模型选择
+            st.session_state[K.aiProviderChoice] = providerLabels[savedProviderIndex]
         if K.aiProviderChoice not in st.session_state:
             st.session_state[K.aiProviderChoice] = providerLabels[savedProviderIndex]
         col1, col2 = st.columns(2)
@@ -573,6 +585,9 @@ def exam(row):
                 options=providerLabels,
                 key="aiProviderChoice",
             )
+            if not localAvailable:
+                st.button("本地模型（服务未启动）", disabled=True,
+                          help="登录时未检测到本地模型服务，启动服务后重新登录即可选用")
         if not providerChoice or providerChoice not in providerLabels:
             providerChoice = st.session_state[K.aiProviderChoice]
         selectedProviderIndex = providerLabels.index(providerChoice)
@@ -607,11 +622,13 @@ def exam(row):
         if canManageAnalysis and (
             selectedProviderIndex != appliedProviderIndex or selectedSubIndex != appliedSubIndex
         ):
-            updateAIModelSetting(
-                selectedProvider["provider"],
-                selectedProvider["subParam"],
-                selectedSub["value"],
-            )
+            # 本地模型只在当前会话生效, 不写回 setup_* 表, 也不改变默认模型
+            if selectedProvider["provider"] != "本地大模型":
+                updateAIModelSetting(
+                    selectedProvider["provider"],
+                    selectedProvider["subParam"],
+                    selectedSub["value"],
+                )
             st.session_state[K.ai_applied_provider_index] = selectedProviderIndex
             st.session_state[K.ai_applied_sub_index] = selectedSubIndex
 
