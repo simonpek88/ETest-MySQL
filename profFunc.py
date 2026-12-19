@@ -650,6 +650,13 @@ def get_prof_stats(conn, cur):
 
 def generate_prof_analysis(cur, qid, question, q_option, q_answer, q_type, q_context, ai_model="DeepSeek"):
     """依据题目和依据材料重新生成解析。返回 dict。"""
+    try:
+        from app.services.ai_mode import is_local_mode
+        if is_local_mode():
+            return {"analysis": "", "doubt_text": "",
+                    "error": "当前为本地模式，审核时的 A.I. 解析已停用。请切换回在线模式后再使用。"}
+    except ImportError:
+        pass
     conf = ANALYSIS_MODELS.get(ai_model)
     if not conf:
         return {"analysis": "", "doubt_text": "", "error": f"不支持的模型: {ai_model}"}

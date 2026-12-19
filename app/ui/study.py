@@ -17,6 +17,7 @@ from app.state import K
 from app.ui.demo import demo3_format_answer
 from app.ui.training import buildProfileDataSourceText
 from app.services.ai_judge import wrongBookProfileEvaluateJson_AI
+from app.services.ai_mode import is_local_mode
 from app.services.ability_profile import (getUserAbilityProfile,
                                           normalizeAbilityProfile,
                                           saveUserAbilityProfile)
@@ -499,10 +500,14 @@ def wrongBookAnalysis():
 
     st.subheader(":orange[A.I. 个人能力画像]", divider="rainbow")
     st.caption("数据来源: 错题集为主, 融合学习记录、题型设置、积分和考试辅助数据; 画像按员工唯一编号覆盖保存, 不保留历史画像")
+    localMode = is_local_mode()
+    if localMode:
+        st.info("当前为本地模式，个人画像生成已停用（本地模型结果不够稳定，不适合作为画像依据）。已保存的画像仍可正常查看和使用；需要生成时请到「参数设置 → 其他设置」切换回在线模式。")
     modelOptions = ["通义千问", "DeepSeek"]
     col1, col2 = st.columns([2, 3])
     with col1:
-        AIModelName = st.radio("选择分析模型", modelOptions, horizontal=False, key="wrong_book_ai_model")
+        AIModelName = st.radio("选择分析模型", modelOptions, horizontal=False,
+                               key="wrong_book_ai_model", disabled=localMode)
     with col2:
         st.markdown("**分析依据**: 错题章节、题型、题干、标准答案、用户答案、错误频次及已有解析为主；学习记录、题型设置、积分和考试结果作为辅助。\n\n点击“生成/更新画像”后，A.I. 返回结构化 JSON，系统保存画像并以 Markdown 展示。")
 
@@ -522,7 +527,7 @@ def wrongBookAnalysis():
             )
             st.markdown(savedProfile.get("reportMarkdown", ""))
 
-    if not st.button("生成/更新画像", type="primary", key="wrong_book_analyze"):
+    if not st.button("生成/更新画像", type="primary", key="wrong_book_analyze", disabled=localMode):
         return
 
     sql = (
