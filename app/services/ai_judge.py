@@ -6,8 +6,10 @@
 """
 import json
 import logging
+import os
 import re
 import time
+from pathlib import Path
 
 from app.db import session
 from app.services.ai_http import make_cached_openai_client, make_openai_client
@@ -68,6 +70,28 @@ AI_ANALYSIS_BLIND_PROMPT = (
     "  \"hasEvidence\": true\n"
     "}\n"
     "conclusionAnswer 格式：单选题填选项字母如 A；多选题填多个字母如 A,B；判断题填“正确”或“错误”；填空题按空顺序用分号分隔。"
+)
+
+# 本地 4B 小模型严格 JSON 能力弱、输出长了会截断；用短提示词强制短答案
+LOCAL_AI_ANALYSIS_PROMPT = (
+    "你是题库解析助手。只输出一个合法 JSON 对象，不要 Markdown，不要解释，不要思考过程。\n"
+    "必须严格按这个结构输出：{\"answerCheck\":\"一致\",\"conclusionAnswer\":\"题库标准答案\",\"analysisMarkdown\":\"简短解析\",\"hasEvidence\":false}\n"
+    "规则：\n"
+    "- answerCheck 只能填“一致”。\n"
+    "- conclusionAnswer 必须填题库标准答案，不要改写。\n"
+    "- analysisMarkdown 不超过 120 个汉字，先写依据再写结论；禁止逐项展开，禁止复述标准答案作为理由。\n"
+    "- 有背景材料时，在依据句末写「依据：文件名 §条款号」；没有材料则 hasEvidence=false。\n"
+    "- 只输出 JSON，不要代码块，不要多余文字。"
+)
+
+LOCAL_AI_ANALYSIS_BLIND_PROMPT = (
+    "你是题库解析助手。只输出一个合法 JSON 对象，不要 Markdown，不要解释，不要思考过程。\n"
+    "必须严格按这个结构输出：{\"conclusionAnswer\":\"你判断的答案\",\"analysisMarkdown\":\"简短解析\",\"hasEvidence\":false}\n"
+    "规则：\n"
+    "- conclusionAnswer 按题型填：单选字母、多选逗号分隔字母、判断题填“正确/错误”、填空题用分号分隔。\n"
+    "- analysisMarkdown 不超过 120 个汉字，先写依据再写结论；禁止逐项展开。\n"
+    "- 只根据题干和背景材料判断，有材料时在依据句末写「依据：文件名 §条款号」。\n"
+    "- 只输出 JSON，不要代码块，不要多余文字。"
 )
 
 
@@ -314,9 +338,15 @@ def aiAnalysisJson_AI(question, options, qType, standardAnswer, qid="", chapter=
         question, options, qType, standardAnswer, qid, chapter, existingAnalysis, context,
         include_answer=not blind, include_existing=not blind,
     )
+    isLocal = AIModelName == "本地大模型"
+    systemPrompt = (
+        (LOCAL_AI_ANALYSIS_BLIND_PROMPT if blind else LOCAL_AI_ANALYSIS_PROMPT)
+        if isLocal else
+        (AI_ANALYSIS_BLIND_PROMPT if blind else AI_ANALYSIS_PROMPT)
+    )
     raw = _callAIModelJson(
         AIModelName,
-        AI_ANALYSIS_BLIND_PROMPT if blind else AI_ANALYSIS_PROMPT,
+        systemPrompt,
         content,
         "答案解析",
         useModel=useModel or None,
@@ -727,7 +757,15 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
         for attempt in range(1 if providerName == "本地大模型" else 2):
             try:
                 response = client.chat.completions.create(**requestArgs)
-                data = extractJsonObject(response.choices[0].message.content)
+                rawText = response.choices[0].message.content or ""
+                if providerName == "本地大模型":
+                    try:
+                        dumpPath = Path(os.environ.get("ETEST_LOCAL_RAW_DUMP", r"D:\Local_LLM\last_raw.txt"))
+                        dumpPath.parent.mkdir(parents=True, exist_ok=True)
+                        dumpPath.write_text(rawText, encoding="utf-8")
+                    except Exception:
+                        pass
+                data = extractJsonObject(rawText)
                 if not isinstance(data, dict):
                     raise ValueError("A.I. 返回的 JSON 顶层不是对象")
                 data["_model"] = AIModelName
