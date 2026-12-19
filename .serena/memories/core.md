@@ -1,28 +1,30 @@
 # E-Test 项目核心地图
 
-调控中心安全生产业务考培系统（E-Test）。Streamlit 单页应用；MySQL `etest-mysql`（端口 3001）。
+安全生产业务学习考试系统（E-Test）。Streamlit 单页应用；MySQL `etest-mysql`（端口 3001）。
 
 ## 权威详细记忆
 完整模块表、行数、路由、数据库约定与验证口径见 `mem:project-overview`。本文件只保留跨模块不变量和入口图。
 
 ## 入口与分层
-- `etest.py`（1321 行）：登录门禁 → 侧边栏 `sac.menu` → `ROUTES` 映射页面；答题簇（`exam`/`renderExamArea`/`submit_dialog`/`calcScore` 等）与 4 个 `page_*` 落点仍在此文件。练习解析区已接入本地 RAG + 盲测存疑。
+- `etest.py`（1379 行）：登录门禁 → 侧边栏 `sac.menu` → `ROUTES` 映射页面；答题簇与 6 个 `page_*` 落点仍在此文件。练习解析区已接入本地 RAG + 盲测存疑 + 本地大模型可选。
 - `app/config.py`：应用名/版本常量、评分 EMOJI、登录 token 键与 TTL。
-- `app/paths.py`：所有资源路径单一来源；写目录前 `ensure_dir()`。
-- `app/state.py`：`K` 类集中登记 `st.session_state` 键名。
+- `app/paths.py`：所有资源路径单一来源；新增 `FERNET_KEY_FILE = ROOT/.fernet.key`，写目录前 `ensure_dir()`。
+- `app/state.py`：`K` 类集中登记 `st.session_state` 键名（含 `local_llm_available`、`project_local_llm_messages`）。
 - `app/db.py`：`session()` 返回 `(conn, cur)`；每会话一条连接跨 rerun 复用，游标每次新建；非 Streamlit 环境退化为新建连接（CLI 工具应直接用 `mysql_pool.get_connection()`，不经过此入口）。禁止模块级共享游标。
 - `app/audit.py`：`updateKeyAction()` 写 `keyactionlog`。
-- `app/ui/`：9 个页面模块；`app/services/`：`export.py`、`ai_judge.py`、`ability_profile.py`、`rag_client.py`（本地 RAG 检索 HTTP 客户端）。
-- 根目录：`commFunc.py`（加密/AI 出题/组卷/SQL helper）、`commModules.py`（版本与题库维护）、`regFunc.py`/`regUI.py`（规章学习）、`face_login.py`、`project_rag.py`、`db_tool.py`、`gen_badges.py`、`mysql_pool.py`（本地配置，不入 git）。天气模块 `gd_weather.py` / `hf_weather.py` 与 `commFunc.gen_jwt()` 已于 2026-12-18 删除，不要恢复。
+- `app/ui/`：9 个页面模块；`app/services/`：`export.py`、`ai_judge.py`、`ai_local.py`、`ai_http.py`、`crypto.py`、`ability_profile.py`、`rag_client.py`。
+- 根目录：`commFunc.py`（加密/AI 出题/组卷/SQL helper）、`commModules.py`（版本与题库维护）、`regFunc.py`/`regUI.py`（规章学习）、`face_login.py`、`project_rag.py`、`db_tool.py`、`migrate_crypto.py`、`gen_badges.py`、`mysql_pool.py`（本地配置，不入 git）。天气模块 `gd_weather.py` / `hf_weather.py` 与 `commFunc.gen_jwt()` 已于 2026-12-18 删除，不要恢复。
 - 项目 Skill：`.codebuddy/skills/changelog-updater/`（已纳入 Git）。更新 CHANGELOG 必须先读其 `SKILL.md` 并按流程算版本，不得手工编造。
 - `local_rag/`（2026-12-16 迁入）：本地知识库检索服务程序（app/ + tools/），随项目 Git 同步；配置/模型/索引留本机 `D:\Local_RAG\`。`Test/rag_evals/`：RAG 评测脚本。详见 `mem:local_rag`。
 
 ## 不变量
 - 业务 DB 访问统一 `app.db.session()`；CLI 工具直接用 `mysql_pool.get_connection()`；值一律 `%s` 绑定；动态表名/列名先校验并反引号包裹。
-- 主密钥来自 `.key.salt`；`.mysql.cnf`、`mysql_pool.py`、`.key.salt` 不提交。
-- 版本号唯一入口 `app.ui.common.getAppVerInfo()`；主版本 `1.15`（`app/config.py` 的 `APP_VERSION`），完整版本 `1.15.<building>`；不要直接调 `getVerInfo()` 做展示。
+- 加密标准见 `mem:crypto`：aikeys 用 Fernet（`.fernet.key`），用户密码用 Argon2id，备份用 `.fernet.key` 派生子密钥；`.mysql.cnf`、`mysql_pool.py`、`.key.salt`、`.fernet.key` 不提交。
+- 版本号唯一入口 `app.ui.common.getAppVerInfo()`；主版本 `1.15`（`app/config.py` 的 `APP_VERSION`），完整版本 `1.15.<building>`；不要直接调 `getVerInfo()` 做展示。`updatePyFileinfo()` 只扫根目录 `.py`，`app/services/` 改动需手工补 `verinfo` 计数（用户已永久授权）。
 - 练习交卷写 `trainingresult`（一次交卷一条，`trainingID + userName` 去重）；`studyinfo` 只记题目首次学习、重练不刷新时间。培训看板练习指标查 `trainingresult`，不要再用 `studyinfo.startTime` 推断近期练习。
-- 备份为 `mysqldump -> gzip -> AES-256-CBC`，输出 `DB/MySQL_Backup/*.sql.enc`，兼容旧版未压缩备份；`backup` 自动取密码，`restore` 提示手工输入密码；取 `bskey` 用独立池连接，不关闭 Streamlit 会话连接。`.sql.enc` 与同名 `.sha256` 校验文件纳入 Git 追踪，随代码提交。
+- 填空/简答判卷由 `commFunc.answers_equal()` 按题库标准答案规范化匹配，不用大模型；详见 `mem:crypto`。
+- 本地大模型仅练习解析 + 企业知识库问答可选，不进正式流程；详见 `mem:local_llm`。
+- 菜单：考试模式一级目录「考试」；练习模式一级目录「练习与培训」（含生成题库、题库练习、规章学习、职鉴理论学习、职鉴实操模拟、企业知识库）；不新增 Demo 菜单；旧「密码加密」入口已删除。
 
 ## 其他记忆
 - 权威详细项目结构：`mem:project-overview`
@@ -30,4 +32,6 @@
 - 代码约定：`mem:conventions`
 - 常用命令：`mem:suggested_commands`
 - 完成检查：`mem:task_completion`
-- 本地知识库多来源检索 + 盲测存疑质检（程序在 `local_rag/`，配置/模型/索引在本机 `D:\Local_RAG\`）：`mem:local_rag`；改造交接见项目根 `Handout.md`
+- 本地知识库多来源检索 + 盲测存疑质检：`mem:local_rag`
+- 加密标准：`mem:crypto`
+- 本地大模型：`mem:local_llm`

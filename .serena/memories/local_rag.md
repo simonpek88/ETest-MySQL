@@ -1,6 +1,6 @@
 # 本地知识库检索 + 盲测存疑质检
 
-> 2026-12-13 建立，12-14 升级为多来源，12-16 程序迁入项目。用于练习解析与知识库 Q&A Demo 的「本地知识库问答」模式；规章学习、AI 出题不接此链路。完整交接见项目根 `Handout.md`。
+> 2026-12-13 建立，12-14 升级为多来源，12-16 程序迁入项目，12-19 企业知识库改为三模式并接入本地大模型。用于练习解析与企业知识库问答；规章学习、AI 出题不接此链路。完整交接见项目根 `Handout.md`。
 
 ## 架构（程序随项目走 Git，配置/模型/索引留本机）—— 2026-12-16 迁移后
 - **程序在项目内**：`local_rag/`（顶层包），`git pull` 同步；`local_rag/app/` 六个文件（config/ingest/main/models/search/__init__）、`local_rag/tools/`（build_index.py、evaluate.py、audit_chunks.py）。import 一律 `local_rag.app.*`（项目根已有 `app/` 包，直接用 `app.*` 会撞名）。
@@ -23,10 +23,10 @@
 
 ## 项目侧接入（etest.py + app/services）
 - `app/services/rag_client.py`：`retrieve_context(question, chapter, top_k=8, source="", mode="filter")` 走 httpx 调 `/v1/search`，MAX_CONTEXT_CHARS=4000，服务不可用/超时返回 ("",[])，调用方降级为无背景解析。`source` 为站室名（rank 模式）或来源代码（filter 模式），`mode` 为 `filter`/`rank`。
-- `project_rag.py`：`local_rag_answer()` = 本地检索（rag_client）+ qwen-max 生成带引用答案，`LOCAL_RAG_SYSTEM_PROMPT` 覆盖公司体系/国标/法规；另有软件/项目文档在线 RAG（`rag_answer()`，text-embedding-v4 + qwen-max，语料含 `Demo/project_qa_kb.json` 稳定问答，74 切片）与之并存。两者命名与 prompt 均无 SOP/北京站字样。
-- Demo（`app/ui/demo.py`）三模式：稳定问答、Qwen RAG 问答（项目文档）、本地知识库问答（本地检索，全开放不传 source）。会话键 `K.project_local_messages`。**不在 Demo 里轮询服务状态**（用户明确要求：检测慢且状态显示不准）；指标区只显示静态信息（检索方式/生成模型/引用说明），错误提示是静态文案，不做运行时检测。
+- `project_rag.py`：`local_rag_answer()` = 本地检索（rag_client）+ qwen-max 生成带引用答案；`local_model_rag_answer()` = 本地检索 + 本机 llama-server（8766）生成，`max_tokens=1024`，会话独立；`rag_answer()` 是旧项目文档在线 RAG 代码，UI 已删但函数保留。命名与 prompt 均无 SOP/北京站字样。
+- 企业知识库（`app/ui/demo.py`，路由名「企业知识库」）三模式：项目问答（读 `Demo/project_qa_kb.json`）、知识库+Qwen（8765 检索 + qwen-max）、知识库+本地大模型（8765 检索 + 8766 生成）。旧「Qwen RAG 问答」已从 UI 删除，`rag_answer()` 代码保留但无入口。会话键：`K.project_qa_messages`、`K.project_local_messages`、`K.project_local_llm_messages`。本地大模型的可用性复用登录时探活结果 `K.local_llm_available`，**不在 Demo 里轮询服务状态**；指标区显示静态信息，错误提示是静态文案。详见 `mem:local_llm`。
 - `etest.py` 解析区：RAG 开关 `st.toggle("RAG 背景检索", key=K.analysis_rag)`（会话级，首次读 setup 表默认值 `RAG检索背景材料`，之后用户可即时切换对比）。开 RAG → 按当前站室 `source` + `mode="rank"` 检索再解析（公共题库 `commquestions` 传空走默认 `DKZX>GSTX>GJBZ`）；空结果统一提示"未检索到相关条款，请确认服务已启动并建立索引"。**不在切题时轮询 `/health`**（用户明确要求：检测慢且状态显示不准）；服务状态提示只在 toggle 的 help 文本里静态说明，不做运行时检查。解析下方 expander 展示"本次引用的条款"（文件名/条款号）。
-- `app/state.py`：`K.analysis_rag`、`K.project_local_messages` 键。切开 widget 时 `value` 与 `key` 不可同时传，初始化只判断 `K.analysis_rag not in st.session_state`（踩过坑，见 mem:conventions）。
+- `app/state.py`：`K.analysis_rag`、`K.project_local_messages`、`K.project_local_llm_messages`、`K.local_llm_available` 键。切开 widget 时 `value` 与 `key` 不可同时传，初始化只判断 `K.analysis_rag not in st.session_state`（踩过坑，见 mem:conventions）。
 - 开关参数 `RAG检索背景材料` 在 `setup_默认` 与 5 个站室表，2026-12-14 起 6 表全部 `param=1`（默认打开，供演示）；设置页 `app/ui/settings.py` 有 toggle。会话内首次进解析区读该值初始化，之后可切换对比，老会话需重新登录才拿到新默认值。
 
 ## 盲测存疑质检（核心不变量）
