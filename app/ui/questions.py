@@ -15,6 +15,7 @@ from app.db import session
 from app.services.ai_judge import (editable_analysis_text, finalize_analysis_for_review,
                                    get_question_analysis, save_manual_analysis)
 from app.services.auto_audit import scan_and_approve
+from app.services.ai_mode import is_local_mode
 from app.ui.rag_settings import get_practice_weights
 from app.paths import QUES_REFER
 from app.state import K
@@ -29,28 +30,15 @@ from commModules import (ClearTables, answer_to_letters, clearModifyQues,
 
 
 def dbfunc():
-    if st.session_state[K.debug] and int(st.session_state[K.userName]) < 10:
-        bc = sac.segmented(
-            items=[
-                sac.SegmentedItem(label="A.I.出题", icon="robot"),
-                sac.SegmentedItem(label="题库导入", icon="database-up"),
-                #sac.SegmentedItem(label="Word文件导入", icon="text-wrap"),
-                sac.SegmentedItem(label="删除试卷", icon="trash3"),
-                sac.SegmentedItem(label="删除静态题库", icon="trash3"),
-                #sac.SegmentedItem(label="删除用户上传文件", icon="trash3"),
-                sac.SegmentedItem(label="错题集重置", icon="journal-x"),
-            ], align="center", color="red"
-        )
-    else:
-        bc = sac.segmented(
-            items=[
-                sac.SegmentedItem(label="A.I.出题", icon="robot"),
-                sac.SegmentedItem(label="题库导入", icon="database-up"),
-                sac.SegmentedItem(label="删除试卷", icon="trash3"),
-                sac.SegmentedItem(label="删除静态题库", icon="trash3"),
-                #sac.SegmentedItem(label="删除用户上传文件", icon="trash3"),
-            ], align="center", color="red"
-        )
+    bc = sac.segmented(
+        items=[
+            sac.SegmentedItem(label="A.I.出题", icon="robot"),
+            sac.SegmentedItem(label="题库导入", icon="database-up"),
+            sac.SegmentedItem(label="删除试卷", icon="trash3"),
+            sac.SegmentedItem(label="删除静态题库", icon="trash3"),
+            #sac.SegmentedItem(label="删除用户上传文件", icon="trash3"),
+        ], align="center", color="red"
+    )
     if bc == "A.I.出题":
         AIGenerQues()
     elif bc == "题库导入":
@@ -76,8 +64,6 @@ def inputWord():
     #title_rule = re.compile("\\d+.")
     option_rule = re.compile("\\w+、")
     ques, qAnswer, temp2, generQuesCount, qType = "", "", "", 0, ""
-    if st.session_state[K.debug]:
-        os.system("cls")
     st.spinner("正在导入Word文件...")
     for i, paragraph in enumerate(doc.paragraphs[:]):
         line = paragraph.text.replace('\n', '').replace('\r', '').replace("（", "(").replace("）", ")").strip()
@@ -97,8 +83,6 @@ def inputWord():
                         qType = "单选题"
                     elif len(qAnswer) > 1:
                         qType = "多选题"
-                    if st.session_state[K.debug]:
-                        print(f"Record: Q: {ques} T: {qType} O: {qOption} A: {qAnswer}")
                     sql = ("SELECT ID from questions where Question = %s and qType = %s "
                            "and StationCN = %s and chapterName = %s")
                     if not execute_sql(cur, sql, (ques, qType, st.session_state[K.StationCN], chapter)):
@@ -109,8 +93,6 @@ def inputWord():
                                                 st.session_state[K.StationCN], chapter))
                         generQuesCount += 1
                     ques, qAnswer, qOption = "", "", ""
-                if st.session_state[K.debug]:
-                    print(f"Ques:{line}")
                 if line[:7].find("、") != -1:
                     ques = line[line.find("、") + 1:]
                 elif line[:7].find(".") != -1:
@@ -133,12 +115,8 @@ def inputWord():
                 if qAnswer.endswith(";"):
                     qAnswer = qAnswer[:-1]
             elif option_rule.search(line):
-                if st.session_state[K.debug]:
-                    print(f"{line}")
                 temp2 = temp2 + line[2:] + ";"
             elif line.find("正确答案：") != -1:
-                if st.session_state[K.debug]:
-                    print(line)
                 temp = line[line.find("正确答案：") + 5:]
                 for each in temp:
                     qAnswer = qAnswer + str(ord(each) - 65) + ";"
@@ -152,6 +130,9 @@ def inputWord():
 
 
 def AIGenerQues():
+    if is_local_mode():
+        st.info("当前为本地模式，A.I. 出题已停用（本地模型不适合生成考题）。请到「知识库检索设置」切换回在线模式后再出题。")
+        return
     conn, cur = session()
     quesPack, chars, chapterPack, dynaQuesType, generQuesCount = [], ["A", "B", "C", "D", "E", "F", "G", "H"], [], ["单选题", "多选题", "判断题", "填空题"], 0
     StationCNPack, chosenStationCN = [], st.session_state[K.StationCN]
@@ -246,8 +227,6 @@ def AIGenerQues():
                     st.toast(f"新的章节: :red[{textChapter}]添加完毕")
                 chapter = textChapter
             if chapter is not None and table == "站室题库" or table == "公共题库":
-                if st.session_state[K.debug]:
-                    os.system("cls")
                 generQuesCount, displayQues, generQuesCountPack = 0, "", []
                 infoArea = st.empty()
                 for quesType in quesTypePack:
@@ -322,8 +301,6 @@ def AIGenerQues():
                                                 qOption = qOption.replace("；", ";")
                                                 if qOption.endswith(";"):
                                                     qOption = qOption[:-1]
-                                                if st.session_state[K.debug]:
-                                                    print(f"Option:{Option} qOption:{qOption}")
                                                 b4 = each.find("试题解析")
                                                 if b4 != -1:
                                                     qAnswer = each[b3 + 5:b4].replace("\n", "").replace("*", "").strip()
@@ -381,8 +358,6 @@ def AIGenerQues():
                                             flagSuccess = False
                                     if quesType == "填空题" and str(qAnswer).strip() == "":
                                         flagSuccess = False
-                                    if st.session_state[K.debug]:
-                                        print(f"debug: 题目:[{quesHeader}] 选项:[{qOption}], 标准答案:[{qAnswer}] 答题解析:[{qAnalysis}]")
                                     if quesType == "填空题":
                                         quesHeader = quesHeader.replace("选项未给出，需要学生在横线上填写正确答案。", "").replace("选项:", "")
                                         quesHeader = normalize_fib_question(quesHeader)

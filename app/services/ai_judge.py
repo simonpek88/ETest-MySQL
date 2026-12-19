@@ -709,6 +709,13 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
         "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
     }
     providerName = AIModelName
+    # 本地模式总开关兜底：本地模式下禁止发起任何在线 A.I. 调用
+    try:
+        from app.services.ai_mode import is_local_mode
+        if is_local_mode() and providerName != "本地大模型":
+            return {"_error": "【错误】当前为本地模式，在线 A.I. 调用已停用。请在「知识库检索设置」切回在线模式。"}
+    except Exception:
+        pass
     if providerName == "本地大模型":
         localConf = get_local_config()
         conf = {"key": None, "base_url": localConf["base_url"], "model": localConf["model"]}

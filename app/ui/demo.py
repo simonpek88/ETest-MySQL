@@ -13,6 +13,7 @@ from streamlit_extras.metric_cards import style_metric_cards
 
 import project_rag
 from app.state import K
+from app.services.ai_mode import is_local_mode
 from app.services.ai_judge import fibJudgeJson_AI, shortAnswerJudgeJson_AI
 
 
@@ -191,12 +192,15 @@ def demo4():
         st.error("未找到 Demo/project_qa_kb.json，请检查知识库数据文件。")
         return
 
-    modes = ("项目问答", "知识库+Qwen", "知识库+本地大模型")
+    localMode = is_local_mode()
     localAvailable = bool(st.session_state.get(K.local_llm_available, False))
+    modes = ("项目问答", "知识库+本地大模型") if localMode else ("项目问答", "知识库+Qwen", "知识库+本地大模型")
     if st.session_state.get(K.project_qa_mode) not in modes:
         st.session_state[K.project_qa_mode] = "项目问答"
     if st.session_state[K.project_qa_mode] == "知识库+本地大模型" and not localAvailable:
-        st.session_state[K.project_qa_mode] = "知识库+Qwen"
+        st.session_state[K.project_qa_mode] = "项目问答" if localMode else "知识库+Qwen"
+    if localMode:
+        st.caption(":gray[本地模式：仅本地知识库问答可用，在线 Qwen 问答已停用，数据不出本机]")
     if K.project_qa_messages not in st.session_state:
         st.session_state[K.project_qa_messages] = []
     if K.project_local_messages not in st.session_state:
@@ -248,13 +252,13 @@ def demo4():
         })
         st.rerun()
 
+    mode_items = [sac.SegmentedItem(label="项目问答", icon="patch-check")]
+    if not localMode:
+        mode_items.append(sac.SegmentedItem(label="知识库+Qwen", icon="robot"))
+    mode_items.append(sac.SegmentedItem(
+        label="知识库+本地大模型", icon="lightning-charge", disabled=not localAvailable))
     mode = sac.segmented(
-        items=[
-            sac.SegmentedItem(label="项目问答", icon="patch-check"),
-            sac.SegmentedItem(label="知识库+Qwen", icon="robot"),
-            sac.SegmentedItem(label="知识库+本地大模型", icon="lightning-charge",
-                              disabled=not localAvailable),
-        ],
+        items=mode_items,
         align="center", color="orange", key=K.project_qa_mode,
     )
     if not mode:

@@ -88,6 +88,27 @@ def get_users_portrait():
     _, cur = session()
     st.subheader("录入人脸数据", divider="green")
     st.markdown(":red[仅限录入本人图像]")
+
+    # 单独同意（个人信息保护法 / 人脸识别技术应用安全管理办法要求）
+    st.info(
+        "本人已知悉并同意：为登录身份核验与考试防替考之目的，采集本人面部图像并转换为 128 维特征向量，"
+        "仅存储于本单位系统、仅用于身份比对，不用于其他用途，不对外提供。"
+        "本人可撤回同意并要求删除人脸数据。详见《人脸信息单独同意告知书》与《个人信息保护影响评估报告》。"
+    )
+    if not st.session_state.get(K.face_consent, False):
+        agreed = st.checkbox("我已阅读并同意上述人脸信息处理事项", key="face_consent_checkbox")
+        if agreed:
+            st.session_state[K.face_consent] = True
+            consent_conn, consent_cur = session()
+            execute_sql_and_commit(
+                consent_conn, consent_cur,
+                "INSERT INTO keyactionlog(userName, userCName, StationCN, userAction, actionDate) VALUES(%s, %s, %s, %s, %s)",
+                (st.session_state[K.userName], st.session_state[K.userCName],
+                 st.session_state[K.StationCN], "同意人脸信息采集与核验", int(time.time())),
+            )
+            st.rerun()
+        st.warning("请先勾选同意后再录入人脸。")
+        return
     if st.session_state[K.userType] in ('admin', 'supervisor'):
         sql = """SELECT userName, userCName from users
                  WHERE StationCN = %s
@@ -177,7 +198,6 @@ def login_success(result, examType, login_area=None):
     st.session_state[K.userType] = result[0][2]
     st.session_state[K.StationCN] = result[0][3]
     st.session_state[K.examLimit] = getParam("同场考试次数限制", st.session_state[K.StationCN])
-    st.session_state[K.debug] = bool(getParam("测试模式", st.session_state[K.StationCN]))
     st.session_state[K.clockType] = bool(getParam("时钟样式", st.session_state[K.StationCN]))
     st.session_state[K.curQues] = 0
     st.session_state[K.examChosen] = False
@@ -215,6 +235,59 @@ def login_success(result, examType, login_area=None):
     st.session_state[K.pending_login_token] = _make_login_token(
         st.session_state[K.userName], st.session_state[K.loginTime], st.session_state[K.examType])
     st.rerun()
+
+
+def render_exam_face_gate():
+    """考试开始前 1:1 人脸核验（防替考）。返回 True 表示已通过，可继续考试。
+
+    按「场次+考生」缓存核验结果，本场考试内后续 rerun 不重复核验；
+    换场次或重新登录后需重新核验。核验只在本机比对 128 维特征向量，不出网。
+    """
+    stationCN = st.session_state.get(K.StationCN, "")
+    userName = st.session_state.get(K.userName)
+    examName = st.session_state.get(K.examName, "")
+    gate_key = f"{userName}|{stationCN}|{examName}"
+    if st.session_state.get(K.exam_face_verified) == gate_key:
+        return True
+
+    # 检查该考生是否已录入人脸数据
+    _, cur = session()
+    face_rows = execute_sql(
+        cur, "SELECT Count(ID) from users_face_data where userName = %s and StationCN = %s",
+        (userName, stationCN),
+    )
+    if not face_rows or not face_rows[0][0]:
+        st.error("本场考试已开启防替考人脸核验，但你尚未录入人脸数据。请先在登录页录入本人人脸后再参加考试。")
+        return False
+
+    st.subheader(":orange[考试前身份核验]", divider="rainbow")
+    st.markdown(f"考生 :red[{st.session_state.get(K.userCName, '')}]，场次 :red[{examName}]。请点击 **Take Photo** 拍摄本人面部完成核验，照片比对后立即销毁。")
+    st.caption("若提示 This app would like to use your camera，请先允许浏览器摄像头权限；局域网 HTTP 访问请改用 localhost 或 HTTPS 后刷新。")
+    cam_key = f"exam_face_cam_{st.session_state.get(K.face_cam_key, 0)}"
+    img_file_buffer = st.camera_input("获取人脸图像", width=800, key=cam_key)
+    if img_file_buffer is not None:
+        ensure_dir(ID_PHOTOS)
+        cap_file = f"{ID_PHOTOS}/exam_snapshot_{int(time.time() * 1000)}.jpg"
+        with open(cap_file, "wb") as f:
+            f.write(img_file_buffer.getvalue())
+        result = None
+        try:
+            with st.spinner("正在核验身份，请稍候..."):
+                result = face_login_webrtc(stationCN, cap_file, only_user_name=userName)
+        finally:
+            if os.path.exists(cap_file):
+                os.remove(cap_file)
+        if result:
+            matched_name = result[0][0] if isinstance(result, (list, tuple)) and result else None
+            if matched_name == userName:
+                st.session_state[K.exam_face_verified] = gate_key
+                st.success("身份核验通过，正在进入考试...")
+                st.rerun()
+                return True
+        st.session_state[K.face_cam_key] = st.session_state.get(K.face_cam_key, 0) + 1
+        st.error("人脸核验未通过，请本人正对摄像头重试，或联系管理员。")
+        st.rerun()
+    return False
 
 
 def render_face_capture():

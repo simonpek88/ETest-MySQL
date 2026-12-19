@@ -80,10 +80,13 @@ class K:
     face_login_pending = "face_login_pending"
     face_station = "face_station"
     face_user_name = "face_user_name"
+    # 考试防替考：当前场次人脸核验是否已通过（按场次缓存）
+    exam_face_verified = "exam_face_verified"
     local_cap = "local_cap"
     portrait_current_frame = "portrait_current_frame"
     portrait_pic_file = "portrait_pic_file"
     portrait_user = "portrait_user"
+    face_consent = "face_consent"
     # 学习记录/收藏
     favCache = "favCache"
     lastStudyQid = "lastStudyQid"
@@ -92,7 +95,6 @@ class K:
     sac_Analysis = "sac_Analysis"
     sac_recheck = "sac_recheck"
     tooltipColor = "tooltipColor"
-    debug = "debug"
     # 试题审核
     deleted_analysis_keys = "deleted_analysis_keys"
     qModifyQues_Answer = "qModifyQues_Answer"

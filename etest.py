@@ -34,7 +34,8 @@ from app.ui.common import (ANSWER_WIDGET_PREFIXES, aboutInfo, aboutReadme,
                            displayUserManual, displayVisitCounter_static,
                            getAppVerInfo, ls_remove, ls_set)
 from app.ui.demo import demo1, demo2, demo4
-from app.ui.login import get_users_portrait, login, logout, restore_login_from_token
+from app.ui.login import (get_users_portrait, login, logout,
+                          render_exam_face_gate, restore_login_from_token)
 from app.ui.query import displayKeyAction, page_query, userStatus
 from app.ui.questions import (_ensure_question_audit_column,
                               _ensure_question_manual_verified_column,
@@ -48,6 +49,7 @@ from app.ui.training import (page_generate, recommendedQuestions,
                              saveTrainingResult, smartTraining,
                              trainingDashboard)
 from app.audit import updateKeyAction
+from app.services.ai_mode import is_local_mode
 
 st.set_page_config(
     page_title="E-Test",
@@ -326,15 +328,6 @@ def updateMOptionAnswer(row):
     recordAnswer(row[0], ";".join(str(each) for each in mpAnswerPack))
 
 
-def delQuestion(delQuesRow):
-    conn, cur = session()
-    delTablePack = ["questions", "commquestions", "morepractise", "favques"]
-    for delTable in delTablePack:
-        sql = f"DELETE from {delTable} where Question = %s and qOption = %s and qType = %s"
-        execute_sql_and_commit(conn, cur, sql, (delQuesRow[1], delQuesRow[2], delQuesRow[4]))
-    updateKeyAction(f"删除试题: {delQuesRow[1]}")
-
-
 def updateStudyInfo(studyRow):
     # 遍历题目和公共题目
     conn, cur = session()
@@ -406,7 +399,8 @@ def exam(row):
     AIModel, AIModelThinking = "", False
     st.session_state[K.answer] = ""
     cleanStaleAnswerKeys(row[0])
-    flagAIUpdate = bool(cachedParam("A.I.答案解析更新至题库"))
+    # 本地模式生成的解析质量不稳，禁止自动写回题库（解析仍正常展示）
+    flagAIUpdate = bool(cachedParam("A.I.答案解析更新至题库")) and not is_local_mode()
     if st.session_state[K.examType] == "training":
         # 大模型列表只在练习模式用得到, 且缓存一次(否则每次作答都要多跑一条 SQL)
         AIOption, AIOptionIndex = getExamAIOptions()
@@ -421,13 +415,7 @@ def exam(row):
         updateStudyInfo(row)
     st.markdown(f"##### 第{row[0]}题 :green[{reviseQues}]")
     acol = st.columns(2)
-    if st.session_state[K.userType] == "admin" and st.session_state[K.examType] != "exam" and st.session_state[K.debug]:
-        addFavIndex = 1
-        buttonConfirm = acol[0].button("⚠️ 从所有题库中删除此题", type="primary")
-        if buttonConfirm:
-            st.button("确认删除", type="secondary", on_click=delQuestion, args=(row,))
-    else:
-        addFavIndex = 0
+    addFavIndex = 0
     if st.session_state[K.examType] == "training":
         # 是否已收藏按题缓存: 每次作答都查一次 favques 会拖慢重绘
         favCache = st.session_state.get(K.favCache)
@@ -528,7 +516,17 @@ def exam(row):
         ]
         # 可用性在登录时探活一次并存会话, 这里不重复请求端口
         localAvailable = bool(st.session_state.get(K.local_llm_available, False))
-        if localAvailable:
+        localMode = is_local_mode()
+        if localMode:
+            # 本地模式：只保留本地模型选项；服务未启动时置空，解析入口整体禁用
+            providerOptions = [{
+                "label": "本地模型", "family": "本地大模型", "provider": "本地大模型", "subParam": "", "subs": [
+                    {"label": "Qwen3.5-4B", "model": "", "thinking": False, "value": 0},
+                ],
+            }] if localAvailable else []
+            if not localAvailable:
+                st.warning("当前为本地模式，但未检测到本机模型服务。请启动本地模型服务后刷新页面；本地模式不会回退到在线模型。")
+        elif localAvailable:
             providerOptions.append({
                 "label": "本地模型", "family": "本地大模型", "provider": "本地大模型", "subParam": "", "subs": [
                     {"label": "Qwen3.5-4B", "model": "", "thinking": False, "value": 0},
@@ -540,22 +538,29 @@ def exam(row):
 
         # 用原生 st.segmented_control: sac.segmented 是 iframe 组件, 切换时整块重挂会闪一下
         providerLabels = [item["label"] for item in providerOptions]
+        analysisDisabled = localMode and not localAvailable
+        if not providerLabels:
+            # 本地模式且服务未启动：占位选项，解析入口整体禁用，不回退在线
+            providerOptions = [{"label": "本地模型", "family": "本地大模型", "provider": "本地大模型",
+                                "subParam": "", "subs": [{"label": "Qwen3.5-4B", "model": "",
+                                "thinking": False, "value": 0}]}]
+            providerLabels = ["本地模型"]
         if (K.aiProviderChoice in st.session_state
                 and st.session_state[K.aiProviderChoice] not in providerLabels):
             # 兼容改名前的旧值，以及服务不可用时残留的本地模型选择
-            st.session_state[K.aiProviderChoice] = providerLabels[savedProviderIndex]
+            st.session_state[K.aiProviderChoice] = providerLabels[savedProviderIndex] if savedProviderIndex < len(providerLabels) else providerLabels[0]
         if K.aiProviderChoice not in st.session_state:
-            st.session_state[K.aiProviderChoice] = providerLabels[savedProviderIndex]
+            st.session_state[K.aiProviderChoice] = providerLabels[savedProviderIndex] if savedProviderIndex < len(providerLabels) else providerLabels[0]
         col1, col2 = st.columns(2)
         with col1:
             providerChoice = st.segmented_control(
                 "A.I.解析模型",
                 options=providerLabels,
                 key="aiProviderChoice",
+                disabled=analysisDisabled,
             )
-            if not localAvailable:
-                st.button("本地模型（服务未启动）", disabled=True,
-                          help="登录时未检测到本地模型服务，启动服务后重新登录即可选用")
+            if analysisDisabled:
+                st.caption(":gray[本地模型服务未启动，解析不可用；不会改用在线模型]")
         if not providerChoice or providerChoice not in providerLabels:
             providerChoice = st.session_state[K.aiProviderChoice]
         selectedProviderIndex = providerLabels.index(providerChoice)
@@ -609,13 +614,18 @@ def exam(row):
             key=K.analysis_rag,
             help="开启后从本地知识库检索相关条款作为 A.I. 解析背景材料；关闭则只依据题干和标准答案。可随时切换对比。若服务未启动或未建索引，将无背景材料可用。",
         )
+        if localMode:
+            st.caption(":gray[本地模式：生成的解析仅供展示，不会自动写回题库]")
 
         editorIdentity = f"{row[0]}:{analysisKey}"
         with col1:
             if existingAnalysis:
                 buttonAnalysis = st.button("显示答案解析")
             else:
-                buttonAnalysis = st.button("A.I.解析并保存" if canManageAnalysis else "A.I.临时解析")
+                buttonAnalysis = st.button(
+                    "A.I.解析并保存" if canManageAnalysis else "A.I.临时解析",
+                    disabled=analysisDisabled,
+                )
         with col2:
             if canManageAnalysis:
                 with st.container(horizontal=True):
@@ -1231,7 +1241,6 @@ if not st.session_state[K.logged_in]:
 
 if st.session_state[K.logged_in]:
     st.session_state[K.clockType] = bool(getParam("时钟样式", st.session_state[K.StationCN]))
-    st.session_state[K.debug] = bool(getParam("测试模式", st.session_state[K.StationCN]))
     with st.sidebar:
         if st.session_state[K.clockType]:
             displaySmallTime()
@@ -1432,6 +1441,9 @@ def page_exam():
                                     (st.session_state[K.examLimit], st.session_state[K.userName],
                                      st.session_state[K.examName]))
         if not examLimitRows or st.session_state[K.examType] == "training":
+            # 正式考试开启防替考：进入答题前 1:1 人脸核验（练习不做）
+            if st.session_state[K.examType] == "exam" and not render_exam_face_gate():
+                return
             if st.session_state.pop(K.forceSubmit, False):
                 st.warning("⚠️ 考试时间已到, 系统已强制交卷")
             if st.session_state[K.calcScore]:

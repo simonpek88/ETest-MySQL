@@ -384,6 +384,13 @@ def _local_rag_context(question, topK=8):
 
 def local_rag_answer(question, topK=8, model=CHAT_MODEL):
     """知识库+Qwen：从本地 RAG 检索条款，再用 Qwen 生成带引用的答案。"""
+    try:
+        from app.services.ai_mode import is_local_mode
+        if is_local_mode():
+            return {"answer": "当前为本地模式，在线 Qwen 问答已停用。请切换在线模式或使用「知识库+本地大模型」。",
+                    "references": [], "error": True}
+    except ImportError:
+        pass
     userContent, references, error = _local_rag_context(question, topK)
     if error:
         return error

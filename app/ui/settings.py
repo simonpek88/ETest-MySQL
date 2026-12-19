@@ -14,6 +14,8 @@ import db_tool
 from app.audit import updateKeyAction
 from app.db import session
 from app.paths import INPUT_QUES, ensure_dir
+from app.services.ai_mode import (AI_MODES, LOCAL_MODE, ensure_ai_mode_param,
+                                  get_ai_mode, set_ai_mode)
 from app.services.crypto import hash_password
 from app.services.export import examResulttoExcel, questoWord, resultExcel
 from app.state import K
@@ -535,8 +537,6 @@ def updateSwitchOption(quesType):
     else:
         sql = f"UPDATE setup_{st.session_state[K.StationCN]} set param = 0 where paramName = %s"
     execute_sql_and_commit(conn, cur, sql, (quesType,))
-    if quesType == "测试模式":
-        st.session_state[K.debug] = bool(st.session_state[quesType])
     if quesType == "时钟样式":
         st.session_state[K.clockType] = bool(st.session_state[quesType])
 
@@ -701,10 +701,31 @@ def page_settings():
                 col21.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}")
         updateDA = st.button("字体设置更新", on_click=updateDAParam, args=("字体设置",))
     with st.expander("# :orange[其他设置]"):
+        # A.I. 运行模式（按站室，存本表 others 行）：控制所有 A.I. 解析是否出网
+        ensure_ai_mode_param(st.session_state[K.StationCN])
+        mode_key = f"setup_ai_mode_{st.session_state[K.StationCN]}"
+        if mode_key not in st.session_state:
+            st.session_state[mode_key] = get_ai_mode(st.session_state[K.StationCN])
+
+        def _on_ai_mode_change():
+            set_ai_mode(st.session_state[mode_key])
+
+        st.segmented_control(
+            "A.I. 运行模式",
+            options=AI_MODES,
+            key=mode_key,
+            on_change=_on_ai_mode_change,
+            help="在线：解析用云端模型、可 A.I. 出题；本地：解析只用本机模型、数据不出本机，A.I. 出题停用。切换立即生效，按站室独立保存。",
+        )
+        if st.session_state[mode_key] == LOCAL_MODE and not st.session_state.get(K.local_llm_available, False):
+            st.caption(":gray[未检测到本机模型服务，本地模式解析暂不可用；不会改用在线模型]")
+
         sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramType = 'others' order by ID"
         rows = execute_sql(cur, sql)
         for row in rows:
-            if row[0] == "显示考试时间" or row[0] == "A.I.答案解析更新至题库" or row[0] == "测试模式":
+            if row[0] == "A.I.运行模式":
+                continue
+            if row[0] == "显示考试时间" or row[0] == "A.I.答案解析更新至题库":
                 st.toggle(row[0], value=bool(row[1]), key=row[0])
                 updateSwitchOption(row[0])
             elif row[0] == "时钟样式":
