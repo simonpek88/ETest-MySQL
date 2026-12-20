@@ -5,7 +5,6 @@ import time
 
 import pandas as pd
 import streamlit as st
-import streamlit_antd_components as sac
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
@@ -15,7 +14,7 @@ from xlsxwriter.workbook import Workbook
 
 from app.audit import updateKeyAction
 from app.db import session
-from app.paths import EXAM_RESULT, IMAGES, QUES_DOC, ensure_dir
+from app.paths import EXAM_RESULT, QUES_DOC, ensure_dir
 from app.state import K
 from commFunc import execute_sql, getParam
 from commModules import getStationCNALL
@@ -236,17 +235,6 @@ def questoWord():
         headerExamName = st.text_input("请设置试卷名称", max_chars=20, help="文件抬头显示的试卷名称, 不填则使用默认名称")
         if K.examFinalTable in st.session_state:
             stationCN = st.session_state[K.StationCN]
-            st.write("📢:red[试卷题库如果导出文件中不包含设置的题型, 请按如下提示操作, 其他类型题库没有此限制.]")
-            step = sac.steps(
-                items=[
-                    sac.StepsItem(title='参数设置'),
-                    sac.StepsItem(title='题型设置'),
-                    sac.StepsItem(title='重新生成题库'),
-                    sac.StepsItem(title='试卷导出'),
-                ], index=None, return_index=True
-            )
-            if step is not None:
-                st.image(f"{IMAGES}/help/OutputFile{step}.png", caption=f"操作步骤{step + 1}", alt=f"操作步骤{step + 1}示意图")
         else:
             st.info("请先生成题库")
             quesTable = ""

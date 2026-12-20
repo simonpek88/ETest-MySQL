@@ -22,19 +22,27 @@ from mysql_pool import get_connection
 def _alive(conn) -> bool:
     """连接可用性检查：已归还连接池或服务端断开时返回 False。
 
-    不做时间节流——模块级节流变量会被所有会话共享，某个会话刚 ping 过后，
-    其它会话在窗口内会跳过检查，拿到已关闭的连接（_rfile 为 None）或状态错乱
-    的连接（Packet sequence number wrong）。
+    用一次真实查询（SELECT 1）判断，而不是 pymysql 已废弃的
+    ping(reconnect=True)：后者会在原连接对象上就地重连，绕过 dbutils 连接池
+    的登记和 init_command，可能出现 ping 通过但随后查询报
+    ``'_rfile' is None`` 的情况。失败即判定不可用，由 session() 重新借连接。
     """
     if conn is None:
         return False
+    cur = None
     try:
-        # 已归还池的连接会抛 InvalidConnectionError；空闲超时 / MySQL 重启
-        # 则由 reconnect=True 自动重连。失败即判定不可用，由 session() 重建。
-        conn.ping(reconnect=True)
+        cur = conn.cursor()
+        cur.execute("SELECT 1")
+        cur.fetchone()
         return True
     except Exception:
         return False
+    finally:
+        if cur is not None:
+            try:
+                cur.close()
+            except Exception:
+                pass
 
 
 def session():

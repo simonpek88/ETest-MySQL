@@ -119,6 +119,11 @@ def resetPassword():
     _, cur = session()
     st.subheader(":orange[密码重置及更改账户类型]", divider="red")
 
+    # 仅管理员可重置用户信息
+    if st.session_state[K.userType] not in ("admin", "supervisor"):
+        st.warning("仅管理员可重置用户信息")
+        return
+
     # 检查是否需要重置用户信息
     if st.session_state[K.userPwRecheck]:
         # 显示重置用户信息提示
@@ -126,10 +131,11 @@ def resetPassword():
 
         rCol1, rCol2 = st.columns(2)
 
+        # 仅列出本站人员
         sql = """SELECT userName, userCName, StationCN, userType from users
-                 ORDER BY StationCN COLLATE utf8mb4_zh_0900_as_cs,
-                          userCName COLLATE utf8mb4_zh_0900_as_cs, ID"""
-        rows = execute_sql(cur, sql)
+                 WHERE StationCN = %s
+                 ORDER BY userCName COLLATE utf8mb4_zh_0900_as_cs, ID"""
+        rows = execute_sql(cur, sql, (st.session_state[K.StationCN],))
         userID = [row[0] for row in rows]
         userLabel = {row[0]: f'{row[1]} - {row[2]} | {row[0]}' for row in rows}
         userTypeMap = {row[0]: row[3] for row in rows}
@@ -180,6 +186,12 @@ def resetPassword():
 def actionResetUserPW(rUserName, rOption1, rOption2, rUserType):
     conn, cur = session()
     rInfo = ""
+
+    # 只能重置本站人员，防止跨站室操作
+    checkSql = "SELECT 1 from users where userName = %s and StationCN = %s"
+    if not execute_sql(cur, checkSql, (rUserName, st.session_state[K.StationCN])):
+        st.error("只能重置本站人员")
+        return
 
     # 如果 rOption1 为真
     if rOption1:

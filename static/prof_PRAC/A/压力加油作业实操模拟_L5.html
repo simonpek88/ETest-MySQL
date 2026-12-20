@@ -18,24 +18,26 @@ body{
   background:var(--bg); color:var(--ink); font-size:15px; line-height:1.7;
   -webkit-font-smoothing:antialiased;
 }
-.hdr{background:var(--brand); color:#fff; padding:13px 26px; display:flex; align-items:baseline; gap:16px}
+.hdr{background:var(--brand); color:#fff; padding:12px 26px; display:flex; align-items:baseline; gap:16px}
 .hdr .t{font-size:19px; font-weight:600; letter-spacing:.3px}
 .hdr .s{font-size:13px; color:#a8c0d4}
-.main{display:flex; gap:16px; max-width:1380px; margin:0 auto; padding:16px 20px 10px; align-items:flex-start}
-.left{flex:1; min-width:0; display:flex; flex-direction:column; gap:14px}
-.right{width:520px; flex:0 0 520px}
+.main{display:flex; gap:16px; max-width:1380px; margin:0 auto; padding:12px 20px 0; align-items:flex-start}
+.left{flex:1; min-width:0; display:flex; flex-direction:column; gap:12px}
+.right{width:480px; flex:0 0 480px; position:sticky; top:12px}
 .scene{background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; box-shadow:0 1px 3px rgba(12,30,45,.05)}
-.scene svg{display:block; width:100%; height:auto}
-.qbox{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 22px 20px; box-shadow:0 1px 3px rgba(12,30,45,.05)}
-.qhead{display:flex; align-items:baseline; gap:10px; padding-bottom:10px; border-bottom:1px solid #eef2f6; margin-bottom:13px}
+.scene{display:flex; justify-content:center; padding:2px}
+.scene svg{display:block; width:100%; max-width:660px; height:auto}
+.qbox{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:15px 22px 17px; box-shadow:0 1px 3px rgba(12,30,45,.05)}
+.qhead{display:flex; align-items:baseline; gap:10px; padding-bottom:9px; border-bottom:1px solid #eef2f6; margin-bottom:9px}
 .qidx{font-size:13.5px; color:var(--accent); font-weight:600; letter-spacing:.4px}
 .qname{font-size:17px; font-weight:600; color:var(--ink)}
-.qtext{font-size:17px; line-height:1.75; color:#1d2c3b; margin-bottom:14px}
+.qtext{font-size:17px; line-height:1.7; color:#1d2c3b; margin-bottom:11px}
 .qtext b{color:var(--brand2)}
-.opts{display:flex; flex-direction:column; gap:9px}
+.opts{display:flex; flex-direction:column; gap:7px}
 .opt{
+  position:static; width:auto; flex:0 1 auto;
   display:flex; gap:11px; align-items:flex-start; cursor:pointer;
-  border:1px solid #d9e0e8; border-radius:9px; padding:11px 14px;
+  border:1px solid #d9e0e8; border-radius:9px; padding:8px 14px;
   font-size:15px; line-height:1.65; background:#fbfcfd; transition:.13s;
 }
 .opt:hover{border-color:#a9c1d6; background:#f4f8fc}
@@ -45,13 +47,13 @@ body{
 }
 .opt.on{border-color:var(--brand2); background:#eef6fc; box-shadow:inset 0 0 0 1px rgba(26,93,146,.18)}
 .opt.on .k{background:var(--brand2); color:#fff}
-.opt.right{border-color:#8fc9ad; background:#f0f9f4}
-.opt.right .k{background:var(--ok); color:#fff}
+.opt.ok{border-color:#8fc9ad; background:#f0f9f4}
+.opt.ok .k{background:var(--ok); color:#fff}
 .opt.wrong{border-color:#e0aca4; background:#fdf3f1}
 .opt.wrong .k{background:var(--bad); color:#fff}
 .opt.lock{cursor:default}
 .opt.lock:hover{border-color:#d9e0e8; background:#fbfcfd}
-.opt.right.lock:hover{border-color:#8fc9ad; background:#f0f9f4}
+.opt.ok.lock:hover{border-color:#8fc9ad; background:#f0f9f4}
 .opt.wrong.lock:hover{border-color:#e0aca4; background:#fdf3f1}
 .fb{margin-top:14px; font-size:15.5px; line-height:1.7; border-radius:9px; padding:12px 15px; display:none}
 .fb.show{display:block}
@@ -62,7 +64,7 @@ body{
 .fb .pts{float:right; font-weight:700}
 .rtitle{font-size:15.5px; font-weight:600; color:#26445c; padding:12px 16px; background:#f6f9fc; border:1px solid var(--line); border-bottom:none; border-radius:12px 12px 0 0}
 .log{
-  height:340px; overflow-y:auto; background:var(--card); border:1px solid var(--line);
+  height:calc(100vh - 300px); min-height:250px; max-height:560px; overflow-y:auto; background:var(--card); border:1px solid var(--line);
   border-top:none; padding:4px 0;
 }
 .lrow{display:flex; gap:10px; padding:9px 16px; border-bottom:1px solid #f2f5f8}
@@ -83,7 +85,10 @@ body{
 .totbox b{font-size:27px; color:var(--brand2); font-variant-numeric:tabular-nums; line-height:1}
 .totbox .of{font-size:15px; color:var(--muted)}
 .totbox .mj{margin-left:auto; font-size:13.5px; color:var(--bad); font-weight:600}
-.ftr{display:flex; align-items:center; gap:14px; max-width:1380px; margin:0 auto; padding:6px 20px 26px}
+.ftr{display:flex; align-items:center; gap:14px; max-width:1380px; margin:0 auto; padding:10px 20px 12px;
+  position:sticky; bottom:0; z-index:30;
+  background:rgba(238,241,245,.96); backdrop-filter:blur(8px);
+  border-top:1px solid #dbe2ea; box-shadow:0 -6px 16px rgba(12,30,45,.07)}
 button{
   font-family:inherit; font-size:15.5px; padding:10px 26px; border-radius:9px; cursor:pointer;
   border:1px solid #c8d3de; background:#fff; color:#28425a; transition:.13s;
@@ -119,6 +124,18 @@ button.primary:hover:not(:disabled){background:#17507f; border-color:#17507f}
 .gbar .mk{position:absolute; top:-3px; bottom:-3px; width:2px; background:#c07a12}
 .gline{display:flex; justify-content:space-between; font-size:13.5px; color:var(--muted); font-variant-numeric:tabular-nums}
 .slider{width:100%; margin:12px 0 6px; accent-color:#1a5d92; height:26px}
+.gears{display:flex; gap:9px; margin:15px 0 4px; flex-wrap:wrap}
+.gears .gear{flex:1; min-width:86px; font-size:15px; padding:11px 6px; border-radius:9px;
+  border:1.5px solid #ccd7e2; background:#fff; color:#2b4a63; cursor:pointer; transition:.13s;
+  display:flex; flex-direction:column; align-items:center; gap:1px; line-height:1.35}
+.gears .gear em{font-style:normal; font-size:12px; color:#8b98a8; font-variant-numeric:tabular-nums}
+.gears .gear:hover{border-color:#8fb0ca; background:#f3f8fc}
+.gears .gear.on{background:#1a5d92; border-color:#1a5d92; color:#fff; box-shadow:0 2px 6px rgba(26,93,146,.22)}
+.gears .gear.on em{color:#b9d5e9}
+.gears .gear.dis{opacity:.4; cursor:not-allowed}
+.gears .gear.dis:hover{border-color:#ccd7e2; background:#fff}
+.gline3{display:flex; justify-content:space-between; font-size:13.5px; color:var(--muted); font-variant-numeric:tabular-nums}
+.gline3 #geta{color:#c07a12; font-weight:600}
 .gstat{display:flex; gap:22px; flex-wrap:wrap; font-size:14.5px; color:var(--ink2); margin-top:6px}
 .gstat b{color:var(--brand2); font-variant-numeric:tabular-nums; font-size:16px}
 .gstat .over b{color:var(--bad)}
@@ -277,6 +294,7 @@ button.primary:hover:not(:disabled){background:#17507f; border-color:#17507f}
 
 <div class="ftr">
   <button id="prev">上一步</button>
+  <span id="ftrSlot"></span>
   <div class="ftip" id="tip">选择后自动判分</div>
   <button id="next" class="primary">下一步</button>
 </div>
@@ -561,7 +579,7 @@ var STEPS = [
     type:'game',
     scene:'game',
     item:['press','qty'],
-    text:'开始加油。本次目标加油量 <b>'+fmt(RUN.target)+' L</b>。拖动滑块控制流速：流速过大压力会超过 0.40 MPa，过小则压力不足 0.25 MPa。接近目标量时须提前减速，点击“停止加油”结束。',
+    text:'开始加油。本次目标加油量 <b>'+fmt(RUN.target)+' L</b>。点选档位控制流速（档位可随时切换，不必长按）：流速过大压力会超过 0.40 MPa，过小则压力不足 0.25 MPa。接近目标量时须提前降档，最后点击“结束加油并结算”。',
     ref:'标准 2.3.1 压力加油操作程序；加油压力与流量控制要求'
   },
   {
@@ -691,6 +709,7 @@ function render(){
   var box=document.getElementById('opts');
   box.innerHTML='';
   S.sel=[];
+  var _sl0=document.getElementById('ftrSlot'); if(_sl0) _sl0.innerHTML='';
   document.getElementById('next').disabled = !S.locked;
 
   if(st.type==='single'||st.type==='multi'||st.type==='ppe'){
@@ -707,12 +726,12 @@ function render(){
     if(st.type!=='single'){
       var b=document.createElement('button');
       b.className='primary'; b.id='submitBtn'; b.textContent='提交作答';
-      b.style.marginTop='12px'; b.style.alignSelf='flex-start';
       b.onclick=function(){ submitMulti(); };
-      box.appendChild(b);
+      var slot=document.getElementById('ftrSlot');
+      if(slot) slot.appendChild(b);
     }
   }
-  if(st.type==='game'){ renderGame(); document.getElementById('tip').textContent='拖动滑块控制流速，接近目标量时减速并点击“停止加油”'; }
+  if(st.type==='game'){ renderGame(); document.getElementById('tip').textContent='选档控流速，到量前降档，然后结束加油'; }
   renderLog(); renderScore();
 }
 
@@ -731,6 +750,7 @@ function submitMulti(){
 }
 
 function grade(){
+  var _fs=document.getElementById('ftrSlot'); if(_fs) _fs.innerHTML='';
   var st=curStep();
   S.locked=true;
   var opts=st._opts;
@@ -742,7 +762,7 @@ function grade(){
     var chosen = S.sel.indexOf(i)>=0;
     nodes[i].classList.add('lock');
     nodes[i].onclick=null;
-    if(o.ok){ nodes[i].classList.add('right'); if(chosen) hit++; else miss++; }
+    if(o.ok){ nodes[i].classList.add('ok'); if(chosen) hit++; else miss++; }
     else if(chosen){ nodes[i].classList.add('wrong'); }
   });
 
@@ -772,10 +792,25 @@ function grade(){
 
 /* ================= 游戏 ================= */
 
+var GEARS = [
+  {f:0,    lb:'关阀',   sub:'停止'},
+  {f:550,  lb:'低档',   sub:'550 L/min'},
+  {f:950,  lb:'中档',   sub:'950 L/min'},
+  {f:1300, lb:'高档',   sub:'1300 L/min'},
+  {f:1500, lb:'全速',   sub:'1500 L/min'}
+];
+
 function renderGame(){
   var box=document.getElementById('opts');
   box.innerHTML='';
   G={flow:0, vol:0, p:0, running:false, timer:null, overT:0, lowT:0, maxFlow:0, ended:false};
+
+  var gearHtml='';
+  for(var i=0;i<GEARS.length;i++){
+    var g=GEARS[i];
+    gearHtml+='<button class="gear'+(g.f===0?' on':'')+'" data-f="'+g.f+'">'
+      +g.lb+'<em>'+g.sub+'</em></button>';
+  }
 
   var w=document.createElement('div');
   w.className='gwrap';
@@ -785,35 +820,66 @@ function renderGame(){
    +'<div style="margin-left:auto;text-align:right"><div class="glab">目标加油量</div>'
    +'<div class="gnum" style="font-size:24px;color:#3d4d5e">'+fmt(RUN.target)+'<small>L</small></div></div></div>'
    +'<div class="gbar"><i id="gbar"></i><span class="mk" id="gmk" style="left:100%"></span></div>'
-   +'<div class="gline"><span>0</span><span id="gleft">剩余 '+fmt(RUN.target)+' L</span></div>'
-   +'<input type="range" class="slider" id="gsl" min="0" max="1600" step="20" value="0">'
+   +'<div class="gline3"><span>0</span><span id="gleft">剩余 '+fmt(RUN.target)+' L</span><span id="geta"></span></div>'
+   +'<div class="gears" id="gears">'+gearHtml+'</div>'
    +'<div class="gstat">'
-   +'<span>流速 <b id="gflow">0</b> L/min</span>'
+   +'<span id="pw">流速 <b id="gflow">0</b> L/min</span>'
    +'<span>压力 <b id="gpress">0.00</b> MPa</span>'
    +'<span id="gstate" style="color:#7d8a99">未开始</span></div>'
    +'<div class="gops"><button id="gstart" class="primary">开始加油</button>'
-   +'<button id="gstop" disabled>停止加油</button></div>';
+   +'<button id="gstop" disabled>结束加油并结算</button></div>';
   box.appendChild(w);
 
-  document.getElementById('gsl').oninput=function(){
-    G.flow=parseInt(this.value,10);
-    if(G.flow>G.maxFlow) G.maxFlow=G.flow;
-    G.p=0.16+G.flow/1600*0.28;
-    updateGameUI();
-  };
+  var gs=document.querySelectorAll('#gears .gear');
+  for(var j=0;j<gs.length;j++){
+    gs[j].onclick=function(){ gearSet(parseInt(this.getAttribute('data-f'),10)); };
+  }
   document.getElementById('gstart').onclick=gameStart;
   document.getElementById('gstop').onclick=gameStopByUser;
+}
+
+function gearSet(f){
+  if(G.ended) return;
+  G.flow=f;
+  if(f>G.maxFlow) G.maxFlow=f;
+  G.p=0.16+f/1600*0.28;
+  var gs=document.querySelectorAll('#gears .gear');
+  for(var i=0;i<gs.length;i++){
+    var cf=parseInt(gs[i].getAttribute('data-f'),10);
+    if(cf===f) gs[i].classList.add('on'); else gs[i].classList.remove('on');
+  }
+  var st=document.getElementById('gstate');
+  if(G.running){
+    if(f===0){ st.textContent='阀门已关'; st.style.color='#2b5f8a'; }
+    else { st.textContent='加油中'; st.style.color='#1a7a52'; }
+  }
+  updateGameUI();
 }
 
 function updateGameUI(){
   var pct=Math.min(100, G.vol/RUN.target*100);
   document.getElementById('gv').textContent=fmt(Math.round(G.vol));
-  document.getElementById('gbar').style.width=pct+'%';
-  document.getElementById('gleft').textContent='剩余 '+fmt(Math.max(0,Math.round(RUN.target-G.vol)))+' L';
+  var bar=document.getElementById('gbar');
+  bar.style.width=pct+'%';
+  bar.style.background = pct>90 ? 'linear-gradient(90deg,#d9a441,#b8860b)' : 'linear-gradient(90deg,#3f8cbb,#1a5d92)';
+
+  var left=Math.max(0, Math.round(RUN.target-G.vol));
+  document.getElementById('gleft').textContent='剩余 '+fmt(left)+' L';
+
+  var rate=G.flow/1600*1280;   // L/s
+  var eta='';
+  if(G.running && G.flow===0) eta='阀门已关';
+  else if(G.running && G.vol>=RUN.target) eta='已到量，请结束';
+  else if(G.running && rate>0) eta='约 '+((RUN.target-G.vol)/rate).toFixed(1)+' s 到量';
+  document.getElementById('geta').textContent=eta;
+
   document.getElementById('gflow').textContent=G.flow;
   var pe=document.getElementById('gpress');
   pe.textContent=G.p.toFixed(2);
-  pe.style.color = G.p>0.40 ? '#b33a2b' : (G.p<0.25 && G.flow>0 ? '#a86d0c' : '#1a7a52');
+  pe.style.color = G.p>0.40 ? '#b33a2b' : (G.flow>0 && G.p<0.25 ? '#a86d0c' : '#1a7a52');
+  var pw=document.getElementById('pw');
+  if(pw) pw.style.fontWeight = G.p>0.40 ? '700' : '400';
+
   var el=document.getElementById('pVol'); if(el) el.textContent=fmt(Math.round(G.vol));
   var et=document.getElementById('pTgt'); if(et) et.textContent='/ '+fmt(RUN.target)+' L';
   var eb=document.getElementById('pBar'); if(eb) eb.setAttribute('width', 230*pct/100);
@@ -826,17 +892,18 @@ function gameStart(){
   G.running=true;
   document.getElementById('gstart').disabled=true;
   document.getElementById('gstop').disabled=false;
-  document.getElementById('gstate').textContent='加油中';
-  document.getElementById('gstate').style.color='#1a7a52';
-  G.timer=setInterval(gameTick,100);
+  var st=document.getElementById('gstate');
+  st.textContent = G.flow===0 ? '已开始，请选档' : '加油中';
+  st.style.color = G.flow===0 ? '#a86d0c' : '#1a7a52';
+  G.timer=setInterval(gameTick,50);
 }
 
 function gameTick(){
   if(!G.running) return;
-  G.vol += G.flow/1600*32;
+  G.vol += G.flow/1600*64;
   G.p = 0.16+G.flow/1600*0.28;
-  if(G.p>0.40) G.overT+=0.1;
-  if(G.flow>0 && G.p<0.25) G.lowT+=0.1;
+  if(G.p>0.40) G.overT+=0.05;
+  if(G.flow>0 && G.p<0.25) G.lowT+=0.05;
   updateGameUI();
   if(G.vol>=RUN.target+220){ G.vol=RUN.target+220; gameStop(true); }
 }
@@ -852,10 +919,13 @@ function gameStop(over){
   clearInterval(G.timer);
   document.getElementById('gstart').disabled=true;
   document.getElementById('gstop').disabled=true;
-  document.getElementById('gsl').disabled=true;
-  document.getElementById('gstate').textContent = over?'超量':'已停止';
-  document.getElementById('gstate').style.color = over?'#b33a2b':'#2b5f8a';
+  var gs=document.querySelectorAll('#gears .gear');
+  for(var i=0;i<gs.length;i++){ gs[i].disabled=true; gs[i].classList.add('dis'); gs[i].classList.remove('on'); }
+  var gst=document.getElementById('gstate');
+  gst.textContent = over?'超量':'已结束';
+  gst.style.color = over?'#b33a2b':'#2b5f8a';
   document.getElementById('pVol').textContent=fmt(Math.round(G.vol));
+  document.getElementById('geta').textContent='';
 
   var dev=G.vol-RUN.target;
   var qtyRatio, qtyNote;
@@ -880,7 +950,9 @@ function gameStop(over){
   var fb=document.getElementById('fb');
   var okAll = (qtyRatio>=0.999 && prRatio>=0.999);
   fb.className='fb show '+(okAll?'good':(qtyRatio>0?'mid':'bad'));
-  fb.innerHTML='<b>本步结算</b><br>'+qtyNote+'<br>'+prNote;
+  fb.innerHTML='<b>本步结算</b><br>'+qtyNote+'<br>'+prNote
+    +'<br><span style="color:#7d8a99">操作要点：先用中/高档建立流量，剩余 1000 L 以内降到低档，'
+    +'接近目标时关阀；全速档压力会超过 0.40 MPa 上限，不宜长时间使用。</span>';
   document.getElementById('next').disabled=false;
   document.getElementById('tip').textContent='已判分，可进入下一步';
   renderScore();

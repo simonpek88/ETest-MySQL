@@ -1042,9 +1042,7 @@ def loadCountdownTemplate(countdownType):
     """倒计时 HTML 模板只从磁盘读一次, 避免每次 fragment 重跑都做文件 IO"""
     if countdownType in _COUNTDOWN_TEMPLATE_CACHE:
         return _COUNTDOWN_TEMPLATE_CACHE[countdownType]
-    if countdownType == "Flip":
-        text = open(f"{COMPONENTS}/Countdown-NoFlip.txt", "r", encoding="utf-8").read()
-    elif countdownType == "Circle":
+    if countdownType == "Circle":
         text = open(f"{COMPONENTS}/Countdown-Circle.txt", "r", encoding="utf-8").read()
     else:
         text = ""
@@ -1227,7 +1225,7 @@ _ensure_question_manual_verified_column(_audit_conn, _audit_cur)
 if st.session_state.get(K.pending_login_token):
     ls_set(LOGIN_TOKEN_KEY, st.session_state.pop(K.pending_login_token))
 
-st.logo(f"{IMAGES}/etest-logo.png", icon_image=f"{IMAGES}/exam2.png", size="medium")
+st.logo(f"{IMAGES}/etest-logo.svg", icon_image=f"{IMAGES}/exam.svg", size="medium")
 
 selected = None
 if K.logged_in not in st.session_state:
@@ -1391,10 +1389,8 @@ if st.session_state[K.logged_in]:
 
 def page_home():
     # 版本统计已由 getAppVerInfo() 在本次重跑内统一刷新
-    #displayAppInfo(400)
     displayAppInfo_static()
     st.divider()
-    #displayVisitCounter()
     displayVisitCounter_static()
 
 

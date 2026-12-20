@@ -17,6 +17,7 @@ pool = PooledDB(
     mincached=3,  # 初始化时最小空闲连接数
     maxcached=5,  # 最大空闲连接数
     blocking=True,  # 连接池满时是否阻塞等待
+    maxusage=1000,  # 单条连接最多复用 1000 次后退役重建, 避免 24 小时运行下长期复用积累状态
 )
 
 # 获取数据库连接

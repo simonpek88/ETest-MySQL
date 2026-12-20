@@ -87,15 +87,6 @@ def displaySmallClock():
 
 
 @st.fragment
-def displayVisitCounter():
-    _, cur = session()
-    sql = "SELECT pyLM from verinfo where pyFile = 'visitcounter'"
-    visitcount = execute_sql(cur, sql)[0][0]
-    countScript = (open(f"{COMPONENTS}/FlipNumber.txt", "r", encoding="utf-8").read()).replace("visitcount", str(visitcount))
-    st.iframe(countScript, height=40)
-
-
-@st.fragment
 def displayVisitCounter_static():
     _, cur = session()
     sql = "SELECT pyLM from verinfo where pyFile = 'visitcounter'"
@@ -173,19 +164,6 @@ def getAppVerInfo():
 
 
 @st.fragment
-def displayAppInfo(txt_height=400):
-    infoStr = open(f"{COMPONENTS}/glowintext.txt", "r", encoding="utf-8").read()
-    infoStr = infoStr.replace("软件名称", APPNAME_CN)
-    verinfo, verLM, likeCM = getAppVerInfo()
-    infoStr = infoStr.replace("软件版本", f"软件版本: {APP_VERSION} building {verinfo}")
-    infoStr = infoStr.replace("更新时间", f"更新时间: {time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))}")
-    #infoStr = infoStr.replace("用户评价", f"用户评价: {EMOJI[int(likeCM) - 1][0]} {likeCM} I feel {EMOJI[int(likeCM) - 1][1]}")
-    update_type, update_content = get_update_content(f"{CHANGELOG_FILE}")
-    infoStr = infoStr.replace("更新内容", f"更新内容: {update_type} - {update_content}")
-    st.iframe(infoStr, height=txt_height)
-
-
-@st.fragment
 def displayAppInfo_static():
     st.markdown(f"<font face='微软雅黑' color=purple size=16><center>**{APPNAME_CN}**</center></font>", unsafe_allow_html=True)
     verinfo, verLM, likeCM = getAppVerInfo()
@@ -211,11 +189,12 @@ def aboutInfo():
     if st.context.theme.type == 'dark':
         st.write("###### :violet[为了获得更好的使用体验, 请使用浅色主题]")
     sac.divider(align="center", color="gray")
-    stars = sac.rate(label='Please give me a star if you like it!', align='start')
+    stars = sac.rate(label='请给本软件打分', align='start')
     if stars > 0:
         st.write(f"I feel {EMOJI[int(stars) - 1][1]} {EMOJI[int(stars) - 1][0]}")
     sql = "UPDATE verinfo set pyMC = pyMC + 1 where pyFile = 'thumbs-up-stars' and pyLM = %s"
     execute_sql_and_commit(conn, cur, sql, (stars,))
+    st.link_button("问题反馈：simonpek@163.com", "mailto:simonpek@163.com")
     updateActionUser(st.session_state[K.userName], "浏览[关于]信息", st.session_state[K.loginTime])
 
 

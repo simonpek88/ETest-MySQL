@@ -18,24 +18,26 @@ body{
   background:var(--bg); color:var(--ink); font-size:15px; line-height:1.7;
   -webkit-font-smoothing:antialiased;
 }
-.hdr{background:var(--brand); color:#fff; padding:13px 26px; display:flex; align-items:baseline; gap:16px}
+.hdr{background:var(--brand); color:#fff; padding:12px 26px; display:flex; align-items:baseline; gap:16px}
 .hdr .t{font-size:19px; font-weight:600; letter-spacing:.3px}
 .hdr .s{font-size:13px; color:#a8c0d4}
-.main{display:flex; gap:16px; max-width:1380px; margin:0 auto; padding:16px 20px 10px; align-items:flex-start}
-.left{flex:1; min-width:0; display:flex; flex-direction:column; gap:14px}
-.right{width:520px; flex:0 0 520px}
+.main{display:flex; gap:16px; max-width:1380px; margin:0 auto; padding:12px 20px 0; align-items:flex-start}
+.left{flex:1; min-width:0; display:flex; flex-direction:column; gap:12px}
+.right{width:480px; flex:0 0 480px; position:sticky; top:12px}
 .scene{background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; box-shadow:0 1px 3px rgba(12,30,45,.05)}
-.scene svg{display:block; width:100%; height:auto}
-.qbox{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 22px 20px; box-shadow:0 1px 3px rgba(12,30,45,.05)}
-.qhead{display:flex; align-items:baseline; gap:10px; padding-bottom:10px; border-bottom:1px solid #eef2f6; margin-bottom:13px}
+.scene{display:flex; justify-content:center; padding:2px}
+.scene svg{display:block; width:100%; max-width:660px; height:auto}
+.qbox{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:15px 22px 17px; box-shadow:0 1px 3px rgba(12,30,45,.05)}
+.qhead{display:flex; align-items:baseline; gap:10px; padding-bottom:9px; border-bottom:1px solid #eef2f6; margin-bottom:9px}
 .qidx{font-size:13.5px; color:var(--accent); font-weight:600; letter-spacing:.4px}
 .qname{font-size:17px; font-weight:600; color:var(--ink)}
-.qtext{font-size:17px; line-height:1.75; color:#1d2c3b; margin-bottom:14px}
+.qtext{font-size:17px; line-height:1.7; color:#1d2c3b; margin-bottom:11px}
 .qtext b{color:var(--brand2)}
-.opts{display:flex; flex-direction:column; gap:9px}
+.opts{display:flex; flex-direction:column; gap:7px}
 .opt{
+  position:static; width:auto; flex:0 1 auto;
   display:flex; gap:11px; align-items:flex-start; cursor:pointer;
-  border:1px solid #d9e0e8; border-radius:9px; padding:11px 14px;
+  border:1px solid #d9e0e8; border-radius:9px; padding:8px 14px;
   font-size:15px; line-height:1.65; background:#fbfcfd; transition:.13s;
 }
 .opt:hover{border-color:#a9c1d6; background:#f4f8fc}
@@ -45,8 +47,8 @@ body{
 }
 .opt.on{border-color:var(--brand2); background:#eef6fc; box-shadow:inset 0 0 0 1px rgba(26,93,146,.18)}
 .opt.on .k{background:var(--brand2); color:#fff}
-.opt.right{border-color:#8fc9ad; background:#f0f9f4}
-.opt.right .k{background:var(--ok); color:#fff}
+.opt.ok{border-color:#8fc9ad; background:#f0f9f4}
+.opt.ok .k{background:var(--ok); color:#fff}
 .opt.wrong{border-color:#e0aca4; background:#fdf3f1}
 .opt.wrong .k{background:var(--bad); color:#fff}
 .opt.lock{cursor:default}
@@ -57,7 +59,7 @@ body{
 .fb.mid{background:#fdf8ec; border:1px solid #e8d5a8; color:#7a5a12}
 .fb .pts{float:right; font-weight:700}
 .rtitle{font-size:15.5px; font-weight:600; color:#26445c; padding:12px 16px; background:#f6f9fc; border:1px solid var(--line); border-bottom:none; border-radius:12px 12px 0 0}
-.log{height:340px; overflow-y:auto; background:var(--card); border:1px solid var(--line); border-top:none; padding:4px 0}
+.log{height:calc(100vh - 300px); min-height:250px; max-height:560px; overflow-y:auto; background:var(--card); border:1px solid var(--line); border-top:none; padding:4px 0}
 .lrow{display:flex; gap:10px; padding:9px 16px; border-bottom:1px solid #f2f5f8}
 .lrow:last-child{border-bottom:none}
 .lmain{flex:1; min-width:0}
@@ -72,7 +74,10 @@ body{
 .totbox b{font-size:27px; color:var(--brand2); font-variant-numeric:tabular-nums; line-height:1}
 .totbox .of{font-size:15px; color:var(--muted)}
 .totbox .mj{margin-left:auto; font-size:13.5px; color:var(--bad); font-weight:600}
-.ftr{display:flex; align-items:center; gap:14px; max-width:1380px; margin:0 auto; padding:6px 20px 26px}
+.ftr{display:flex; align-items:center; gap:14px; max-width:1380px; margin:0 auto; padding:10px 20px 12px;
+  position:sticky; bottom:0; z-index:30;
+  background:rgba(238,241,245,.96); backdrop-filter:blur(8px);
+  border-top:1px solid #dbe2ea; box-shadow:0 -6px 16px rgba(12,30,45,.07)}
 button{font-family:inherit; font-size:15.5px; padding:10px 26px; border-radius:9px; cursor:pointer; border:1px solid #c8d3de; background:#fff; color:#28425a; transition:.13s}
 button:hover:not(:disabled){border-color:#9db4c9; background:#f5f9fc}
 button:disabled{opacity:.45; cursor:not-allowed}
@@ -242,6 +247,7 @@ button.primary:hover:not(:disabled){background:#17507f; border-color:#17507f}
 
 <div class="ftr">
   <button id="prev">上一步</button>
+  <span id="ftrSlot"></span>
   <div class="ftip" id="tip">选择后自动判分</div>
   <button id="next" class="primary">下一步</button>
 </div>
@@ -601,6 +607,7 @@ function render(){
   sceneSet(st.scene);
   var box=document.getElementById('opts'); box.innerHTML='';
   S.sel=[];
+  var _sl0=document.getElementById('ftrSlot'); if(_sl0) _sl0.innerHTML='';
   document.getElementById('next').disabled=!S.locked;
 
   if(st.type==='single'||st.type==='multi'){
@@ -615,9 +622,10 @@ function render(){
     document.getElementById('tip').textContent = st.type==='single' ? '单选，点击选项即判分' : '多选，选好后点“提交作答”';
     if(st.type==='multi'){
       var b=document.createElement('button');
-      b.className='primary'; b.textContent='提交作答';
-      b.style.marginTop='12px'; b.style.alignSelf='flex-start';
-      b.onclick=submitMulti; box.appendChild(b);
+      b.className='primary'; b.id='submitBtn'; b.textContent='提交作答';
+      b.onclick=submitMulti;
+      var slot=document.getElementById('ftrSlot');
+      if(slot) slot.appendChild(b);
     }
   }
   if(st.type==='game'){ renderGame(); document.getElementById('tip').textContent='按正确顺序点击，限时 10 秒'; }
@@ -635,6 +643,7 @@ function submitMulti(){
 }
 
 function grade(){
+  var _fs=document.getElementById('ftrSlot'); if(_fs) _fs.innerHTML='';
   var st=curStep(); S.locked=true;
   var opts=st._opts, nodes=document.querySelectorAll('#opts .opt');
   var rightCnt=0, hit=0, miss=0;
@@ -642,7 +651,7 @@ function grade(){
   opts.forEach(function(o,i){
     var chosen=S.sel.indexOf(i)>=0;
     nodes[i].classList.add('lock'); nodes[i].onclick=null;
-    if(o.ok){ nodes[i].classList.add('right'); if(chosen) hit++; else miss++; }
+    if(o.ok){ nodes[i].classList.add('ok'); if(chosen) hit++; else miss++; }
     else if(chosen){ nodes[i].classList.add('wrong'); }
   });
   var ratio,msg;

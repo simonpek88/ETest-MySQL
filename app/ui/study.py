@@ -451,21 +451,6 @@ def studyinfoDetail():
     # 设置度量卡片的样式
     style_metric_cards(border_left_color="#8581d9")
 
-    # 显示帮助信息
-    helpInfo = ["点击页面⤴️右上角红圈处图标, 并选择Settings", "点击Choose app theme, colors and fonts", "选择Light或是Custom Theme"]
-    st.write("###### :violet[如果上面3个标签无显示内容, 请按照以下步骤改用浅色主题]")
-
-    # 显示操作步骤
-    step = sac.steps(
-        items=[
-            sac.StepsItem(title='页面设置'),
-            sac.StepsItem(title='主题设置'),
-            sac.StepsItem(title='选择主题'),
-        ], index=None, return_index=True
-    )
-    if step is not None:
-        st.image(f"{IMAGES}/help/themesetup{step}.png", caption=f"{helpInfo[step]}", alt=f"主题设置步骤{step + 1}示意图")
-
     # 显示各章节进度详情
     with st.expander("各章节进度详情", icon=":material/format_list_bulleted:", expanded=True):
         # 查询公共题库中的题目数量
