@@ -59,8 +59,24 @@ def _ensure_column(conn, cur, table, column, definition):
         execute_sql_and_commit(conn, cur, f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
+_PROF_INIT_DONE = False
+
+
 def ensure_prof_tables(conn, cur):
-    """确保职鉴学习表存在，兼容旧库补列，并初始化固定字典。"""
+    """确保职鉴学习表存在，兼容旧库补列，并初始化固定字典。
+
+    进程内只跑一次完整初始化（DDL + 几十条字典 DML + commit），避免 Streamlit
+    每次 rerun 都对跨会话复用的连接重复写入，引发 Commands out of sync /
+    read of closed file。表被外部清空时，轻量检查会判定未就绪并重新初始化。
+    """
+    global _PROF_INIT_DONE
+    if _PROF_INIT_DONE:
+        try:
+            row = execute_sql(cur, "SELECT COUNT(*) FROM prof_trade")
+            if row and row[0][0]:
+                return True
+        except Exception:
+            pass  # 表不在了 → 走完整初始化
     ddl = [
         """CREATE TABLE IF NOT EXISTS prof_trade (
             ID INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -220,6 +236,7 @@ def ensure_prof_tables(conn, cur):
             (level_code, sort_order, name),
         )
     backfill_prof_categories(conn, cur)
+    _PROF_INIT_DONE = True
     return True
 
 

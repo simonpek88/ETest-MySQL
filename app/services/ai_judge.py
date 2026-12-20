@@ -95,6 +95,21 @@ LOCAL_AI_ANALYSIS_BLIND_PROMPT = (
 )
 
 
+# 逐项解析 schema（仅在线模型使用；本地 4B 输出复杂 JSON 会失败，保持旧短提示词）
+# 新旧字段并存：optionAnalysis / basis / missing_basis / errorSpan 均可选，
+# 缺失时前端回退旧 Markdown 渲染，不影响已有流程。
+OPTION_ANALYSIS_SCHEMA_NOTE = (
+    "【逐项解析（选择题/判断题尽量提供）】\n"
+    "- 选择题：用 optionAnalysis 数组逐项说明，每项 {\"key\":\"A\",\"verdict\":\"correct|wrong\","
+    "\"why\":\"依据材料说明为何对/错\",\"flaw\":\"数值偏差|顺序颠倒|概念混淆|条件缺失|张冠李戴（仅错误项填）\","
+    "\"basis_idx\":0}；basis_idx 指向 basis 数组下标，不要编造。\n"
+    "- 判断题：用 errorSpan 填题干里错误的原文字段、correctForm 填材料里的正确表述；若判断为正确则 errorSpan 留空。\n"
+    "- basis 数组：每项 {\"text\":\"逐字来自材料原文的短句\",\"source\":\"文件名 §条款号\"}；"
+    "text 必须是材料原文，不能改写。\n"
+    "- missing_basis：材料确实没覆盖判断依据时置 true，不要编造 basis 或数值。\n"
+    "- 下面的 conclusionAnswer / analysisMarkdown 仍必填，analysisMarkdown 用一句话总结。"
+)
+
 QUESTION_SOURCE_TABLES = ("questions", "commquestions", "morepractise", "favques")
 DOUBTABLE_SOURCES = ("questions", "commquestions")
 
@@ -116,6 +131,287 @@ def extractJsonObject(text):
     if start == -1 or end <= start:
         raise ValueError("A.I. 返回内容中未找到 JSON 对象")
     return json.loads(content[start:end + 1])
+
+
+# ===== 依据可校验：引用标注的存在性与原文重叠校验 =====
+# 解析里的引用标注形如「依据：文件名 §2.4.1（引用号 BJ-0123）」或「引用号 BJ-0123」
+_BASIS_EVIDENCE_RE = re.compile(r"(?:引用号|编号)\s*([A-Z]{2,}-\d{3,6})", re.IGNORECASE)
+_BASIS_CLAUSE_RE = re.compile(r"§\s*([0-9]+(?:\.[0-9]+){1,5}|[A-Za-z]\.[0-9]+(?:\.[0-9]+)*)")
+_BASIS_OVERLAP_MIN = 0.25
+
+
+def _norm_basis_text(s):
+    """规范化文本用于原文比对：去空白、统一全半角标点。"""
+    s = str(s or "").lower()
+    s = re.sub(r"\s+", "", s)
+    trans = {
+        "；": ";", "：": ":", "，": ",", "、": ",", "（": "(", "）": ")",
+        "【": "[", "】": "]", "“": "\"", "”": "\"", "‘": "'", "’": "'",
+        "％": "%", "．": ".", "。": ".",
+    }
+    return "".join(trans.get(ch, ch) for ch in s)
+
+
+def _basis_bigrams(s):
+    s = _norm_basis_text(s)
+    return {s[i:i + 2] for i in range(len(s) - 1)} if len(s) >= 2 else set()
+
+
+def verify_basis_quotes(analysis_text, references):
+    """校验解析里的引用标注是否指向真实材料、解析句是否与材料有原文重叠。
+
+    references: list[dict]，每项至少含 text，通常含 evidence_id / clause / source。
+    返回 dict: ok / checked / bad_quotes / coverage / note。
+    - 没有引用标注时 checked=0、ok=True，不误伤无标注解析。
+    - 引用号不在材料里、或解析句与材料原文重叠过低 → 记入 bad_quotes。
+    - 只做原文子串/重叠校验，不做语义判断；数值溯源由第二步 verify_numbers 负责。
+    """
+    text = str(analysis_text or "")
+    refs = [r for r in (references or []) if isinstance(r, dict)]
+    if not text or not refs:
+        return {"ok": True, "checked": 0, "bad_quotes": [], "coverage": 1.0,
+                "note": "无材料或解析，跳过校验"}
+
+    by_evidence = {str(r.get("evidence_id", "")): r for r in refs if r.get("evidence_id")}
+    by_clause = {}
+    for r in refs:
+        clause = str(r.get("clause", "")).strip()
+        if clause:
+            by_clause.setdefault(clause, r)
+
+    checked = 0
+    bad = []
+    sentences = [s.strip() for s in re.split(r"(?<=[。；;！？!?\n])", text) if s.strip()]
+    for sentence in sentences:
+        ev_ids = _BASIS_EVIDENCE_RE.findall(sentence)
+        clauses = _BASIS_CLAUSE_RE.findall(sentence)
+        if not ev_ids and not clauses:
+            continue
+        candidates = []
+        for eid in ev_ids:
+            if eid in by_evidence:
+                candidates.append(by_evidence[eid])
+            else:
+                bad.append({"reason": "引用号不在检索材料中", "quote": eid,
+                            "sentence": sentence[:80]})
+        for clause in clauses:
+            if clause in by_clause:
+                candidates.append(by_clause[clause])
+        if not candidates:
+            continue
+        checked += 1
+        ref_text = " ".join(str(r.get("text", "")) for r in candidates)
+        sent_bg = _basis_bigrams(sentence)
+        ref_bg = _basis_bigrams(ref_text)
+        overlap = len(sent_bg & ref_bg) / len(sent_bg) if sent_bg else 0.0
+        if overlap < _BASIS_OVERLAP_MIN:
+            bad.append({"reason": f"与材料原文重叠过低({overlap:.2f})", "quote": "",
+                        "sentence": sentence[:80]})
+
+    coverage = 1.0 - (len(bad) / checked) if checked else 1.0
+    return {
+        "ok": not bad,
+        "checked": checked,
+        "bad_quotes": bad[:10],
+        "coverage": round(max(0.0, coverage), 3),
+        "note": "",
+    }
+
+
+# ===== 数值溯源：解析里的参数数值必须在材料/题干/选项里出现过 =====
+# 只匹配"数字+单位"这种参数型数值，纯数字（条款号/引用号/序号/章号）不算
+_NUMBER_RE = re.compile(
+    r"\d+(?:\.\d+)?\s*(?:"
+    r"mpa|kpa|pa|m³/h|m3/h|m³|m3|mm|cm|km|米|Ω|欧姆|℃|%|"
+    r"v|kv|a|ma|w|kw|r/min|转/分|滴/分|小时|分钟|秒|次|处|人"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _extract_number_tokens(text):
+    """抽取带单位的数值 token，规范化后便于比对。"""
+    return [_norm_basis_text(m.group(0)) for m in _NUMBER_RE.finditer(str(text or ""))]
+
+
+def verify_numbers(analysis_text, references, question="", options=""):
+    """校验解析里的参数数值是否都能在材料/题干/选项里找到来源。
+
+    references: list[dict]，每项至少含 text。
+    返回 dict: ok / total / bad_numbers / note。
+    - 只校验"数字+单位"型参数，条款号/引用号/序号不参与。
+    - 允许集合来自 references[].text + 题干 + 选项，规范化后比对。
+    - 数值写法差异（如 0.1MPa vs 0.1 MPa；1MPa vs 1.0MPa）通过去空格和数值归一处理。
+    """
+    analysis = str(analysis_text or "")
+    tokens = _extract_number_tokens(analysis)
+    if not tokens:
+        return {"ok": True, "total": 0, "bad_numbers": [], "note": "解析无参数数值"}
+
+    allowed_text = " ".join(str(r.get("text", "")) for r in (references or []) if isinstance(r, dict))
+    allowed_text = " ".join([allowed_text, str(question or ""), str(options or "")])
+    allowed = set(_extract_number_tokens(allowed_text))
+
+    # 数值归一：0.1MPa 与 0.10MPa、1MPa 与 1.0MPa 视为同一数值
+    def key(token):
+        m = re.match(r"(\d+(?:\.\d+)?)(.+)", token)
+        if not m:
+            return token
+        num = m.group(1)
+        if "." in num:
+            num = num.rstrip("0").rstrip(".")
+        return num + m.group(2)
+
+    allowed_keys = {key(t) for t in allowed}
+    bad = []
+    for token in tokens:
+        if token not in allowed and key(token) not in allowed_keys:
+            bad.append(token)
+    return {
+        "ok": not bad,
+        "total": len(tokens),
+        "bad_numbers": sorted(set(bad))[:10],
+        "note": "",
+    }
+
+
+# ===== 逐项解析结构校验：完整性 / basis_idx 越界 / basis 原文子串 =====
+_VALID_FLAWS = {"数值偏差", "顺序颠倒", "概念混淆", "条件缺失", "张冠李戴"}
+
+
+def render_option_analysis_markdown(result, qType, options):
+    """把逐项解析结构渲染成 Markdown；无新字段时返回空串（前端回退旧 analysisMarkdown）。
+
+    只在有 optionAnalysis 或 errorSpan 时渲染，避免影响本地 4B（不提供新字段）。
+    """
+    option_analysis = result.get("optionAnalysis")
+    basis = result.get("basis") if isinstance(result.get("basis"), list) else []
+    error_span = str(result.get("errorSpan", "")).strip()
+    correct_form = str(result.get("correctForm", "")).strip()
+    missing_basis = bool(result.get("missing_basis", False))
+
+    lines = []
+    if isinstance(option_analysis, list) and option_analysis:
+        lines.append("**逐项解析**")
+        for item in option_analysis:
+            if not isinstance(item, dict):
+                continue
+            key = str(item.get("key", "")).strip().upper()
+            verdict = str(item.get("verdict", "")).strip().lower()
+            why = str(item.get("why", "")).strip()
+            flaw = str(item.get("flaw", "")).strip()
+            mark = "✓" if verdict == "correct" else "✗"
+            label = f"**{key}** {mark}"
+            if flaw:
+                label += f" · {flaw}"
+            # basis_idx 越界只降级标注，不判失败（模型常编造 idx，但 why/basis 本身有效）
+            idx = item.get("basis_idx")
+            if idx is not None and basis:
+                try:
+                    iv = int(idx)
+                    if iv < 0 or iv >= len(basis):
+                        label += " · :orange[依据标注异常]"
+                except (TypeError, ValueError):
+                    label += " · :orange[依据标注异常]"
+            lines.append(f"- {label}：{why}" if why else f"- {label}")
+        if basis:
+            lines.append("")
+            lines.append("**依据**")
+            for i, b in enumerate(basis):
+                if isinstance(b, dict):
+                    lines.append(f"- [{i}] {b.get('text', '')}（{b.get('source', '')}）")
+    elif "判断" in str(qType or "") and (error_span or correct_form):
+        lines.append("**逐项解析**")
+        if error_span:
+            lines.append(f"- 题中错误表述：~~{error_span}~~")
+        if correct_form:
+            lines.append(f"- 正确表述：{correct_form}")
+    else:
+        return ""
+
+    if missing_basis:
+        lines.append("")
+        lines.append(":orange[知识库材料未覆盖该考点，已登记知识缺口（管理员可在「知识点补充」中补充材料）]")
+    return "\n".join(lines)
+
+
+def verify_option_analysis(raw, qType, options, references):
+    """校验逐项解析结构（可选字段，缺失时返回 present=False 不判失败）。
+
+    硬失败项（issues → ok=False）：basis[].text 非材料原文、缺 key、verdict/flaw 非法、
+    选择题 optionAnalysis 未覆盖所有选项。
+    降级警告（warnings，不影响 ok）：basis_idx 越界/非数字——模型常编造 idx，
+    但 why/basis 本身有效，渲染时标注"依据标注异常"即可。
+    判断题：不要求 optionAnalysis，跳过完整性检查。
+    missing_basis=true 时标记 needs_review（进人工队列）。
+    返回 dict: present / ok / needs_review / issues / warnings / option_count。
+    """
+    opt_analysis = raw.get("optionAnalysis")
+    basis = raw.get("basis")
+    missing_basis = bool(raw.get("missing_basis", False))
+    # 判断题只校验 errorSpan 存在性，不作为逐项结构
+    if not opt_analysis and not basis and not missing_basis:
+        return {"present": False, "ok": True, "needs_review": False,
+                "issues": [], "warnings": [], "option_count": 0}
+
+    issues = []
+    warnings = []
+    basis_list = basis if isinstance(basis, list) else []
+    refs_text = " ".join(str(r.get("text", "")) for r in (references or []) if isinstance(r, dict))
+    refs_norm = _norm_basis_text(refs_text)
+
+    for i, b in enumerate(basis_list):
+        if not isinstance(b, dict):
+            issues.append(f"basis[{i}] 不是对象")
+            continue
+        btext = str(b.get("text", "")).strip()
+        if not btext:
+            issues.append(f"basis[{i}] 缺 text")
+        elif _norm_basis_text(btext) not in refs_norm:
+            issues.append(f"basis[{i}] 不是材料原文")
+
+    opt_count = 0
+    if isinstance(opt_analysis, list):
+        opt_count = len(opt_analysis)
+        opt_keys = set()
+        for i, item in enumerate(opt_analysis):
+            if not isinstance(item, dict):
+                issues.append(f"optionAnalysis[{i}] 不是对象")
+                continue
+            key = str(item.get("key", "")).strip().upper()
+            if not key:
+                issues.append(f"optionAnalysis[{i}] 缺 key")
+            opt_keys.add(key)
+            verdict = str(item.get("verdict", "")).strip().lower()
+            if verdict not in ("correct", "wrong"):
+                issues.append(f"选项{key} verdict 非法")
+            flaw = str(item.get("flaw", "")).strip()
+            if flaw and flaw not in _VALID_FLAWS:
+                issues.append(f"选项{key} flaw 非法")
+            idx = item.get("basis_idx")
+            if idx is not None:
+                try:
+                    iv = int(idx)
+                    if iv < 0 or iv >= len(basis_list):
+                        warnings.append(f"选项{key} basis_idx 越界")
+                except (TypeError, ValueError):
+                    warnings.append(f"选项{key} basis_idx 非数字")
+        # 覆盖完整性：判断题不检查（无 ABCD 选项）；选择题才要求覆盖
+        is_judge = "判断" in str(qType or "")
+        expected = len([o for o in re.split(r"[;；,，]", _toText(options)) if o.strip()])
+        if not is_judge and expected and len(opt_keys) < expected:
+            issues.append(f"逐项不完整（{len(opt_keys)}/{expected}）")
+    elif opt_analysis is not None:
+        issues.append("optionAnalysis 不是数组")
+
+    return {
+        "present": True,
+        "ok": not issues,
+        "needs_review": missing_basis or bool(issues),
+        "issues": issues[:10],
+        "warnings": warnings[:10],
+        "option_count": opt_count,
+    }
 
 
 _MARKDOWN_ESCAPE_RE = re.compile(r"\\(r\\n|n|r|t)")
@@ -333,7 +629,8 @@ def build_ai_analysis_content(question, options, qType, standardAnswer, qid="", 
 
 
 def aiAnalysisJson_AI(question, options, qType, standardAnswer, qid="", chapter="", existingAnalysis="",
-                      context="", AIModelName="通义千问", useModel="", thinking=False, blind=False):
+                      context="", AIModelName="通义千问", useModel="", thinking=False, blind=False,
+                      references=None):
     content = build_ai_analysis_content(
         question, options, qType, standardAnswer, qid, chapter, existingAnalysis, context,
         include_answer=not blind, include_existing=not blind,
@@ -342,7 +639,7 @@ def aiAnalysisJson_AI(question, options, qType, standardAnswer, qid="", chapter=
     systemPrompt = (
         (LOCAL_AI_ANALYSIS_BLIND_PROMPT if blind else LOCAL_AI_ANALYSIS_PROMPT)
         if isLocal else
-        (AI_ANALYSIS_BLIND_PROMPT if blind else AI_ANALYSIS_PROMPT)
+        (AI_ANALYSIS_BLIND_PROMPT if blind else AI_ANALYSIS_PROMPT) + "\n\n" + OPTION_ANALYSIS_SCHEMA_NOTE
     )
     raw = _callAIModelJson(
         AIModelName,
@@ -370,6 +667,28 @@ def aiAnalysisJson_AI(question, options, qType, standardAnswer, qid="", chapter=
         "_model": _toText(raw.get("_model"), AIModelName),
         "_blind": bool(blind),
     }
+    # 逐项解析结构（可选字段，在线模型提供；本地 4B 不提供时保持旧行为）
+    for field in ("optionAnalysis", "basis", "missing_basis", "errorSpan", "correctForm"):
+        if field in raw:
+            result[field] = raw[field]
+    if references:
+        struct_check = verify_option_analysis(raw, qType, options, references)
+        result["_structCheck"] = struct_check
+    # 依据可校验：解析里的引用标注必须指向真实检索材料，且解析句与材料有原文重叠
+    if references:
+        basis_check = verify_basis_quotes(result["analysisMarkdown"], references)
+        result["_basisCheck"] = basis_check
+        if not basis_check.get("ok"):
+            result["hasEvidence"] = False
+    # 数值溯源：解析里的参数数值必须在材料/题干/选项里出现过
+    if references:
+        number_check = verify_numbers(
+            result["analysisMarkdown"], references,
+            question=question, options=options,
+        )
+        result["_numberCheck"] = number_check
+        if not number_check.get("ok"):
+            result["hasEvidence"] = False
     # 盲测下 A.I. 看不到题库答案, 它自评的 answerCheck 无意义, 由调用方代码对比
     if blind:
         result["answerCheck"] = ""

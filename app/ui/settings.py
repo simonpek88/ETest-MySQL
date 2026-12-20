@@ -17,7 +17,7 @@ from app.paths import INPUT_QUES, ensure_dir
 from app.services.ai_mode import (AI_MODES, LOCAL_MODE, ensure_ai_mode_param,
                                   get_ai_mode, set_ai_mode)
 from app.services.crypto import hash_password
-from app.services.export import examResulttoExcel, questoWord, resultExcel
+from app.services.export import examResulttoExcel, questoWord
 from app.state import K
 from commFunc import (execute_sql, execute_sql_and_commit,
                       normalize_identifier_part, quote_identifier,
@@ -770,14 +770,11 @@ def dboutput():
     bc = sac.segmented(
         items=[
             sac.SegmentedItem(label="题库导出(Word格式)", icon="database-down"),
-            #sac.SegmentedItem(label="试卷导出(DF格式)", icon="journal-arrow-down"),
             sac.SegmentedItem(label="考试成绩导出(Excel格式)", icon="layout-text-sidebar-reverse"),
         ], color="green", align="center"
     )
     if bc == "题库导出(Word格式)":
         questoWord()
-    elif bc == "试卷导出(DF格式)":
-        resultExcel()
     elif bc == "考试成绩导出(Excel格式)":
         examResulttoExcel()
     if bc is not None:

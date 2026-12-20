@@ -3,7 +3,6 @@
 import os
 import time
 
-import pandas as pd
 import streamlit as st
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -18,65 +17,6 @@ from app.paths import EXAM_RESULT, QUES_DOC, ensure_dir
 from app.state import K
 from commFunc import execute_sql, getParam
 from commModules import getStationCNALL
-
-
-def resultExcel():
-    conn, cur = session()
-    # 设置子标题，并添加蓝色分割线
-    st.subheader("试卷导出", divider="blue")
-    # 初始化两个空列表，用于存储试卷结果
-    examResultPack, examResultPack2 = [], []
-    # 构造SQL查询语句，查询所有以"exam_final_"开头的表名
-    sql = ("SELECT TABLE_NAME FROM information_schema.TABLES "
-           "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE %s")
-    # 执行SQL查询，获取结果
-    tempTable = execute_sql(cur, sql, ('exam_final_%',))
-    # 如果查询结果不为空
-    if tempTable:
-        for row in tempTable:
-            # 将表名添加到examResultPack2列表中
-            examResultPack2.append(row[0])
-            # 提取表名中的用户信息部分
-            tmp = row[0][:row[0].rfind("_")]
-            tmp = tmp[tmp.rfind("_") + 1:]
-            # 构造SQL查询语句，查询用户名
-            sql = "SELECT userCName from users where userName = %s"
-            # 执行SQL查询，获取结果
-            tempTable = execute_sql(cur, sql, (tmp,))
-            # 如果查询结果不为空
-            if tempTable:
-                # 获取用户名，并替换表名中的用户信息部分，然后添加到examResultPack列表中
-                tempUserCName = tempTable[0][0]
-                examResultPack.append(row[0].replace("exam_final_", "").replace(tmp, tempUserCName))
-            else:
-                # 如果查询结果为空，则直接替换表名中的"exam_final_"部分，然后添加到examResultPack列表中
-                examResultPack.append(row[0].replace("exam_final_", ""))
-        # 使用st.selectbox创建一个下拉选择框，让用户选择试卷
-        examResult = st.selectbox(" ", examResultPack, index=None, label_visibility="collapsed")
-
-        # 如果用户选择了试卷
-        if examResult:
-            for index, value in enumerate(examResultPack):
-                # 如果当前值等于用户选择的试卷名
-                if value == examResult:
-                    # 获取对应的表名，并跳出循环
-                    examResult = examResultPack2[index]
-                    break
-            # 构造SQL查询语句，查询试卷内容
-            sql = f"SELECT Question, qOption, qAnswer, qType, qAnalysis, userAnswer from {examResult} order by ID"
-            # 执行SQL查询，获取结果
-            rows = execute_sql(cur, sql)
-            # 如果查询结果不为空
-            if rows:
-                # 将查询结果转换为DataFrame
-                df = pd.DataFrame(rows)
-                # 重命名列名
-                df.columns = ["题目", "选项", "标准答案", "类型", "解析", "你的答案"]
-                # 使用st.dataframe显示DataFrame
-                st.dataframe(df)
-    else:
-        # 如果查询结果为空，则显示提示信息
-        st.info("暂无试卷")
 
 
 def examResulttoExcel():

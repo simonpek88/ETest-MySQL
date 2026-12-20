@@ -18,17 +18,18 @@ from app.services.ai_judge import (MANUAL_ANALYSIS_MARKER, aiAnalysisJson_AI,
                                   analysis_block_options, delete_question_analysis,
                                   editable_analysis_text,
                                   get_question_analysis, is_answer_consistent,
-                                  normalize_markdown_text,
+                                  normalize_markdown_text, render_option_analysis_markdown,
                                   save_manual_analysis, save_question_analysis,
                                   save_rag_analysis)
 from app.services.auto_audit import _build_eval_q, judge_rag_hit
+from app.services.knowledge_gap import upsert_gap
 from app.services.rag_client import retrieve_for_practice
 from app.config import APP_VERSION, LOGIN_TOKEN_KEY
 from app.db import session
 from app.paths import COMPONENTS, IMAGES
 from app.state import K
 from app.ui.account import changePassword, resetPassword
-from app.ui.common import (ANSWER_WIDGET_PREFIXES, aboutInfo, aboutReadme,
+from app.ui.common import (ANSWER_WIDGET_PREFIXES, aboutInfo,
                            changelog, displayAppInfo_static,
                            displaySmallClock,
                            displayUserManual, displayVisitCounter_static,
@@ -41,6 +42,7 @@ from app.ui.questions import (_ensure_question_audit_column,
                               _ensure_question_manual_verified_column,
                               dbfunc, quesModify)
 from app.ui.rag_settings import get_rag_enabled, page_rag_settings
+from app.ui.knowledge_gaps import page_knowledge_gaps
 from app.ui.settings import (dbBackup, dboutput, ensureAIModelSubParams,
                              getAllStations, page_data_entry, page_settings,
                              updateAIModelSetting)
@@ -802,6 +804,7 @@ def exam(row):
                     qid=row[0], existingAnalysis=existingAnalysis,
                     context=ragContext, blind=useRAG,
                     AIModelName=AIModelFamily, useModel=AIModelValue, thinking=AIModelThinking,
+                    references=ragRefs if useRAG else None,
                 )
             if analysisResult.get("_error"):
                 st.error(analysisResult["_error"])
@@ -809,6 +812,26 @@ def exam(row):
                 analysisText = analysisResult.get("analysisMarkdown", "")
                 aiAnswer = analysisResult.get("conclusionAnswer", "")
                 answerOk = is_answer_consistent(aiAnswer, standardAnswer, row[4])
+                basisCheck = analysisResult.get("_basisCheck", {})
+                numberCheck = analysisResult.get("_numberCheck", {})
+                basisOk = basisCheck.get("ok", True) if basisCheck else True
+                numberOk = numberCheck.get("ok", True) if numberCheck else True
+                if basisCheck and not basisOk:
+                    st.warning(f":orange[依据校验未通过] 解析里的引用与检索材料对不上（{len(basisCheck.get('bad_quotes', []))} 处），已标记存疑等待复核")
+                if numberCheck and not numberOk:
+                    st.warning(f":orange[数值溯源未通过] 解析里的参数数值在材料里找不到：{'、'.join(numberCheck.get('bad_numbers', []))}，已标记存疑等待复核")
+                # 材料未覆盖：登记知识缺口（不写进题库解析、不强制改人工解析）
+                structCheck = analysisResult.get("_structCheck", {})
+                missingBasis = bool(analysisResult.get("missing_basis", False))
+                if missingBasis and st.session_state[K.userType] in ("admin", "supervisor"):
+                    try:
+                        upsert_gap(
+                            st.session_state[K.StationCN], row[9] if len(row) > 9 else "",
+                            row[1], row[0],
+                        )
+                        st.info(":blue[知识库缺口已登记] 管理员可在「管理 → 知识点补充」中补充该考点材料；不修改本题解析。")
+                    except Exception:
+                        pass
                 ragHit, ragHitRank = False, 0
                 if useRAG:
                     try:
@@ -834,7 +857,8 @@ def exam(row):
                     f"标准答案：{standardAnswer}　｜　A.I.解析答案：{aiAnswer}",
                     divider="gray",
                 )
-                st.markdown(analysisText)
+                optionMd = render_option_analysis_markdown(analysisResult, row[4], option)
+                st.markdown(optionMd if optionMd else analysisText)
                 if ragRefs:
                     with st.expander(f"本次引用的知识库条款（{len(ragRefs)}）", expanded=False):
                         for ref in ragRefs:
@@ -866,7 +890,7 @@ def exam(row):
                         manualExists = MANUAL_ANALYSIS_MARKER in existingAnalysis
                         if ragHit and manualExists:
                             # 已命中且有人工解析: 存疑时在人工解析后追加 AI 解析并标记复核
-                            if not answerOk:
+                            if not answerOk or not basisOk or not numberOk:
                                 marker = f"【AI解析｜存疑｜{AIModelLabel}｜{stamp}】"
                                 if save_rag_analysis(
                                     sourceTable, sourceID, marker, analysisText, True, append=True,
@@ -883,13 +907,14 @@ def exam(row):
                             else:
                                 st.info("已有人工解析且 A.I. 结论一致，未改动题库解析。")
                         else:
+                            needDoubt = not answerOk or not basisOk or not numberOk
                             if ragHit:
-                                marker = f"【AI解析{'｜存疑' if not answerOk else ''}｜{AIModelLabel}｜{stamp}】"
+                                marker = f"【AI解析{'｜存疑' if needDoubt else ''}｜{AIModelLabel}｜{stamp}】"
                             else:
-                                marker = (f"【AI解析｜未命中{'且存疑' if not answerOk else ''}"
+                                marker = (f"【AI解析｜未命中{'且存疑' if needDoubt else ''}"
                                           f"｜{AIModelLabel}｜{stamp}】")
                             appendBlock = not ragHit and manualExists
-                            setDoubt = True if not ragHit else not answerOk
+                            setDoubt = True if not ragHit else needDoubt
                             if save_rag_analysis(
                                 sourceTable, sourceID, marker, analysisText, setDoubt,
                                 append=appendBlock,
@@ -1254,7 +1279,10 @@ if st.session_state[K.logged_in]:
                     sac.MenuItem('数据录入', icon='database-add'),
                     sac.MenuItem('题库功能', icon='database-gear'),
                     sac.MenuItem('试题审核', icon='clipboard-check'),
+                    sac.MenuItem('知识点补充', icon='lightbulb'),
                     sac.MenuItem('文件导出', icon='journal-arrow-down'),
+                    ]))
+                examMenuItems.append(sac.MenuItem('系统维护', icon='gear-wide-connected', children=[
                     sac.MenuItem('参数设置', icon='gear'),
                     sac.MenuItem('知识库检索设置', icon='database-fill-gear'),
                     sac.MenuItem('数据库备份', icon='database-down'),
@@ -1266,7 +1294,6 @@ if st.session_state[K.logged_in]:
                     sac.MenuItem('登出', icon='box-arrow-right'),
                 ]),
                 sac.MenuItem('关于', icon='layout-wtf', children=[
-                    #sac.MenuItem('Readme', icon='github'),
                     sac.MenuItem('使用手册', icon='question-diamond'),
                     sac.MenuItem('关于...', icon='link-45deg'),
                 ]),
@@ -1294,18 +1321,19 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('数据录入', icon='database-add'),
                         sac.MenuItem('题库功能', icon='database-gear'),
                         sac.MenuItem('试题审核', icon='clipboard-check'),
+                        sac.MenuItem('知识点补充', icon='lightbulb'),
                         sac.MenuItem('文件导出', icon='journal-arrow-down'),
                         sac.MenuItem('规章管理', icon='journal-text'),
                         sac.MenuItem('职鉴管理', icon='award'),
-                        sac.MenuItem('参数设置', icon='gear'),
-                        sac.MenuItem('知识库检索设置', icon='database-fill-gear'),
-                        sac.MenuItem('数据库备份', icon='database-down'),
                     ]),
                     sac.MenuItem('信息', icon='info-circle', children=[
                         sac.MenuItem('学习信息', icon='book'),
                         sac.MenuItem('证书及榜单', icon='bookmark-star'),
                     ]),
-                    sac.MenuItem('查询', icon='search', children=[
+                    sac.MenuItem('系统维护', icon='gear-wide-connected', children=[
+                        sac.MenuItem('参数设置', icon='gear'),
+                        sac.MenuItem('知识库检索设置', icon='database-fill-gear'),
+                        sac.MenuItem('数据库备份', icon='database-down'),
                         sac.MenuItem('信息查询', icon='info-lg'),
                         sac.MenuItem('用户状态', icon='people'),
                         sac.MenuItem('操作日志', icon='incognito'),
@@ -1318,7 +1346,6 @@ if st.session_state[K.logged_in]:
                     ]),
                     sac.MenuItem('关于', icon='layout-wtf', children=[
                         sac.MenuItem('Changelog', icon='view-list'),
-                        sac.MenuItem('Readme', icon='github'),
                         sac.MenuItem('使用手册', icon='question-diamond'),
                         sac.MenuItem('关于...', icon='link-45deg'),
                     ]),
@@ -1349,7 +1376,6 @@ if st.session_state[K.logged_in]:
                     ]),
                     sac.MenuItem('关于', icon='layout-wtf', children=[
                         sac.MenuItem('Changelog', icon='view-list'),
-                        sac.MenuItem('Readme', icon='github'),
                         sac.MenuItem('使用手册', icon='question-diamond'),
                         sac.MenuItem('关于...', icon='link-45deg'),
                     ]),
@@ -1478,6 +1504,7 @@ ROUTES = {
     "题库功能": dbfunc,
     "参数设置": page_settings,
     "知识库检索设置": page_rag_settings,
+    "知识点补充": page_knowledge_gaps,
     "信息查询": page_query,
     "用户状态": userStatus,
     "操作日志": displayKeyAction,
@@ -1493,7 +1520,6 @@ ROUTES = {
     "企业知识库": demo4,
     "违章AI识别Demo": lambda: __import__("ViolationDemo.app", fromlist=["render_violation_demo"]).render_violation_demo(),
     "Changelog": changelog,
-    "Readme": aboutReadme,
     "使用手册": displayUserManual,
     "关于...": aboutInfo,
 }

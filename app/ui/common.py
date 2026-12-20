@@ -8,7 +8,6 @@
 import base64
 import hashlib
 import hmac
-import importlib.metadata
 import json
 import os
 import re
@@ -21,8 +20,7 @@ from streamlit_javascript import st_javascript
 
 from app.config import APPNAME_CN, APPNAME_EN, APP_VERSION, EMOJI, LOGIN_TOKEN_TTL
 from app.db import session
-from app.paths import (CHANGELOG_FILE, COMPONENTS, DEMO, IMAGES, LICENSE_FILE,
-                       README_FILE)
+from app.paths import (CHANGELOG_FILE, COMPONENTS, DEMO, IMAGES, LICENSE_FILE)
 from app.state import K
 from commFunc import (_read_master_key, execute_sql, execute_sql_and_commit,
                       updateActionUser, updatePyFileinfo)
@@ -219,29 +217,3 @@ def display_pypi():
     pypi[3].image(f'{IMAGES}/badges/github-commit-activity.svg')
 
 
-def aboutReadme():
-    new_content = ''
-    package_pack = ['Streamlit', 'Pandas', 'Plotly', 'Openai', 'Python-docx', 'Openpyxl', 'XlsxWriter']
-    with open(f'{README_FILE}', 'r', encoding='utf-8') as file:
-        lines = file.readlines()
-
-    verinfo, verLM, likeCM = getAppVerInfo()
-    app_version = f'{APP_VERSION}.{verinfo}'
-    app_lm = time.strftime('%Y-%m-%d %H:%M', time.localtime(verLM))
-    for line in lines:
-        if line.startswith("    ![E-Test ver]"):
-            line = f"    ![E-Test ver](https://img.shields.io/badge/ver-{app_version}-blue.svg)"
-        elif line.startswith("    ![E-Test updated]"):
-            line = f"    ![E-Test updated](https://img.shields.io/badge/updated-{app_lm.replace('-', '/')[:10]}%20{app_lm[-5:]}-orange.svg)"
-        elif line.startswith("      !["):
-            for each in package_pack:
-                if line.startswith(f"      ![{each}]"):
-                    package_ver = importlib.metadata.version(each)
-                    line = f"      ![{each}](https://img.shields.io/badge/{each.replace('-', '_')}-{package_ver}-blue.svg)"
-                    break
-        new_content = new_content + line + "\n"
-    new_content = new_content.replace('\n\n', '\n')
-    with open(f"{README_FILE}", "w", encoding='utf-8') as f:
-        f.write(new_content)
-
-    st.markdown(open(f"{README_FILE}", "r", encoding="utf-8").read(), unsafe_allow_html=True)

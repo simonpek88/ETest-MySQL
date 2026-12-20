@@ -184,6 +184,31 @@ def export_manual_analysis(dirs):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text("\n".join(lines), encoding="utf-8")
             print(f"{dir_name}({station}): 导出 {len(rows)} 条 -> {target}", flush=True)
+
+            # 独立导出知识缺口表（已补充的考点），覆盖写入，不追加、不带题干
+            try:
+                cur.execute(
+                    "SELECT chapter, content FROM knowledge_gaps "
+                    "WHERE station=%s AND status='已补充' AND content IS NOT NULL AND content<>'' "
+                    "ORDER BY (chapter='' OR chapter IS NULL), chapter, ID",
+                    (station,),
+                )
+                gap_rows = cur.fetchall()
+                gap_lines = [f"# {station}知识点补充", ""]
+                gap_section = ""
+                gap_index = 0
+                for chapter, content in gap_rows:
+                    chapter = chapter or "未分类"
+                    if chapter != gap_section:
+                        gap_section = chapter
+                        gap_lines.extend([f"## {chapter}", ""])
+                    gap_index += 1
+                    gap_lines.extend([f"### 知识点{gap_index}", "", str(content).strip(), ""])
+                gap_target = docs_root() / dir_name / f"{dir_name}_知识点补充.md"
+                gap_target.write_text("\n".join(gap_lines), encoding="utf-8")
+                print(f"{dir_name}({station}): 导出知识缺口 {len(gap_rows)} 条 -> {gap_target}", flush=True)
+            except Exception as exc:
+                print(f"{dir_name}({station}): 知识缺口导出跳过（{exc}）", flush=True)
     finally:
         if conn is not None:
             try:

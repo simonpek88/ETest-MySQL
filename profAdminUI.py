@@ -31,7 +31,6 @@ def profAdminPage(conn, cur):
         sac.SegmentedItem(label="文件导入", icon="upload"),
         sac.SegmentedItem(label="试题审核", icon="clipboard-check"),
         sac.SegmentedItem(label="知识点审核", icon="check2-square"),
-        sac.SegmentedItem(label="分类映射", icon="tags"),
         sac.SegmentedItem(label="统计", icon="bar-chart-line-fill"),
     ], align="center", color="blue")
 
@@ -41,8 +40,6 @@ def profAdminPage(conn, cur):
         _reviewTab(conn, cur)
     elif tab == "知识点审核":
         _reviewTab(conn, cur, obj_type="知识点")
-    elif tab == "分类映射":
-        _categoryTab(conn, cur)
     else:
         _statsTab(conn, cur)
 
@@ -374,45 +371,6 @@ def _reviewPoint(conn, cur, row):
         if st.button("删除", key=f"prof_rev_p_del_{pid}"):
             pf.delete_point(conn, cur, pid)
             st.rerun()
-
-
-# ==================== 分类映射 ====================
-
-def _categoryTab(conn, cur):
-    st.markdown("##### 模块与大类映射")
-    st.caption("大类固定为 7 类；未命中的模块暂归「专业基础与技术发展」，可在这里改为正确大类。")
-
-    mapped = dict(pf.get_category_map(conn, cur))
-    modules = pf.get_modules(conn, cur)
-    if not modules:
-        st.info("暂无知识点或题目模块")
-        return
-
-    unmapped = [m for m in modules if m not in mapped]
-    st.caption(f"共 {len(modules)} 个模块，其中 {len(unmapped)} 个尚未人工确认归类。")
-
-    rows = [{
-        "模块": m,
-        "当前大类": mapped.get(m, pc.DEFAULT_CATEGORY),
-        "映射状态": "已确认" if m in mapped else "兜底待确认",
-    } for m in modules]
-    st.dataframe(pd.DataFrame(rows), alt="模块与大类映射表", hide_index=True)
-
-    selected = st.selectbox(
-        "选择模块", modules,
-        format_func=lambda m: f"{m}（当前：{mapped.get(m, pc.DEFAULT_CATEGORY)}）",
-    )
-    options = list(pc.CATEGORIES)
-    default_category = mapped.get(selected, pc.DEFAULT_CATEGORY)
-    new_category = st.selectbox(
-        "归类到", options,
-        index=options.index(default_category) if default_category in options else 0,
-    )
-    if st.button("保存映射", type="primary"):
-        if pf.set_category_override(conn, cur, selected, new_category):
-            st.success(f"已将「{selected}」归类到「{new_category}」")
-            st.rerun()
-        st.error("归类失败")
 
 
 # ==================== 统计 ====================
