@@ -198,7 +198,6 @@ def login_success(result, examType, login_area=None):
     st.session_state[K.userType] = result[0][2]
     st.session_state[K.StationCN] = result[0][3]
     st.session_state[K.examLimit] = getParam("同场考试次数限制", st.session_state[K.StationCN])
-    st.session_state[K.clockType] = bool(getParam("时钟样式", st.session_state[K.StationCN]))
     st.session_state[K.curQues] = 0
     st.session_state[K.examChosen] = False
     st.session_state[K.delExam] = True

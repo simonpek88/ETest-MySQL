@@ -1,0 +1,40 @@
+[tool.ruff]
+# 与现有代码风格一致（统计：95% 的代码行不超过 87 字符）
+line-length = 88
+target-version = "py311"
+
+# 只审查 Python 代码，跳过数据、备份、资源与编辑器工具目录
+extend-exclude = [
+    ".agents",
+    ".claude",
+    ".codebuddy",
+    ".git",
+    ".ruff_cache",
+    ".serena",
+    ".streamlit",
+    ".vscode",
+    "DB",
+    "dlib",
+    "Documents",
+    "ExamResult",
+    "Fonts",
+    "Images",
+    "InputQues",
+    "MyComponentsScript",
+    "outputQues",
+    "QuesDoc",
+    "static",
+]
+
+[tool.ruff.lint]
+# Ruff 负责：语法错误、未使用代码、导入顺序、易错写法
+# SonarLint 负责：缺陷、安全漏洞、代码异味、重复代码
+# 因此这里不开启 E501（行宽）与 N（命名）等可读性规则，避免与 SonarLint 重复报同一类问题
+select = ["E4", "E7", "E9", "F", "I", "B"]
+
+ignore = [
+    "E402", # 入口脚本先设置 sys.path / st.set_page_config 再导入是本项目常见写法
+]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"] # 包内重新导出

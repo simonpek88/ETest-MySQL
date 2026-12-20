@@ -537,8 +537,6 @@ def updateSwitchOption(quesType):
     else:
         sql = f"UPDATE setup_{st.session_state[K.StationCN]} set param = 0 where paramName = %s"
     execute_sql_and_commit(conn, cur, sql, (quesType,))
-    if quesType == "时钟样式":
-        st.session_state[K.clockType] = bool(st.session_state[quesType])
 
 
 def setupReset():
@@ -625,7 +623,7 @@ def page_settings():
 
     st.subheader(":green[系统参数设置]")
     updateActionUser(st.session_state[K.userName], "设置系统参数", st.session_state[K.loginTime])
-    with st.expander("# :blue[考试参数设置]"):
+    with st.expander("考试参数设置", icon=":material/edit_document:"):
         col1, col2, col3, col4 = st.columns(4)
         col5, col6, col7 = st.columns(3)
         sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramType = 'exam' order by ID"
@@ -658,33 +656,38 @@ def page_settings():
                 st.slider(row[0], min_value=30, max_value=150, value=row[1], step=15, key=f"dasetup_{row[2]}", help="建议为60-90分钟")
             else:
                 st.slider(row[0], min_value=1, max_value=150, value=row[1], key=f"dasetup_{row[2]}")
+        sql = f"SELECT paramName, param FROM setup_{st.session_state[K.StationCN]} where paramName = '显示考试时间'"
+        for row in execute_sql(cur, sql):
+            st.toggle(row[0], value=bool(row[1]), key=row[0])
+            updateSwitchOption(row[0])
         updateDA = st.button("考试参数更新", on_click=updateDAParam, args=("考试",))
-    with st.expander("# :red[章节权重设置]"):
+    with st.expander("章节权重设置", icon=":material/scale:"):
         stationCN = st.session_state[K.StationCN]
         sql = ("SELECT chapterName, examChapterRatio, ID from questionaff "
                "where chapterName <> '公共题库' and chapterName <> '错题集' and StationCN = %s")
         rows = execute_sql(cur, sql, (stationCN,))
         if rows:
             sql = ("SELECT chapterName, examChapterRatio, ID from questionaff "
-                   "where chapterName = '公共题库' and StationCN = %s")
-            row = execute_sql(cur, sql, (stationCN,))[0]
-            st.slider(row[0], min_value=0, max_value=10, value=row[1], key=f"crsetup_{row[2]}", help="权重越大的章节占比越高")
-            sql = ("SELECT chapterName, examChapterRatio, ID from questionaff "
-                   "where chapterName = '错题集' and StationCN = %s")
-            row = execute_sql(cur, sql, (stationCN,))[0]
-            st.slider(row[0], min_value=0, max_value=10, value=row[1], key=f"crsetup_{row[2]}", help="仅在练习题库中有效")
-            for row in rows:
-                st.slider(row[0], min_value=0, max_value=10, value=row[1], key=f"crsetup_{row[2]}", help="权重越大的章节占比越高")
+                   "where chapterName in ('公共题库','错题集') and StationCN = %s")
+            fixed = execute_sql(cur, sql, (stationCN,))
+            all_rows = list(fixed) + list(rows)
+            cols = st.columns(3)
+            for idx, row in enumerate(all_rows):
+                tip = "仅在练习题库中有效" if row[0] == "错题集" else "权重越大的章节占比越高"
+                cols[idx % 3].slider(
+                    row[0], min_value=0, max_value=10, value=row[1],
+                    key=f"crsetup_{row[2]}", help=f"{row[0]}｜{tip}",
+                )
             st.button("章节权重更新", on_click=updateCRExam)
         else:
             st.info("该站室没有可设置章节")
-    with st.expander("# :green[题型设置]"):
+    with st.expander("题型设置", icon=":material/quiz:"):
         sql = f"SELECT paramName, param from setup_{st.session_state[K.StationCN]} where paramType = 'questype' order by ID"
         rows = execute_sql(cur, sql)
         for row in rows:
             st.toggle(row[0], value=bool(row[1]), key=row[0])
             updateSwitchOption(row[0])
-    with st.expander("# :violet[导出文件字体设置]"):
+    with st.expander("导出文件字体设置", icon=":material/font_download:"):
         col20, col21, col22 = st.columns(3)
         sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramType = 'fontsize' order by ID"
         rows = execute_sql(cur, sql)
@@ -700,7 +703,7 @@ def page_settings():
             elif row[0] == "复核信息字体大小":
                 col21.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}")
         updateDA = st.button("字体设置更新", on_click=updateDAParam, args=("字体设置",))
-    with st.expander("# :orange[其他设置]"):
+    with st.expander("A.I.设置", icon=":material/smart_toy:"):
         # A.I. 运行模式（按站室，存本表 others 行）：控制所有 A.I. 解析是否出网
         ensure_ai_mode_param(st.session_state[K.StationCN])
         mode_key = f"setup_ai_mode_{st.session_state[K.StationCN]}"
@@ -720,17 +723,6 @@ def page_settings():
         if st.session_state[mode_key] == LOCAL_MODE and not st.session_state.get(K.local_llm_available, False):
             st.caption(":gray[未检测到本机模型服务，本地模式解析暂不可用；不会改用在线模型]")
 
-        sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramType = 'others' order by ID"
-        rows = execute_sql(cur, sql)
-        for row in rows:
-            if row[0] == "A.I.运行模式":
-                continue
-            if row[0] == "显示考试时间" or row[0] == "A.I.答案解析更新至题库":
-                st.toggle(row[0], value=bool(row[1]), key=row[0])
-                updateSwitchOption(row[0])
-            elif row[0] == "时钟样式":
-                st.toggle(row[0], value=bool(row[1]), key=row[0], help="开启=翻牌，关闭=数字")
-                updateSwitchOption(row[0])
         AIModel, AIModelIndex = [], 0
         sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramName like '%大模型' and paramType = 'others' order by ID"
         rows = execute_sql(cur, sql)

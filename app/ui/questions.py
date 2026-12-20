@@ -227,7 +227,7 @@ def AIGenerQues():
                     st.toast(f"新的章节: :red[{textChapter}]添加完毕")
                 chapter = textChapter
             if chapter is not None and table == "站室题库" or table == "公共题库":
-                generQuesCount, displayQues, generQuesCountPack = 0, "", []
+                generQuesCount, generQuesCountPack = 0, []
                 infoArea = st.empty()
                 for quesType in quesTypePack:
                     gqc = 0
@@ -370,7 +370,6 @@ def AIGenerQues():
                                             execute_sql_and_commit(conn, cur, sql, params)
                                             generQuesCount += 1
                                             gqc += 1
-                                            displayQues = displayQues + f":blue[**第{generQuesCount}题:**]\n\n:red[题型: ]{quesType}\n\n:red[题目: ]{quesHeader}\n\n:red[选项: ]\n{displayOption}\n\n:red[答案: ]{displayAnswer}\n\n:red[解析: ]{qAnalysis}\n\n{'-' * 40}\n\n"
                                     elif table == "站室题库":
                                         sql = "SELECT ID from questions where Question = %s and qType = %s and StationCN = %s and chapterName = %s"
                                         if not execute_sql(cur, sql, (quesHeader, quesType, chosenStationCN, chapter)):
@@ -379,7 +378,6 @@ def AIGenerQues():
                                             execute_sql_and_commit(conn, cur, sql, params)
                                             generQuesCount += 1
                                             gqc += 1
-                                            displayQues = displayQues + f":blue[**第{generQuesCount}题:**]\n\n:red[题型: ]{quesType}\n\n:red[题目: ]{quesHeader}\n\n:red[选项: ]\n{displayOption}\n\n:red[答案: ]{displayAnswer}\n\n:red[解析: ]{qAnalysis}\n\n{'-' * 40}\n\n"
                     generQuesCountPack.append(gqc)
                 infoArea.empty()
                 if generQuesCount > 0:
@@ -387,8 +385,6 @@ def AIGenerQues():
                     for index, value in enumerate(quesTypePack):
                         tempInfo = tempInfo + f"{value}: {generQuesCountPack[index]}道, "
                     st.success(tempInfo[:-2])
-                    st.subheader("具体如下:", divider="green")
-                    st.markdown(displayQues)
                     if table == "公共题库":
                         updateKeyAction(f"A.I.生成试题{generQuesCount}道至{table}题库")
                     elif table == "站室题库":

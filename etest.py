@@ -30,7 +30,7 @@ from app.state import K
 from app.ui.account import changePassword, resetPassword
 from app.ui.common import (ANSWER_WIDGET_PREFIXES, aboutInfo, aboutReadme,
                            changelog, displayAppInfo_static,
-                           displaySmallClock, displaySmallTime,
+                           displaySmallClock,
                            displayUserManual, displayVisitCounter_static,
                            getAppVerInfo, ls_remove, ls_set)
 from app.ui.demo import demo1, demo2, demo4
@@ -399,8 +399,8 @@ def exam(row):
     AIModel, AIModelThinking = "", False
     st.session_state[K.answer] = ""
     cleanStaleAnswerKeys(row[0])
-    # 本地模式生成的解析质量不稳，禁止自动写回题库（解析仍正常展示）
-    flagAIUpdate = bool(cachedParam("A.I.答案解析更新至题库")) and not is_local_mode()
+    # A.I. 解析写回题库默认开启，完整走既定流程（盲测/存疑/审核）；本地模式仍禁止写回
+    flagAIUpdate = not is_local_mode()
     if st.session_state[K.examType] == "training":
         # 大模型列表只在练习模式用得到, 且缓存一次(否则每次作答都要多跑一条 SQL)
         AIOption, AIOptionIndex = getExamAIOptions()
@@ -1238,12 +1238,8 @@ if not st.session_state[K.logged_in]:
         login()
 
 if st.session_state[K.logged_in]:
-    st.session_state[K.clockType] = bool(getParam("时钟样式", st.session_state[K.StationCN]))
     with st.sidebar:
-        if st.session_state[K.clockType]:
-            displaySmallTime()
-        else:
-            displaySmallClock()
+        displaySmallClock()
         if st.session_state[K.examType] == "exam":
             examMenuItems = [
                 sac.MenuItem('主页', icon='house'),
