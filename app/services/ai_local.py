@@ -10,7 +10,7 @@ import socket
 from urllib.parse import urlsplit
 
 DEFAULT_BASE_URL = "http://127.0.0.1:8766/v1"
-DEFAULT_MODEL = "qwen3.5-4b-local"
+DEFAULT_MODEL = "local-model"
 
 _THINK_BLOCK_RE = re.compile(r"<think\b[^>]*>.*?</think\s*>", re.IGNORECASE | re.DOTALL)
 _THINK_START_RE = re.compile(r"<think\b", re.IGNORECASE)
