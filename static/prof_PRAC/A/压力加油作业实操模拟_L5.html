@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>压力加油作业实操模拟</title>
+<style>
+:root{
+  --ink:#12212f; --ink2:#3d4d5e; --muted:#7d8a99;
+  --bg:#eef1f5; --card:#ffffff; --line:#dbe2ea;
+  --brand:#0b3a5c; --brand2:#1a5d92; --accent:#c07a12;
+  --ok:#1a7a52; --bad:#b33a2b; --warn:#a86d0c;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+  background:var(--bg); color:var(--ink); font-size:15px; line-height:1.7;
+  -webkit-font-smoothing:antialiased;
+}
+.hdr{background:var(--brand); color:#fff; padding:13px 26px; display:flex; align-items:baseline; gap:16px}
+.hdr .t{font-size:19px; font-weight:600; letter-spacing:.3px}
+.hdr .s{font-size:13px; color:#a8c0d4}
+.main{display:flex; gap:16px; max-width:1380px; margin:0 auto; padding:16px 20px 10px; align-items:flex-start}
+.left{flex:1; min-width:0; display:flex; flex-direction:column; gap:14px}
+.right{width:520px; flex:0 0 520px}
+.scene{background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; box-shadow:0 1px 3px rgba(12,30,45,.05)}
+.scene svg{display:block; width:100%; height:auto}
+.qbox{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 22px 20px; box-shadow:0 1px 3px rgba(12,30,45,.05)}
+.qhead{display:flex; align-items:baseline; gap:10px; padding-bottom:10px; border-bottom:1px solid #eef2f6; margin-bottom:13px}
+.qidx{font-size:13.5px; color:var(--accent); font-weight:600; letter-spacing:.4px}
+.qname{font-size:17px; font-weight:600; color:var(--ink)}
+.qtext{font-size:17px; line-height:1.75; color:#1d2c3b; margin-bottom:14px}
+.qtext b{color:var(--brand2)}
+.opts{display:flex; flex-direction:column; gap:9px}
+.opt{
+  display:flex; gap:11px; align-items:flex-start; cursor:pointer;
+  border:1px solid #d9e0e8; border-radius:9px; padding:11px 14px;
+  font-size:15px; line-height:1.65; background:#fbfcfd; transition:.13s;
+}
+.opt:hover{border-color:#a9c1d6; background:#f4f8fc}
+.opt .k{
+  flex:0 0 22px; height:22px; border-radius:6px; background:#e6edf4; color:#2b5f8a;
+  font-size:13px; font-weight:700; display:flex; align-items:center; justify-content:center; margin-top:1px;
+}
+.opt.on{border-color:var(--brand2); background:#eef6fc; box-shadow:inset 0 0 0 1px rgba(26,93,146,.18)}
+.opt.on .k{background:var(--brand2); color:#fff}
+.opt.right{border-color:#8fc9ad; background:#f0f9f4}
+.opt.right .k{background:var(--ok); color:#fff}
+.opt.wrong{border-color:#e0aca4; background:#fdf3f1}
+.opt.wrong .k{background:var(--bad); color:#fff}
+.opt.lock{cursor:default}
+.opt.lock:hover{border-color:#d9e0e8; background:#fbfcfd}
+.opt.right.lock:hover{border-color:#8fc9ad; background:#f0f9f4}
+.opt.wrong.lock:hover{border-color:#e0aca4; background:#fdf3f1}
+.fb{margin-top:14px; font-size:15.5px; line-height:1.7; border-radius:9px; padding:12px 15px; display:none}
+.fb.show{display:block}
+.fb.good{background:#f0f9f4; border:1px solid #a8d4bd; color:#15603f}
+.fb.bad{background:#fdf3f1; border:1px solid #e2b3ab; color:#8e2b1c}
+.fb.mid{background:#fdf8ec; border:1px solid #e8d5a8; color:#7a5a12}
+.fb b{font-weight:600}
+.fb .pts{float:right; font-weight:700}
+.rtitle{font-size:15.5px; font-weight:600; color:#26445c; padding:12px 16px; background:#f6f9fc; border:1px solid var(--line); border-bottom:none; border-radius:12px 12px 0 0}
+.log{
+  height:340px; overflow-y:auto; background:var(--card); border:1px solid var(--line);
+  border-top:none; padding:4px 0;
+}
+.lrow{display:flex; gap:10px; padding:9px 16px; border-bottom:1px solid #f2f5f8}
+.lrow:last-child{border-bottom:none}
+.lmain{flex:1; min-width:0}
+.lname{font-size:16px; font-weight:600; color:#1d3448; line-height:1.45}
+.lnote{font-size:14.5px; color:#8b98a8; line-height:1.55; margin-top:3px}
+.lnote em{font-style:normal; color:#5b6b7d}
+.lpt{font-size:15.5px; font-weight:700; color:#2b6f9e; white-space:nowrap; align-self:flex-start; padding-top:1px}
+.lpt.zero{color:#b8544a}
+.lpt.full{color:#1a7a52}
+.lempty{padding:22px 16px; font-size:14.5px; color:#9aa6b4; text-align:center; line-height:1.8}
+.totbox{
+  display:flex; align-items:baseline; gap:8px; padding:14px 18px; background:var(--card);
+  border:1px solid var(--line); border-radius:0 0 12px 12px; border-top:none;
+}
+.totbox .lb{font-size:15px; color:var(--ink2)}
+.totbox b{font-size:27px; color:var(--brand2); font-variant-numeric:tabular-nums; line-height:1}
+.totbox .of{font-size:15px; color:var(--muted)}
+.totbox .mj{margin-left:auto; font-size:13.5px; color:var(--bad); font-weight:600}
+.ftr{display:flex; align-items:center; gap:14px; max-width:1380px; margin:0 auto; padding:6px 20px 26px}
+button{
+  font-family:inherit; font-size:15.5px; padding:10px 26px; border-radius:9px; cursor:pointer;
+  border:1px solid #c8d3de; background:#fff; color:#28425a; transition:.13s;
+}
+button:hover:not(:disabled){border-color:#9db4c9; background:#f5f9fc}
+button:disabled{opacity:.45; cursor:not-allowed}
+button.primary{background:var(--brand2); border-color:var(--brand2); color:#fff; font-weight:600}
+button.primary:hover:not(:disabled){background:#17507f; border-color:#17507f}
+.ftip{flex:1; font-size:13.5px; color:var(--muted); text-align:center}
+.tbl{width:100%; border-collapse:collapse; font-size:15px}
+.tbl th{text-align:left; font-size:13.5px; color:var(--ink2); padding:8px 10px; background:#f6f9fc; border-bottom:1.5px solid var(--line); font-weight:600}
+.tbl td{padding:8px 10px; border-bottom:1px solid #f0f4f8}
+.tbl td.r{text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap}
+.tbl tr.grp td{background:#f8fafc; font-weight:600; color:#26445c; font-size:14.5px}
+.rep{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:22px 26px}
+.rep h2{font-size:21px; margin:0 0 4px}
+.rep .sub{font-size:14px; color:var(--muted); margin-bottom:18px}
+.bigscore{display:flex; align-items:baseline; gap:12px; margin:6px 0 18px}
+.bigscore .v{font-size:52px; font-weight:700; color:var(--brand2); line-height:1; font-variant-numeric:tabular-nums}
+.bigscore .u{font-size:17px; color:var(--muted)}
+.tagpass{font-size:14px; padding:4px 12px; border-radius:20px; background:#e8f6ee; color:#15603f; border:1px solid #a8d4bd}
+.tagfail{font-size:14px; padding:4px 12px; border-radius:20px; background:#fdf0ee; color:#8e2b1c; border:1px solid #e2b3ab}
+.mjbox{background:#fdf3f1; border:1px solid #e2b3ab; border-radius:9px; padding:13px 16px; margin:14px 0; font-size:15px; color:#8e2b1c}
+.mjbox b{display:block; margin-bottom:5px; font-size:15.5px}
+.gauge{font-variant-numeric:tabular-nums}
+.gwrap{background:#f7fafc; border:1px solid #e2e9f0; border-radius:10px; padding:16px 18px; margin-top:4px}
+.grow{display:flex; align-items:center; gap:14px; margin-bottom:12px}
+.gnum{font-size:34px; font-weight:700; color:var(--brand2); line-height:1; font-variant-numeric:tabular-nums}
+.gnum small{font-size:15px; color:var(--muted); font-weight:400; margin-left:4px}
+.glab{font-size:14px; color:var(--ink2)}
+.gbar{height:14px; background:#e3eaf1; border-radius:7px; overflow:hidden; position:relative; margin:8px 0 4px}
+.gbar i{display:block; height:100%; width:0; background:linear-gradient(90deg,#3f8cbb,#1a5d92); transition:width .1s linear}
+.gbar .mk{position:absolute; top:-3px; bottom:-3px; width:2px; background:#c07a12}
+.gline{display:flex; justify-content:space-between; font-size:13.5px; color:var(--muted); font-variant-numeric:tabular-nums}
+.slider{width:100%; margin:12px 0 6px; accent-color:#1a5d92; height:26px}
+.gstat{display:flex; gap:22px; flex-wrap:wrap; font-size:14.5px; color:var(--ink2); margin-top:6px}
+.gstat b{color:var(--brand2); font-variant-numeric:tabular-nums; font-size:16px}
+.gstat .over b{color:var(--bad)}
+.gops{display:flex; gap:10px; align-items:center; margin-top:12px}
+.pbar{height:9px; background:#e6ecf2; border-radius:5px; overflow:hidden; flex:1}
+.pbar i{display:block; height:100%; background:#2f8f6a; width:20%}
+</style>
+</head>
+<body>
+
+<div class="hdr">
+  <div class="t">压力加油作业实操模拟</div>
+  <div class="s">航空油料飞机加油员（A）· 五级 · 操作技能考核模拟</div>
+</div>
+
+<div class="main">
+  <div class="left">
+    <div class="scene" id="sceneBox">
+      <svg id="scene" viewBox="0 0 900 470" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="gApron" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#cfdae4"/><stop offset="1" stop-color="#becbd7"/>
+          </linearGradient>
+          <linearGradient id="gBody" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#fbfdfe"/><stop offset="1" stop-color="#dde6ee"/>
+          </linearGradient>
+          <linearGradient id="gTruck" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#2f7a63"/><stop offset="1" stop-color="#1d5a47"/>
+          </linearGradient>
+          <filter id="sh" x="-25%" y="-25%" width="150%" height="150%">
+            <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#0b2233" flood-opacity=".2"/>
+          </filter>
+        </defs>
+
+        <rect width="900" height="470" fill="url(#gApron)"/>
+
+        <!-- 机坪拼缝 -->
+        <g stroke="#ffffff" stroke-opacity=".3" stroke-width="1.4">
+          <line x1="0" y1="118" x2="900" y2="118"/>
+          <line x1="0" y1="236" x2="900" y2="236"/>
+          <line x1="0" y1="354" x2="900" y2="354"/>
+          <line x1="150" y1="0" x2="150" y2="470"/>
+          <line x1="310" y1="0" x2="310" y2="470"/>
+          <line x1="470" y1="0" x2="470" y2="470"/>
+          <line x1="640" y1="0" x2="640" y2="470"/>
+          <line x1="800" y1="0" x2="800" y2="470"/>
+        </g>
+
+        <!-- 机位引导线 -->
+        <line x1="40" y1="428" x2="870" y2="428" stroke="#f0c651" stroke-width="5" stroke-dasharray="30 24" opacity=".7"/>
+        <line x1="700" y1="428" x2="700" y2="470" stroke="#f0c651" stroke-width="5" opacity=".7"/>
+
+        <!-- ===== 飞机（俯视，机头朝右） ===== -->
+        <g id="ac">
+          <ellipse cx="640" cy="150" rx="172" ry="22" fill="url(#gBody)" stroke="#aebccb" stroke-width="1.6" filter="url(#sh)"/>
+          <path d="M800 141 L824 150 L800 159 Z" fill="#e6edf3" stroke="#aebccb" stroke-width="1.2"/>
+          <path d="M492 150 L452 113 L436 116 L462 150 L436 184 L452 187 Z" fill="#e8eff5" stroke="#aebccb" stroke-width="1.3"/>
+          <path d="M612 128 L506 20 L548 14 L670 108 Z" fill="#f2f7fa" stroke="#aebccb" stroke-width="1.4"/>
+          <path d="M612 172 L506 280 L548 286 L670 192 Z" fill="#f6fafc" stroke="#aebccb" stroke-width="1.4"/>
+          <ellipse cx="566" cy="80" rx="25" ry="11.5" fill="#dce6ef" stroke="#a2b1c0" stroke-width="1.2"/>
+          <ellipse cx="566" cy="220" rx="25" ry="11.5" fill="#dce6ef" stroke="#a2b1c0" stroke-width="1.2"/>
+          <line x1="500" y1="150" x2="782" y2="150" stroke="#cfdae4" stroke-width="1" opacity=".7"/>
+          <g id="portMark">
+            <circle cx="556" cy="252" r="14" fill="none" stroke="#c07a12" stroke-width="2" stroke-dasharray="4 3"/>
+            <circle cx="556" cy="252" r="4.5" fill="#c07a12"/>
+          </g>
+        </g>
+
+        <!-- ===== 加油车 ===== -->
+        <g id="truck">
+          <rect x="128" y="318" width="150" height="66" rx="7" fill="url(#gTruck)" stroke="#164c3c" stroke-width="1.5" filter="url(#sh)"/>
+          <rect x="238" y="300" width="52" height="86" rx="6" fill="#2b6d58" stroke="#164c3c" stroke-width="1.5"/>
+          <rect x="246" y="310" width="36" height="26" rx="3" fill="#bcd9e8" opacity=".85"/>
+          <circle cx="162" cy="390" r="15" fill="#243240" stroke="#0f1b26" stroke-width="2"/>
+          <circle cx="162" cy="390" r="5.5" fill="#8c9aa8"/>
+          <circle cx="226" cy="390" r="15" fill="#243240" stroke="#0f1b26" stroke-width="2"/>
+          <circle cx="226" cy="390" r="5.5" fill="#8c9aa8"/>
+          <circle cx="272" cy="390" r="15" fill="#243240" stroke="#0f1b26" stroke-width="2"/>
+          <circle cx="272" cy="390" r="5.5" fill="#8c9aa8"/>
+          <rect x="146" y="334" width="60" height="6" rx="3" fill="#f0c651" opacity=".9"/>
+          <text x="146" y="366" font-size="13" fill="#c9e4d8" font-family="monospace">JET A-1</text>
+        </g>
+
+        <!-- ===== 加油胶管 ===== -->
+        <path id="hose" d="M292 336 C 380 330, 490 300, 554 258" fill="none" stroke="#2b3a47" stroke-width="7" stroke-linecap="round" opacity=".82"/>
+        <path id="hoseIn" d="M292 336 C 380 330, 490 300, 554 258" fill="none" stroke="#6fb0d8" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="10 12" opacity="0"/>
+
+        <!-- ===== 接地线 ===== -->
+        <g id="gnd">
+          <path d="M196 398 C 330 442, 500 400, 604 262" fill="none" stroke="#c9a227" stroke-width="3" stroke-dasharray="7 5" opacity=".9"/>
+          <circle cx="604" cy="262" r="5" fill="#c9a227"/>
+          <circle cx="196" cy="398" r="5" fill="#c9a227"/>
+        </g>
+
+        <!-- ===== 轮挡 ===== -->
+        <g id="chock">
+          <path d="M142 402 L170 402 L164 413 L148 413 Z" fill="#c07a12"/>
+          <path d="M248 402 L276 402 L270 413 L254 413 Z" fill="#c07a12"/>
+        </g>
+
+        <!-- ===== 灭火器 ===== -->
+        <g id="ext">
+          <rect x="92" y="352" width="15" height="34" rx="7" fill="#b33a2b" stroke="#7d2419" stroke-width="1.2"/>
+          <rect x="95" y="346" width="9" height="8" rx="2" fill="#7d2419"/>
+        </g>
+
+        <!-- ===== 风向标 ===== -->
+        <g id="wind" transform="translate(58,58)">
+          <line x1="0" y1="0" x2="0" y2="52" stroke="#7d8a99" stroke-width="2.5"/>
+          <path d="M0 6 L42 17 L0 28 Z" fill="#e07b39" opacity=".92"/>
+          <circle cx="0" cy="0" r="3.4" fill="#5c6b7a"/>
+          <text x="-4" y="70" font-size="12" fill="#5c6b7a" font-family="sans-serif">风向</text>
+        </g>
+
+        <!-- ===== 作业高亮层 ===== -->
+        <g id="hl" opacity="0">
+          <circle id="hlC" cx="556" cy="252" r="30" fill="none" stroke="#1a5d92" stroke-width="3"/>
+        </g>
+
+        <!-- ===== 游戏仪表 ===== -->
+        <g id="panel" opacity="0">
+          <rect x="606" y="306" width="266" height="138" rx="10" fill="#0e2637" opacity=".95" stroke="#1d5a72" stroke-width="1.5"/>
+          <text x="626" y="331" font-size="12.5" fill="#8fb3c9" font-family="sans-serif">加油量 / 目标</text>
+          <text id="pVol" x="626" y="366" font-size="26" fill="#e8f4ff" font-family="monospace">0</text>
+          <text id="pTgt" x="768" y="366" font-size="16" fill="#7fa6bd" font-family="monospace">/ 0 L</text>
+          <rect x="626" y="378" width="226" height="8" rx="4" fill="#1b3a4d"/>
+          <rect id="pBar" x="626" y="378" width="0" height="8" rx="4" fill="#4ea6d8"/>
+          <text x="626" y="408" font-size="12.5" fill="#8fb3c9" font-family="sans-serif">流速</text>
+          <text id="pFlow" x="668" y="408" font-size="15" fill="#cfe6f4" font-family="monospace">0 L/min</text>
+          <text x="626" y="430" font-size="12.5" fill="#8fb3c9" font-family="sans-serif">压力</text>
+          <text id="pPress" x="668" y="430" font-size="15" fill="#9cf0c4" font-family="monospace">0.00 MPa</text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="qbox">
+      <div class="qhead">
+        <span class="qidx" id="qidx">第 1 步 / 17 步</span>
+        <span class="qname" id="qname">穿戴劳动防护用品</span>
+      </div>
+      <div class="qtext" id="qtext"></div>
+      <div class="opts" id="opts"></div>
+      <div class="fb" id="fb"></div>
+    </div>
+  </div>
+
+  <div class="right">
+    <div class="rtitle">操作记录 / 评分依据</div>
+    <div class="log" id="log"></div>
+    <div class="totbox">
+      <span class="lb">当前得分</span><b id="score">0</b><span class="of">/ 100</span>
+      <span class="mj" id="mjt"></span>
+    </div>
+  </div>
+</div>
+
+<div class="ftr">
+  <button id="prev">上一步</button>
+  <div class="ftip" id="tip">选择后自动判分</div>
+  <button id="next" class="primary">下一步</button>
+</div>
+
+<script>
+/* ============================================================
+   压力加油作业实操模拟 · 五级
+   依据：《航空油料员国家职业标准（2026 年版）》2.3.1 能实施压力加油作业（A）
+   规程：民航航空油料加注作业规程、MH/T 6126 相关要求（口径以本单位规程为准）
+   ============================================================ */
+
+var ITEMS = {
+  ppe:   {max:5,  g:'一、准备与器具', name:'穿戴劳动防护用品'},
+  doc:   {max:6,  g:'一、准备与器具', name:'核对加油单与油品信息'},
+  veh:   {max:5,  g:'一、准备与器具', name:'作业前检查加油车'},
+  ext:   {max:4,  g:'一、准备与器具', name:'灭火器材配置与检查'},
+  park:  {max:4,  g:'二、安全确认',   name:'停车位置与轮挡'},
+  gnd:   {max:5,  g:'二、安全确认',   name:'静电接地连接'},
+  ac:    {max:5,  g:'二、安全确认',   name:'确认飞机作业状态'},
+  port:  {max:6,  g:'二、安全确认',   name:'检查加油口与适配器'},
+  conn:  {max:6,  g:'三、核心操作',   name:'连接压力加油接头'},
+  valve: {max:6,  g:'三、核心操作',   name:'开阀顺序'},
+  press: {max:8,  g:'三、核心操作',   name:'加油压力控制'},
+  qty:   {max:12, g:'三、核心操作',   name:'加油量控制'},
+  abn:   {max:5,  g:'三、核心操作',   name:'加油中异常处置'},
+  stop:  {max:5,  g:'三、核心操作',   name:'到量关阀顺序'},
+  relief:{max:4,  g:'四、收尾与记录', name:'泄压确认'},
+  disc:  {max:4,  g:'四、收尾与记录', name:'拆卸接头与盖板复位'},
+  ungnd: {max:4,  g:'四、收尾与记录', name:'拆除接地线'},
+  clear: {max:3,  g:'四、收尾与记录', name:'撤轮挡与现场清理'},
+  rec:   {max:3,  g:'四、收尾与记录', name:'填写加油记录与签认'}
+};
+
+var RUN = (function(){
+  var pick=function(a){return a[Math.floor(Math.random()*a.length)];};
+  var targets=[12500,15800,18600,21400,16200];
+  var regs=['B-1234','B-5678','B-9012','B-3456','B-7890','B-2468'];
+  var types=['A320neo','B737-800','C919','A321neo','B787-9'];
+  return {
+    target: pick(targets),
+    reg: pick(regs),
+    ac: pick(types),
+    envT: 16+Math.floor(Math.random()*16),
+    oilT: 18+Math.floor(Math.random()*12)
+  };
+})();
+
+var S = {i:0, got:{}, logs:[], major:[], locked:false, done:false, sel:[]};
+var G = {flow:0, vol:0, p:0, running:false, timer:null, overT:0, lowT:0, maxFlow:0, ended:false};
+
+function shuffle(a){
+  var r=a.slice();
+  for(var i=r.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=r[i];r[i]=r[j];r[j]=t;}
+  return r;
+}
+function fmt(n){ return n.toLocaleString('en-US'); }
+
+function award(id, ratio, note){
+  var it=ITEMS[id];
+  var s=Math.round(it.max*ratio*10)/10;
+  S.got[id]=s;
+  S.logs.push({id:id, name:it.name, note:note, pt:s, max:it.max});
+  renderLog();
+}
+
+function majorAdd(t){
+  if(S.major.indexOf(t)<0) S.major.push(t);
+  renderLog();
+}
+
+function renderLog(){
+  var el=document.getElementById('log');
+  if(!S.logs.length){
+    el.innerHTML='<div class="lempty">完成操作后，这里会给出<br>每个评分项的得分与判定依据</div>';
+    return;
+  }
+  var h='';
+  for(var i=0;i<S.logs.length;i++){
+    var L=S.logs[i];
+    var cls = L.pt<=0 ? 'zero' : (L.pt>=L.max ? 'full' : '');
+    h+='<div class="lrow"><div class="lmain">'
+      +'<div class="lname">'+L.name+'</div>'
+      +'<div class="lnote">'+L.note+'</div>'
+      +'</div><div class="lpt '+cls+'">'+L.pt+' / '+L.max+'</div></div>';
+  }
+  el.innerHTML=h;
+  el.scrollTop=el.scrollHeight;
+}
+
+function total(){
+  var s=0;
+  for(var k in S.got) s+=S.got[k];
+  return Math.round(s*10)/10;
+}
+
+function renderScore(){
+  document.getElementById('score').textContent=total();
+  var m=document.getElementById('mjt');
+  m.textContent = S.major.length ? ('关键失误 '+S.major.length+' 项') : '';
+}
+
+function sceneSet(step){
+  var g=function(id){return document.getElementById(id);};
+  var hl=g('hl'), hlC=g('hlC');
+  hl.setAttribute('opacity',0);
+  var panel=g('panel'); panel.setAttribute('opacity',0);
+  var hoseIn=g('hoseIn'); hoseIn.setAttribute('opacity',0);
+  var conf={
+    ppe:[200,352], doc:[200,352], veh:[200,352], ext:[100,370], park:[210,402],
+    gnd:[196,398], ac:[640,150], port:[556,252], conn:[556,252],
+    valve:[420,268], abn:[520,250], stop:[520,250], relief:[520,250],
+    disc:[556,252], ungnd:[196,398], clear:[210,402], rec:[200,352]
+  };
+  var p=conf[step.type];
+  if(p){ hlC.setAttribute('cx',p[0]); hlC.setAttribute('cy',p[1]); hl.setAttribute('opacity',1); }
+  if(step.type==='game'){ panel.setAttribute('opacity',1); hoseIn.setAttribute('opacity',1); }
+}
+
+var STEPS = [
+  {
+    name:'穿戴劳动防护用品',
+    type:'ppe',
+    scene:'ppe',
+    item:'ppe',
+    text:'准备开始为 '+RUN.reg+'（'+RUN.ac+'）加注 3 号喷气燃料。作业前先落实劳动防护，下列用品应当穿戴或配备的是（多选）：',
+    opts:[
+      {t:'防静电工作服、防静电鞋', ok:true,  why:'航空油料作业必须穿防静电工作服和防静电鞋，避免人体带电放电引燃油气。'},
+      {t:'护目镜（防油品飞溅）', ok:true,  why:'接头拆装、取样时油品可能飞溅，需佩戴护目镜。'},
+      {t:'棉纱手套用于接触油品', ok:false, why:'普通棉纱手套易吸附油品、积聚静电，接触油品应使用耐油手套或不戴手套操作金属部件。'},
+      {t:'安全帽（机坪作业）', ok:true,  why:'机坪作业属交叉作业区域，需佩戴安全帽。'},
+      {t:'化纤类工作服（轻便透气）', ok:false, why:'化纤衣物易产生并积聚静电，严禁在防爆区域穿着。'}
+    ],
+    ref:'标准 2.1.1 能穿戴现场作业所涉及的劳动防护用品；GB 13348 液体石油产品静电安全规程'
+  },
+  {
+    name:'核对加油单与油品信息',
+    type:'single',
+    scene:'doc',
+    item:'doc',
+    text:'加油车到位后，对加油单的核对要求是：',
+    opts:[
+      {t:'逐项核对机号、油品牌号、加油数量、油温，与油单一致后方可作业', ok:true,
+       why:'四项必须同时核对。机号错会加错飞机，牌号错会造成油品混装，数量错直接影响结算与飞行安全。'},
+      {t:'核对加油数量即可，机号和牌号由机组确认', ok:false,
+       why:'机号、牌号是最关键的两项，不能转由机组确认，必须由加油员本人核对。'},
+      {t:'3 号喷气燃料与 Jet A-1 可以互相替代，牌号可不核对', ok:false,
+       why:'两者执行标准不同，混装会造成油品不合格，牌号必须严格核对。'},
+      {t:'油温由化验室提供，加油员不必核对', ok:false,
+       why:'油温影响计量换算，加油员须核对单据上的油温与实测值，偏差大时要查清原因。'}
+    ],
+    ref:'标准 2.3.1 压力加油操作程序；油品交接与计量管理要求'
+  },
+  {
+    name:'作业前检查加油车',
+    type:'multi',
+    scene:'veh',
+    item:'veh',
+    text:'出车前对加油车的检查，必须包括（多选）：',
+    opts:[
+      {t:'制动、转向、灯光有效', ok:true, why:'底盘安全项，直接关系机坪行车安全。'},
+      {t:'导静电装置与接地线完好', ok:true, why:'接地线断裂或搭铁不良，加油中静电无法泄放，是重大隐患。'},
+      {t:'加油胶管无破损、鼓包，接头密封圈完好', ok:true, why:'胶管破损会渗漏，密封圈失效会在加压时喷油。'},
+      {t:'灭火器在有效期内、压力表在绿区', ok:true, why:'机坪动火作业必须现场配灭火器材，失效等同于无配置。'},
+      {t:'油箱加满，保证全天作业', ok:true, why:'油量不足会导致中途抛锚，属出车前的常规检查项。'}
+    ],
+    ref:'标准 2.3.1 压力加油操作程序；加油车日常检查要求'
+  },
+  {
+    name:'灭火器材配置与检查',
+    type:'single',
+    scene:'ext',
+    item:'ext',
+    text:'加油作业时灭火器的配置要求是：',
+    opts:[
+      {t:'干粉灭火器置于作业点上风向、随手可取处，压力表指在绿区', ok:true,
+       why:'必须上风向放置，避免起火时被火焰隔断取不到；压力表不在绿区即为失效。'},
+      {t:'放在驾驶室内锁好，防止丢失', ok:false, why:'锁在驾驶室，起火时无法第一时间取出，属重大不符合项。'},
+      {t:'放在车尾下风向，腾出作业空间', ok:false, why:'下风向会被火势和油气覆盖，取用困难。'},
+      {t:'机坪已有固定消防设施，车上可不配', ok:false, why:'固定设施响应需要时间，作业现场必须自备初期灭火器材。'}
+    ],
+    ref:'标准 1.1.2 能使用移动式消防器材扑灭初期火情；机坪消防安全管理要求'
+  },
+  {
+    name:'停车位置与轮挡',
+    type:'single',
+    scene:'park',
+    item:'park',
+    text:'加油车停靠飞机时的位置与固定要求是：',
+    opts:[
+      {t:'停在机翼外侧的安全距离外，避开滑行线与发动机危险区，设好轮挡，车头朝撤离方向', ok:true,
+       why:'三个要点：不侵入机翼下方与发动机危险区、必须设轮挡防溜车、车头朝外便于紧急撤离。'},
+      {t:'停在机翼正下方，缩短胶管长度、减少压损', ok:false,
+       why:'机翼下方属危险区域，一旦漏油或起火人员难以撤离，且可能碰撞机翼。'},
+      {t:'靠手刹固定即可，机坪平整不必设轮挡', ok:false,
+       why:'手刹可能失效，重车在坡道或受撞击时会溜车，必须设轮挡。'},
+      {t:'车尾朝向撤离通道，方便倒车离开', ok:false,
+       why:'紧急情况应直接前驶撤离，倒车耗时且视野差。'}
+    ],
+    ref:'标准 2.3.1 压力加油操作程序；机坪运行管理要求'
+  },
+  {
+    name:'静电接地连接',
+    type:'single',
+    scene:'gnd',
+    item:'gnd',
+    text:'加油前的静电接地连接，正确做法是：',
+    opts:[
+      {t:'先将接地线一端可靠连接加油车接地柱，再将另一端连接飞机接地插座（或接地桩），确认接触良好', ok:true,
+       why:'先使加油车自身接地，再与飞机等电位连接，全过程保证电位一致。连接后须目视确认夹头咬合、无油漆隔离。'},
+      {t:'先连接压力加油接头，再补接接地线', ok:false,
+       why:'接头连接瞬间即可能产生电位差放电，接地必须先于接头连接完成。'},
+      {t:'胶管内有导静电绳，可免接地线', ok:false,
+       why:'导静电绳只泄放胶管内静电，不能代替车体与飞机之间的等电位接地连接。'},
+      {t:'接地线随便搭在机翼蒙皮上就行', ok:false,
+       why:'蒙皮有漆层和复合材料，接触电阻大，必须接专用接地插座或裸金属接地点。'}
+    ],
+    ref:'GB 13348 液体石油产品静电安全规程；标准 2.3.1 压力加油操作程序'
+  },
+  {
+    name:'确认飞机作业状态',
+    type:'multi',
+    scene:'ac',
+    item:'ac',
+    text:'连接加油接头前，须向机组确认的飞机状态包括（多选）：',
+    opts:[
+      {t:'发动机已关车、APU 已关闭', ok:true, why:'发动机与 APU 运转时有高温排气和电气活动，加油时必须关停。'},
+      {t:'防撞灯、航行灯已关闭', ok:true, why:'加油期间应关闭可能产生电火花的电气设备与灯光。'},
+      {t:'客舱已广播，旅客不得使用手机等电子设备', ok:true, why:'加油时旅客上下机或使用电子设备存在静电与火源风险，须广播告知。'},
+      {t:'APU 可保持运行，为客舱供电', ok:false, why:'APU 运行时排气口温度高，且属电气活动设备，加油期间必须关闭。'},
+      {t:'地面电源车可继续供电', ok:false, why:'加油期间应断开地面电源等非必要电气连接，避免插拔产生火花。'}
+    ],
+    ref:'标准 2.3.1 压力加油操作程序；MH 机场加油作业安全要求'
+  },
+  {
+    name:'检查加油口与适配器',
+    type:'single',
+    scene:'port',
+    item:'port',
+    text:'打开加油口盖板后的检查内容是：',
+    opts:[
+      {t:'检查适配器无损伤变形、密封面无划伤、口内无外来物，密封圈完好', ok:true,
+       why:'适配器损伤会导致接头锁不紧、加压时脱开喷油；外来物会随油流进入飞机油箱。'},
+      {t:'直接插入接头，靠接头密封圈压紧即可', ok:false, why:'不检查适配器和外来物，是造成接头脱落和油品污染的主要原因。'},
+      {t:'用棉纱擦拭口内壁后再插入接头', ok:false, why:'棉纱纤维会残留在口内进入油箱，应使用无绒布或专用清洁工具。'},
+      {t:'发现密封圈轻微破损可用抹布垫一下', ok:false, why:'密封圈破损必须更换，垫抹布无法耐压，加压后会渗漏。'}
+    ],
+    ref:'标准 2.3.1 压力加油操作程序；飞机压力加油接口技术要求'
+  },
+  {
+    name:'连接压力加油接头',
+    type:'single',
+    scene:'conn',
+    item:'conn',
+    text:'连接压力加油接头的正确操作是：',
+    opts:[
+      {t:'对准定位销平推插入到底，扳动手柄至锁定位置，确认锁定指示到位', ok:true,
+       why:'必须平推到底再锁定，锁定指示是判断是否真正咬合的唯一依据。'},
+      {t:'斜向插入后用力扳动手柄锁紧', ok:false, why:'斜插会使密封圈偏磨、卡爪未咬合，加压后接头可能弹开喷油。'},
+      {t:'插入后用手拉一下胶管确认连接', ok:false, why:'拉胶管不能验证卡爪是否咬合，且可能损伤接头，应看锁定指示。'},
+      {t:'接头较紧时可用工具敲击到位', ok:false, why:'敲击会损伤接头与适配器，严禁在防爆区域使用铁质工具敲击。'}
+    ],
+    ref:'标准 2.3.1 压力加油操作程序；压力加油接头操作规程'
+  },
+  {
+    name:'开阀顺序',
+    type:'single',
+    scene:'valve',
+    item:'valve',
+    text:'建立油流的开阀顺序应当是：',
+    opts:[
+      {t:'先打开飞机加油活门，再缓慢开启加油车出口阀，逐步升压', ok:true,
+       why:'先建立通路再升压，可避免管路憋压和接头受冲击；缓慢开启能防止水击。'},
+      {t:'先开加油车出口阀建立压力，再开飞机活门', ok:false,
+       why:'先建压会使胶管和接头承受憋压，开活门瞬间产生水击，接头有脱开风险。'},
+      {t:'两个阀门同时快速全开，节省时间', ok:false, why:'快速全开产生水击，压力瞬时超限，可能损坏接头和飞机油箱结构。'},
+      {t:'顺序无所谓，只要最终都打开', ok:false, why:'顺序直接决定管路受力状态，是评分要点。'}
+    ],
+    ref:'标准 2.3.1 压力加油操作程序；水击与憋压防护要求'
+  },
+  {
+    name:'加油作业（实时操作）',
+    type:'game',
+    scene:'game',
+    item:['press','qty'],
+    text:'开始加油。本次目标加油量 <b>'+fmt(RUN.target)+' L</b>。拖动滑块控制流速：流速过大压力会超过 0.40 MPa，过小则压力不足 0.25 MPa。接近目标量时须提前减速，点击“停止加油”结束。',
+    ref:'标准 2.3.1 压力加油操作程序；加油压力与流量控制要求'
+  },
+  {
+    name:'加油中异常处置',
+    type:'single',
+    scene:'abn',
+    item:'abn',
+    text:'加油过程中发现压力表指示突然下降、流量明显减小，正确处置是：',
+    opts:[
+      {t:'立即停止加油，检查接头是否脱开、胶管是否被压折、阀门是否被误关，查清后报告', ok:true,
+       why:'压力与流量同时下降，典型原因是通路受阻或接头脱开。必须先停泵再检查，不能带压排查。'},
+      {t:'加大出口阀开度补偿压力，继续加油', ok:false,
+       why:'原因未查清就加压，若是接头脱开会造成大量喷油，极易引发火灾。'},
+      {t:'继续观察，等压力自行恢复', ok:false, why:'压力异常是故障信号，继续作业会扩大事故。'},
+      {t:'先通知机组，等机组回复后再处理', ok:false, why:'应先停止加油控制风险，再报告，顺序不能颠倒。'}
+    ],
+    ref:'标准 2.3.1 压力加油操作程序；加油过程异常处置要求'
+  },
+  {
+    name:'到量关阀顺序',
+    type:'single',
+    scene:'stop',
+    item:'stop',
+    text:'加油量达到目标值后的关阀顺序是：',
+    opts:[
+      {t:'先关闭加油车出口阀停止供油，再关闭飞机加油活门，确认流量指示归零', ok:true,
+       why:'先断源再关末端，避免胶管内残留压力；确认流量归零才能进入泄压步骤。'},
+      {t:'先关飞机活门，再关出口阀', ok:false,
+       why:'先关末端会使胶管憋压，出口阀关闭瞬间产生压力冲击。'},
+      {t:'直接拔下接头，靠接头自封阀切断油流', ok:false,
+       why:'带压拔接头会造成油品喷溅，且损伤自封阀。'},
+      {t:'保持出口阀开启，缓慢拔接头泄压', ok:false, why:'带压拆卸是严重违章，会造成跑油。'}
+    ],
+    ref:'标准 2.3.1 压力加油操作程序；带压拆装禁止性要求'
+  },
+  {
+    name:'泄压确认',
+    type:'single',
+    scene:'relief',
+    item:'relief',
+    text:'拆卸接头前的泄压操作要求是：',
+    opts:[
+      {t:'打开泄压阀（或按泄压程序）将胶管内压力泄至零，目视压力表指示为 0 后再拆', ok:true,
+       why:'必须以压力表归零为判据，不能凭手感或时间估计。'},
+      {t:'听到泄压声即可拆卸', ok:false, why:'泄压声停止不代表压力归零，残余压力仍可能弹出接头。'},
+      {t:'缓慢松开接头让压力自行泄出', ok:false, why:'靠松接头泄压会使油品喷溅到人和地面。'},
+      {t:'压力不高时可直接拆卸', ok:false, why:'任何残余压力下拆卸都属违章。'}
+    ],
+    ref:'标准 2.3.1 压力加油操作程序；接头拆卸安全要求'
+  },
+  {
+    name:'拆卸接头与盖板复位',
+    type:'single',
+    scene:'disc',
+    item:'disc',
+    text:'拆卸接头的正确操作是：',
+    opts:[
+      {t:'扳动手柄解锁，平稳垂直拔出接头，立即盖好加油口盖板并扣紧', ok:true,
+       why:'垂直拔出避免密封圈偏磨；随即盖板复位，防止外来物和雨水进入油箱。'},
+      {t:'拆下接头后先放地上，等其他工作做完再盖盖板', ok:false,
+       why:'敞口期间异物、雨水会进入油箱，且接头落地会污染密封面。'},
+      {t:'斜向拉出接头，省力', ok:false, why:'斜拉会损伤适配器和密封圈。'},
+      {t:'盖板不扣紧，留缝便于下次作业', ok:false, why:'盖板未扣紧属遗留隐患，飞行中可能被吸开或渗水。'}
+    ],
+    ref:'标准 2.3.1 压力加油操作程序；加油口盖板复位要求'
+  },
+  {
+    name:'拆除接地线',
+    type:'single',
+    scene:'ungnd',
+    item:'ungnd',
+    text:'作业结束拆除接地线的顺序与做法是：',
+    opts:[
+      {t:'先拆飞机端夹头，再拆加油车端，收线时盘绕整齐、检查夹头完好', ok:true,
+       why:'与连接顺序相反：先解除与飞机的连接，最后解除车体接地，全程保持车体接地状态。'},
+      {t:'先拆车端，再拆飞机端', ok:false, why:'先拆车端会使车体失去接地，在拆飞机端时可能产生电位差。'},
+      {t:'直接拽线取下，快速收工', ok:false, why:'拽线会拉断芯线或损伤夹头，造成下次接地不良。'},
+      {t:'接地线可留在飞机上，由机务处理', ok:false, why:'接地线属加油车装备，必须由加油员收回并检查。'}
+    ],
+    ref:'GB 13348 液体石油产品静电安全规程；标准 2.3.1 压力加油操作程序'
+  },
+  {
+    name:'撤轮挡与现场清理',
+    type:'multi',
+    scene:'clear',
+    item:'clear',
+    text:'撤离前须完成的现场工作包括（多选）：',
+    opts:[
+      {t:'撤除轮挡并清点归位', ok:true, why:'轮挡遗留机坪会形成外来物（FOD），可能被吸入发动机。'},
+      {t:'检查作业区域地面无油污、无滴漏', ok:true, why:'油污会造成滑倒和火灾隐患，发现渗漏须处理并报告。'},
+      {t:'清点工具、抹布等物品，确认无遗留', ok:true, why:'工具遗留机坪或飞机上是严重不安全事件。'},
+      {t:'油污可用沙土覆盖后直接离开', ok:false, why:'油污须清除并按规定处理，覆盖不处理仍属隐患。'},
+      {t:'检查胶管接头自封阀无渗漏', ok:true, why:'接头自封阀渗漏会在行车途中滴油，必须确认。'}
+    ],
+    ref:'标准 2.3.1 压力加油操作程序；机坪 FOD 防范要求'
+  },
+  {
+    name:'填写加油记录与签认',
+    type:'single',
+    scene:'rec',
+    item:'rec',
+    text:'加油记录的填写要求是：',
+    opts:[
+      {t:'当场填写实际加油量、油温、起止时间、车号，与机组（或机务）双方签字确认', ok:true,
+       why:'实际加油量以加油车计量为准，须当场双签，事后无法追溯。'},
+      {t:'收工后统一回站里补填', ok:false, why:'补填易出错且失去现场确认效力，属记录管理不符合项。'},
+      {t:'只填加油量，其他项目由系统自动生成', ok:false, why:'油温、时间等是计量与追溯的必要要素，须现场记录。'},
+      {t:'数量以飞机油量表为准，不必填加油车读数', ok:false, why:'飞机油量表精度低于加油车计量装置，交接以加油车计量为准。'}
+    ],
+    ref:'标准 2.3.1 压力加油操作程序；油品交接计量与记录管理要求'
+  }
+];
+
+/* ================= 渲染 ================= */
+
+function curStep(){ return STEPS[S.i]; }
+
+function render(){
+  var st=curStep();
+  document.getElementById('qidx').textContent='第 '+(S.i+1)+' 步 / '+STEPS.length+' 步';
+  document.getElementById('qname').textContent=st.name;
+  document.getElementById('qtext').innerHTML=st.text;
+  var fb=document.getElementById('fb');
+  fb.className='fb'; fb.innerHTML='';
+  sceneSet(st);
+
+  var box=document.getElementById('opts');
+  box.innerHTML='';
+  S.sel=[];
+  document.getElementById('next').disabled = !S.locked;
+
+  if(st.type==='single'||st.type==='multi'||st.type==='ppe'){
+    var opts=shuffle(st.opts);
+    st._opts=opts;
+    opts.forEach(function(o,idx){
+      var d=document.createElement('div');
+      d.className='opt';
+      d.innerHTML='<span class="k">'+String.fromCharCode(65+idx)+'</span><span>'+o.t+'</span>';
+      d.onclick=function(){ pickOpt(idx); };
+      box.appendChild(d);
+    });
+    document.getElementById('tip').textContent = st.type==='single' ? '单选，点击选项即判分' : '多选，选好后点“提交作答”';
+    if(st.type!=='single'){
+      var b=document.createElement('button');
+      b.className='primary'; b.id='submitBtn'; b.textContent='提交作答';
+      b.style.marginTop='12px'; b.style.alignSelf='flex-start';
+      b.onclick=function(){ submitMulti(); };
+      box.appendChild(b);
+    }
+  }
+  if(st.type==='game'){ renderGame(); document.getElementById('tip').textContent='拖动滑块控制流速，接近目标量时减速并点击“停止加油”'; }
+  renderLog(); renderScore();
+}
+
+function pickOpt(idx){
+  if(S.locked) return;
+  var st=curStep();
+  S.sel=[idx];
+  grade();
+}
+
+function submitMulti(){
+  if(S.locked) return;
+  var st=curStep();
+  if(!S.sel.length){ document.getElementById('tip').textContent='请至少选择一项'; return; }
+  grade();
+}
+
+function grade(){
+  var st=curStep();
+  S.locked=true;
+  var opts=st._opts;
+  var nodes=document.querySelectorAll('#opts .opt');
+  var rightCnt=0, hit=0, miss=0;
+  opts.forEach(function(o){ if(o.ok) rightCnt++; });
+
+  opts.forEach(function(o,i){
+    var chosen = S.sel.indexOf(i)>=0;
+    nodes[i].classList.add('lock');
+    nodes[i].onclick=null;
+    if(o.ok){ nodes[i].classList.add('right'); if(chosen) hit++; else miss++; }
+    else if(chosen){ nodes[i].classList.add('wrong'); }
+  });
+
+  var ratio, msg;
+  if(st.type==='single'){
+    ratio = opts[S.sel[0]].ok ? 1 : 0;
+    msg = opts[S.sel[0]].ok ? '选择正确。' : '选择错误。';
+  }else{
+    var wrong = S.sel.length - hit;
+    ratio = Math.max(0, (hit - wrong) / rightCnt);
+    msg = '选对 '+hit+' 项，漏选 '+miss+' 项'+(wrong>0?('，误选 '+wrong+' 项'):'')+'。';
+  }
+  award(st.item, ratio, msg);
+
+  var fb=document.getElementById('fb');
+  var cls = ratio>=0.999 ? 'good' : (ratio>0 ? 'mid' : 'bad');
+  var h='<span class="pts">'+S.got[st.item]+' / '+ITEMS[st.item].max+'</span>';
+  h+='<b>'+msg+'</b><br>';
+  h+= opts.filter(function(o){return o.ok;}).map(function(o){return '· '+o.t+'　'+o.why;}).join('<br>');
+  fb.className='fb show '+cls;
+  fb.innerHTML=h;
+
+  document.getElementById('next').disabled=false;
+  document.getElementById('tip').textContent='已判分，可进入下一步';
+  renderScore();
+}
+
+/* ================= 游戏 ================= */
+
+function renderGame(){
+  var box=document.getElementById('opts');
+  box.innerHTML='';
+  G={flow:0, vol:0, p:0, running:false, timer:null, overT:0, lowT:0, maxFlow:0, ended:false};
+
+  var w=document.createElement('div');
+  w.className='gwrap';
+  w.innerHTML=''
+   +'<div class="grow"><div><div class="glab">当前加油量</div>'
+   +'<div class="gnum"><span id="gv">0</span><small>L</small></div></div>'
+   +'<div style="margin-left:auto;text-align:right"><div class="glab">目标加油量</div>'
+   +'<div class="gnum" style="font-size:24px;color:#3d4d5e">'+fmt(RUN.target)+'<small>L</small></div></div></div>'
+   +'<div class="gbar"><i id="gbar"></i><span class="mk" id="gmk" style="left:100%"></span></div>'
+   +'<div class="gline"><span>0</span><span id="gleft">剩余 '+fmt(RUN.target)+' L</span></div>'
+   +'<input type="range" class="slider" id="gsl" min="0" max="1600" step="20" value="0">'
+   +'<div class="gstat">'
+   +'<span>流速 <b id="gflow">0</b> L/min</span>'
+   +'<span>压力 <b id="gpress">0.00</b> MPa</span>'
+   +'<span id="gstate" style="color:#7d8a99">未开始</span></div>'
+   +'<div class="gops"><button id="gstart" class="primary">开始加油</button>'
+   +'<button id="gstop" disabled>停止加油</button></div>';
+  box.appendChild(w);
+
+  document.getElementById('gsl').oninput=function(){
+    G.flow=parseInt(this.value,10);
+    if(G.flow>G.maxFlow) G.maxFlow=G.flow;
+    G.p=0.16+G.flow/1600*0.28;
+    updateGameUI();
+  };
+  document.getElementById('gstart').onclick=gameStart;
+  document.getElementById('gstop').onclick=gameStopByUser;
+}
+
+function updateGameUI(){
+  var pct=Math.min(100, G.vol/RUN.target*100);
+  document.getElementById('gv').textContent=fmt(Math.round(G.vol));
+  document.getElementById('gbar').style.width=pct+'%';
+  document.getElementById('gleft').textContent='剩余 '+fmt(Math.max(0,Math.round(RUN.target-G.vol)))+' L';
+  document.getElementById('gflow').textContent=G.flow;
+  var pe=document.getElementById('gpress');
+  pe.textContent=G.p.toFixed(2);
+  pe.style.color = G.p>0.40 ? '#b33a2b' : (G.p<0.25 && G.flow>0 ? '#a86d0c' : '#1a7a52');
+  var el=document.getElementById('pVol'); if(el) el.textContent=fmt(Math.round(G.vol));
+  var et=document.getElementById('pTgt'); if(et) et.textContent='/ '+fmt(RUN.target)+' L';
+  var eb=document.getElementById('pBar'); if(eb) eb.setAttribute('width', 230*pct/100);
+  var ef=document.getElementById('pFlow'); if(ef) ef.textContent=G.flow+' L/min';
+  var ep=document.getElementById('pPress'); if(ep){ ep.textContent=G.p.toFixed(2)+' MPa'; ep.setAttribute('fill', G.p>0.40?'#ff8f7a':'#9cf0c4'); }
+}
+
+function gameStart(){
+  if(G.running||G.ended) return;
+  G.running=true;
+  document.getElementById('gstart').disabled=true;
+  document.getElementById('gstop').disabled=false;
+  document.getElementById('gstate').textContent='加油中';
+  document.getElementById('gstate').style.color='#1a7a52';
+  G.timer=setInterval(gameTick,100);
+}
+
+function gameTick(){
+  if(!G.running) return;
+  G.vol += G.flow/1600*32;
+  G.p = 0.16+G.flow/1600*0.28;
+  if(G.p>0.40) G.overT+=0.1;
+  if(G.flow>0 && G.p<0.25) G.lowT+=0.1;
+  updateGameUI();
+  if(G.vol>=RUN.target+220){ G.vol=RUN.target+220; gameStop(true); }
+}
+
+function gameStopByUser(){
+  if(!G.running) return;
+  gameStop(false);
+}
+
+function gameStop(over){
+  if(!G.running) return;
+  G.running=false; G.ended=true;
+  clearInterval(G.timer);
+  document.getElementById('gstart').disabled=true;
+  document.getElementById('gstop').disabled=true;
+  document.getElementById('gsl').disabled=true;
+  document.getElementById('gstate').textContent = over?'超量':'已停止';
+  document.getElementById('gstate').style.color = over?'#b33a2b':'#2b5f8a';
+  document.getElementById('pVol').textContent=fmt(Math.round(G.vol));
+
+  var dev=G.vol-RUN.target;
+  var qtyRatio, qtyNote;
+  if(dev>220){
+    qtyRatio=0; qtyNote='超出目标 '+fmt(Math.round(dev))+' L，超量加油。';
+    majorAdd('超量加油 '+fmt(Math.round(dev))+' L（目标 '+fmt(RUN.target)+' L，实际 '+fmt(Math.round(G.vol))+' L）');
+  }else if(Math.abs(dev)<=40){ qtyRatio=1; qtyNote='实际 '+fmt(Math.round(G.vol))+' L（目标 '+fmt(RUN.target)+' L），偏差 '+Math.round(Math.abs(dev))+' L，控制准确。'; }
+  else if(Math.abs(dev)<=100){ qtyRatio=0.7; qtyNote='实际 '+fmt(Math.round(G.vol))+' L（目标 '+fmt(RUN.target)+' L），偏差 '+Math.round(Math.abs(dev))+' L。'; }
+  else if(Math.abs(dev)<=200){ qtyRatio=0.4; qtyNote='实际 '+fmt(Math.round(G.vol))+' L（目标 '+fmt(RUN.target)+' L），偏差 '+Math.round(Math.abs(dev))+' L，偏大。'; }
+  else { qtyRatio=0; qtyNote='实际 '+fmt(Math.round(G.vol))+' L（目标 '+fmt(RUN.target)+' L），偏差 '+Math.round(Math.abs(dev))+' L，严重偏离。'; }
+  award('qty', qtyRatio, qtyNote);
+
+  var prRatio, prNote;
+  if(G.maxFlow<300){ prRatio=0; prNote='全程未建立有效加油压力（最大流速 '+G.maxFlow+' L/min）。'; }
+  else if(G.overT<=1.5){ prRatio=1; prNote='超压累计 '+G.overT.toFixed(1)+' s，压力全程控制在 0.25~0.40 MPa 范围内。'; }
+  else if(G.overT<=4){ prRatio=0.6; prNote='超压累计 '+G.overT.toFixed(1)+' s，压力短时超过 0.40 MPa。'; }
+  else { prRatio=0.3; prNote='超压累计 '+G.overT.toFixed(1)+' s，长时间超过 0.40 MPa，存在接头脱开与油箱超压风险。'; }
+  if(G.overT>4) majorAdd('加油压力长时间超限 '+G.overT.toFixed(1)+' s');
+  award('press', prRatio, prNote);
+
+  S.locked=true;
+  var fb=document.getElementById('fb');
+  var okAll = (qtyRatio>=0.999 && prRatio>=0.999);
+  fb.className='fb show '+(okAll?'good':(qtyRatio>0?'mid':'bad'));
+  fb.innerHTML='<b>本步结算</b><br>'+qtyNote+'<br>'+prNote;
+  document.getElementById('next').disabled=false;
+  document.getElementById('tip').textContent='已判分，可进入下一步';
+  renderScore();
+}
+
+/* ================= 流程控制 ================= */
+
+document.getElementById('next').onclick=function(){
+  if(!S.locked) return;
+  if(S.i>=STEPS.length-1){ finish(); return; }
+  S.i++; S.locked=false; render();
+};
+document.getElementById('prev').onclick=function(){
+  if(S.i>0){ S.i--; S.locked=!!S.got[STEPS[S.i].item] || S.stepDone; render(); }
+};
+
+function finish(){
+  S.done=true;
+  var t=total();
+  var groups={};
+  for(var k in ITEMS){
+    var it=ITEMS[k];
+    if(!groups[it.g]) groups[it.g]={got:0,max:0};
+    groups[it.g].max+=it.max;
+    groups[it.g].got += (S.got[k]||0);
+  }
+  var rows='';
+  var order=['一、准备与器具','二、安全确认','三、核心操作','四、收尾与记录'];
+  order.forEach(function(g){
+    var G2=groups[g]; if(!G2) return;
+    rows+='<tr class="grp"><td colspan="2">'+g+'</td><td class="r">'+Math.round(G2.got*10)/10+' / '+G2.max+'</td></tr>';
+    for(var k in ITEMS){
+      if(ITEMS[k].g!==g) continue;
+      var lg=null;
+      for(var j=0;j<S.logs.length;j++){ if(S.logs[j].id===k) lg=S.logs[j]; }
+      rows+='<tr><td style="width:38%">'+ITEMS[k].name+'</td><td style="color:#7d8a99;font-size:13.5px">'
+        +(lg?lg.note:'未作答')+'</td><td class="r">'+(S.got[k]||0)+' / '+ITEMS[k].max+'</td></tr>';
+    }
+  });
+
+  var pass = t>=60;
+  var html=''
+   +'<div class="rep"><h2>操作技能考核成绩单</h2>'
+   +'<div class="sub">压力加油作业 · '+RUN.ac+'（'+RUN.reg+'）· 目标加油量 '+fmt(RUN.target)+' L · 环境温度 '+RUN.envT+' ℃ · 油温 '+RUN.oilT+' ℃</div>'
+   +'<div class="bigscore"><span class="v">'+t+'</span><span class="u">/ 100 分</span>'
+   +'<span class="'+(pass?'tagpass':'tagfail')+'">'+(pass?'合格':'不合格')+'</span></div>'
+   +(S.major.length?('<div class="mjbox"><b>关键失误（'+S.major.length+' 项）</b>'+S.major.map(function(m){return '· '+m;}).join('<br>')+'</div>'):'')
+   +'<table class="tbl"><tr><th>评分项</th><th>判定依据</th><th style="text-align:right">得分</th></tr>'+rows+'</table>'
+   +'<div style="margin-top:20px;font-size:13.5px;color:#7d8a99">判定依据：《航空油料员国家职业标准（2026 年版）》2.3.1 压力加油作业（A）；作业细节以本单位加注作业规程为准。合格线 60 分。</div>'
+   +'<div style="margin-top:18px"><button class="primary" onclick="location.reload()">重新练习</button></div></div>';
+
+  var main=document.querySelector('.main');
+  main.innerHTML='<div style="flex:1">'+html+'</div>';
+  document.querySelector('.ftr').style.display='none';
+  window.scrollTo(0,0);
+}
+
+/* ================= 启动 ================= */
+render();
+</script>
+</body>
+</html>
