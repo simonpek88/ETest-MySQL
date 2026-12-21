@@ -11,6 +11,7 @@ import numpy as np
 import commFunc
 from app.services.ai_http import make_cached_openai_client, make_openai_client
 from app.services.ai_local import get_local_config, local_server_available
+from app.services.rag_client import displaySource
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +29,7 @@ def _is_param_question(question):
 
 
 _RAG_WEIGHT_DEFAULTS = {
-    "self": 1.0, "DKZX": 0.85, "GSTX": 0.75, "GJBZ": 0.70, "other": 0.40,
+    "self": 1.0, "DKZX": 0.85, "GSTX": 0.75, "GJBZ": 0.70, "other": 0.0,
 }
 _RAG_SOURCE_CODES = ("BJ", "TJ", "WQ", "ZKS", "DKZX", "GSTX", "GJBZ")
 _RAG_FIXED_CODES = ("DKZX", "GSTX", "GJBZ")
@@ -613,7 +614,7 @@ def _local_rag_context(question, topK=8, queries=None, refine=False,
         section = " / ".join(x for x in (version and f"v{version}", clause and f"§{clause}") if x) or "正文"
         ref_id = str(item.get("evidence_id", ""))
         text = str(item.get("text", ""))
-        block = f"[{rank}] 来源：{item.get('source', '本地知识库')} / {section}（引用号 {ref_id}）\n{text}"
+        block = f"[{rank}] 来源：{displaySource(item.get('source', '本地知识库'))} / {section}（引用号 {ref_id}）\n{text}"
         if used + len(block) > max_context_chars:
             break
         contextLines.append(block)

@@ -7,6 +7,7 @@
 import hashlib
 import json
 import re
+from functools import lru_cache
 
 from app.db import session
 from commFunc import execute_sql, execute_sql_and_commit
@@ -257,13 +258,14 @@ def add_manual_gap(station, chapter, point, content="", clause=""):
         "SELECT ID, point, point_hash FROM knowledge_gaps WHERE station=%s AND chapter=%s AND source='manual'",
         (station or "", chapter or ""),
     )
+    newStatus = "已补充" if content else "待补充"
     for row in rows:
         if str(row[2] or "") == point_hash or _norm_point(row[1]) == _norm_point(point):
             if content:
                 execute_sql_and_commit(
                     conn, cur,
-                    "UPDATE knowledge_gaps SET content=%s, status='已补充' WHERE ID=%s",
-                    (str(content).strip(), row[0]),
+                    "UPDATE knowledge_gaps SET content=%s, status=%s WHERE ID=%s",
+                    (str(content).strip(), newStatus, row[0]),
                 )
             return int(row[0])
     execute_sql_and_commit(
@@ -271,7 +273,7 @@ def add_manual_gap(station, chapter, point, content="", clause=""):
         "INSERT INTO knowledge_gaps (station, source, chapter, point, point_hash, clause, content, status, source_qids) "
         "VALUES (%s, 'manual', %s, %s, %s, %s, %s, %s, '')",
         (station or "", chapter or "", point, point_hash, str(clause or "").strip(),
-         str(content or "").strip(), "已补充" if content else "待补充"),
+         str(content or "").strip(), newStatus),
     )
     new_id = execute_sql(cur, "SELECT LAST_INSERT_ID()", ())
     return int(new_id[0][0]) if new_id else 0
@@ -303,21 +305,95 @@ def get_gap(gap_id):
     return rows[0] if rows else None
 
 
-def save_gap_content(gap_id, content):
-    """保存管理员填写的知识点正文；content 非空时自动置为已补充。"""
+_DUP_CHECK_PROMPT = (
+    "你是知识库去重审核员。判断【待补知识点】是否已被【现有条款】完整覆盖。\n"
+    "完整覆盖指：现有条款已包含待补知识点的全部关键结论、数值、操作步骤或条件，"
+    "不需要额外补充即可回答该问题。\n"
+    "仅有相关对象或同类参数但不含所问具体结论/数值，不算覆盖。\n"
+    "只输出一个字：是 或 否。不要解释。"
+)
+
+
+@lru_cache(maxsize=4)
+def _cachedTyqwKey():
+    """查重专用：缓存通义千问密钥解密结果，避免每次保存都查库解密。"""
+    from commFunc import getEncryptKeys
+    return getEncryptKeys("tyqw")
+
+
+def checkGapDuplicate(station, point, content):
+    """判断待补知识点是否已被本站知识库条款完整覆盖。
+
+    返回 (是否重复, 原因)。检索/模型异常时返回 (False, 原因)，不阻断保存。
+    """
+    try:
+        from app.services.rag_client import retrieve_context
+        from app.ui.rag_settings import get_practice_weights
+        from app.services.ai_http import make_cached_openai_client
+
+        weights = get_practice_weights(station)
+        _context, refs = retrieve_context(str(point or ""), top_k=5, weights=weights)
+        evidence = [r for r in refs if str(r.get("layer", "")) == "evidence"][:3]
+        if not evidence:
+            return False, "无现成条款可比对"
+
+        clauses = "\n\n".join(
+            f"[{i}] 条款{r.get('clause', '')}：{r.get('text', '')[:600]}"
+            for i, r in enumerate(evidence, 1)
+        )
+        userText = (
+            f"【待补知识点】\n问题：{str(point or '')[:300]}\n"
+            f"补充内容：{str(content or '')[:2000]}\n\n"
+            f"【现有条款】\n{clauses}"
+        )
+        client = make_cached_openai_client(
+            api_key=_cachedTyqwKey(),
+            base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+        )
+        resp = client.chat.completions.create(
+            model="qwen-plus",
+            messages=[
+                {"role": "system", "content": _DUP_CHECK_PROMPT},
+                {"role": "user", "content": userText},
+            ],
+            temperature=0.0, max_tokens=8, stream=False,
+        )
+        answer = str(resp.choices[0].message.content or "").strip()
+        return ("是" in answer[:4]), (answer[:20] or "空回答")
+    except Exception as exc:
+        return False, f"查重未执行：{type(exc).__name__}"
+
+
+def save_gap_content(gap_id, content, autoCheck=False):
+    """保存管理员填写的知识点正文；content 非空时自动置为已补充。
+
+    autoCheck=True 时先查重，已被现有条款覆盖则标为「重复待删」，不进导出。
+    返回 (状态, 查重说明)。
+    """
     conn, cur = session()
     content = str(content or "").strip()
     status = "已补充" if content else "待补充"
+    note = ""
+    if content and autoCheck:
+        rows = execute_sql(
+            cur, "SELECT station, point FROM knowledge_gaps WHERE ID=%s", (gap_id,)
+        )
+        if rows:
+            duplicated, reason = checkGapDuplicate(rows[0][0], rows[0][1], content)
+            if duplicated:
+                status = "重复待删"
+                note = f"自动查重判定已被现有条款覆盖（{reason}），已标记重复待删，不会进入知识库"
     execute_sql_and_commit(
         conn, cur,
         "UPDATE knowledge_gaps SET content=%s, status=%s WHERE ID=%s",
         (content, status, gap_id),
     )
     from app.services.qa_log import mark_qa_gap_resolved, mark_qa_gap_unresolved
-    if status == "已补充":
+    if status in ("已补充", "重复待删"):
         mark_qa_gap_resolved(gap_id)
     else:
         mark_qa_gap_unresolved(gap_id)
+    return status, note
 
 
 def set_gap_status(gap_id, status):
@@ -329,18 +405,68 @@ def set_gap_status(gap_id, status):
     )
 
 
+def delete_gap(gap_id):
+    """删除误登记/重复的知识缺口，清理关联表与问答日志的失效引用。"""
+    conn, cur = session()
+    gap_id = int(gap_id or 0)
+    execute_sql_and_commit(conn, cur, "DELETE FROM gap_questions WHERE gap_id=%s", (gap_id,))
+    execute_sql_and_commit(conn, cur, "DELETE FROM knowledge_gaps WHERE ID=%s", (gap_id,))
+    execute_sql_and_commit(
+        conn, cur,
+        "UPDATE qa_log SET gap_id=0, resolved=0, candidate_reason='' WHERE gap_id=%s",
+        (gap_id,),
+    )
+
+
+def save_gap_chapter(gap_id, chapter):
+    """审核人为问答发现的缺口补填章节；章节为空的内容不会导出到知识库。
+
+    返回 (成功, 提示)：目标章节下已有同站同来源同问题时拒绝，避免撞唯一键。
+    """
+    conn, cur = session()
+    chapter = str(chapter or "").strip()
+    rows = execute_sql(
+        cur,
+        "SELECT station, source, point FROM knowledge_gaps WHERE ID=%s",
+        (gap_id,),
+    )
+    if not rows:
+        return False, "缺口不存在"
+    station, source, point = rows[0]
+    dup = execute_sql(
+        cur,
+        "SELECT ID FROM knowledge_gaps WHERE station=%s AND source=%s AND chapter=%s "
+        "AND point=%s AND ID<>%s LIMIT 1",
+        (station, source, chapter, point, gap_id),
+    )
+    if dup:
+        return False, f"目标章节下已有相同问题（ID={dup[0][0]}），请合并处理"
+    execute_sql_and_commit(
+        conn, cur,
+        "UPDATE knowledge_gaps SET chapter=%s WHERE ID=%s",
+        (chapter, gap_id),
+    )
+    return True, ""
+
+
 MIN_EXPORT_CONTENT_LEN = 20
 
 
 def export_gaps_by_station(station):
-    """取某站室已补充的知识点，按章节分组，供 build_index --docs 导出。"""
+    """取某站室已补充的知识点，按章节分组，供页面入库快照使用。"""
+    rows = export_gaps_with_id(station)
+    return [(r[1], r[2], r[3], r[4]) for r in rows]
+
+
+def export_gaps_with_id(station):
+    """导出用：带 ID，供 --docs 查重后回写状态。"""
     ensure_knowledge_gaps_table()
     conn, cur = session()
     return execute_sql(
         cur,
-        "SELECT chapter, point, content, clause FROM knowledge_gaps "
+        "SELECT ID, chapter, point, content, clause FROM knowledge_gaps "
         "WHERE station=%s AND status='已补充' AND content IS NOT NULL "
-        "AND chapter<>'' AND CHAR_LENGTH(TRIM(content))>=%s "
+        "AND CHAR_LENGTH(TRIM(content))>=%s "
         "ORDER BY (chapter='' OR chapter IS NULL), chapter, ID",
         (station, MIN_EXPORT_CONTENT_LEN),
     )

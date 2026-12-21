@@ -5,6 +5,8 @@
 服务不可用时返回空结果，由调用方降级为无背景材料的 AI 解析。
 """
 import logging
+import re
+import time
 
 import httpx
 
@@ -13,6 +15,62 @@ TIMEOUT = 15.0
 MAX_CONTEXT_CHARS = 4000
 
 logger = logging.getLogger(__name__)
+
+# 展示层：来源代码 → 中文名。以 /v1/sources 的 name 为准，新增站室自动生效；
+# 服务不可用时回退内置表。底层索引 source、权重 key、evidence_id 均不受影响。
+_FALLBACK_SOURCE_NAMES = {
+    "BJ": "北京站", "TJ": "天津站", "WQ": "武清站", "ZKS": "总控室",
+    "DKZX": "调控中心", "GSTX": "公司体系", "GJBZ": "国家标准",
+}
+_sourceNamesCache = {"names": None, "ts": 0.0, "degraded": False}
+_SOURCE_NAME_TTL = 300.0
+_SOURCE_NAME_FALLBACK_TTL = 60.0  # 服务不可用时短缓存，避免逐条引用都阻塞 3 秒
+_EVIDENCE_CODE_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2,6})-(\d{3,6})(?!\d)")
+
+
+def getSourceDisplayNames():
+    """返回 {来源代码: 中文名}；动态拉取 /v1/sources，失败回退内置表。"""
+    now = time.monotonic()
+    cached = _sourceNamesCache["names"]
+    if cached is not None:
+        ttl = _SOURCE_NAME_FALLBACK_TTL if _sourceNamesCache["degraded"] else _SOURCE_NAME_TTL
+        if now - _sourceNamesCache["ts"] < ttl:
+            return cached
+    try:
+        resp = httpx.get(f"{RAG_URL}/v1/sources", timeout=3, trust_env=False)
+        resp.raise_for_status()
+        names = {
+            item["code"]: item["name"]
+            for item in resp.json().get("sources", [])
+            if item.get("code") and item.get("name")
+        }
+        if names:
+            _sourceNamesCache["names"] = names
+            _sourceNamesCache["ts"] = now
+            _sourceNamesCache["degraded"] = False
+            return names
+    except Exception:
+        logger.debug("拉取来源显示名失败，使用内置表", exc_info=True)
+    fallback = dict(_FALLBACK_SOURCE_NAMES)
+    _sourceNamesCache["names"] = fallback
+    _sourceNamesCache["ts"] = now
+    _sourceNamesCache["degraded"] = True
+    return fallback
+
+
+def displaySource(code):
+    """来源代码 → 中文显示名；未知代码原样返回。"""
+    key = str(code or "")
+    return getSourceDisplayNames().get(key, key)
+
+
+def displayifyText(text):
+    """展示层替换：TJ-1235 → 天津站-1235；只作用于显示字符串，不改原文。"""
+    names = getSourceDisplayNames()
+    return _EVIDENCE_CODE_RE.sub(
+        lambda m: f"{names[m.group(1)]}-{m.group(2)}" if m.group(1) in names else m.group(0),
+        str(text or ""),
+    )
 
 
 def _is_supplement_result(item):
@@ -89,7 +147,7 @@ def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
     lines = []
     used = 0
     for i, item in enumerate(results, 1):
-        source = item.get("source", "未知来源")
+        source = displaySource(item.get("source", "未知来源"))
         version = item.get("version", "")
         clause = item.get("clause", "")
         ref_id = item.get("evidence_id", "")

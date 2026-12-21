@@ -18,10 +18,10 @@ from commFunc import execute_sql, execute_sql_and_commit
 # (键, 页面显示名, rag_config 参数名, 默认值)
 WEIGHT_ITEMS = [
     ("self", "本站", "权重_本站", 1.0),
-    ("DKZX", "调控中心体系（DKZX）", "权重_DKZX", 0.85),
-    ("GSTX", "公司体系（GSTX）", "权重_GSTX", 0.75),
-    ("GJBZ", "国家标准（GJBZ）", "权重_GJBZ", 0.7),
-    ("other", "其他站室", "权重_其他站室", 0.4),
+    ("DKZX", "调控中心体系", "权重_DKZX", 0.85),
+    ("GSTX", "公司体系", "权重_GSTX", 0.75),
+    ("GJBZ", "国家标准", "权重_GJBZ", 0.7),
+    ("other", "其他站室", "权重_其他站室", 0.0),
 ]
 # 站室名与来源名不一致时的别名
 STATION_CODE_ALIAS = {"调控中心": "DKZX"}
@@ -184,9 +184,9 @@ def page_rag_settings():
             continue
         if key == "self":
             if is_center:
-                shown = "本站（调控中心体系 DKZX）"
+                shown = "本站（调控中心体系）"
             elif self_code:
-                shown = f"本站（{source_name.get(self_code, self_code)} {self_code}）"
+                shown = f"本站（{source_name.get(self_code, self_code)}）"
             else:
                 shown = "本站（未匹配到本站来源，暂按其他站室处理）"
         else:
@@ -214,7 +214,7 @@ def page_rag_settings():
 
     expanded = expand_weights(station, current, sources)
     preview = "  ".join(
-        f"{source_name.get(code, code)}({code})={value:.2f}"
+        f"{source_name.get(code, code)}={value:.2f}"
         for code, value in expanded.items()
     )
     st.caption("生效权重预览（保存后生效）：" + preview)

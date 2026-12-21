@@ -14,6 +14,7 @@ from pathlib import Path
 from app.db import session
 from app.services.ai_http import make_cached_openai_client, make_openai_client
 from app.services.ai_local import get_local_config, local_server_available, strip_think
+from app.services.rag_client import displaySource
 from commFunc import (
     _normalizeEnum,
     _toText,
@@ -168,6 +169,9 @@ def _is_evidence_reference(ref):
     if not clause or clause.startswith("知识点"):
         return False
     return bool(_extract_clause_no(clause))
+
+
+is_evidence_reference = _is_evidence_reference
 
 
 def _norm_basis_text(s):
@@ -368,7 +372,7 @@ def render_option_analysis_markdown(result, qType, options):
             lines.append("**依据**")
             for i, b in enumerate(basis):
                 if isinstance(b, dict):
-                    lines.append(f"- [{i}] {b.get('text', '')}（{b.get('source', '')}）")
+                    lines.append(f"- [{i}] {b.get('text', '')}（{displaySource(b.get('source', ''))}）")
     elif "判断" in str(qType or "") and (error_span or correct_form):
         lines.append("**逐项解析**")
         if error_span:

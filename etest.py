@@ -30,7 +30,12 @@ from app.services.ai_judge import (
 from app.services.ai_mode import is_local_mode
 from app.services.auto_audit import _build_eval_q, judge_rag_hit
 from app.services.knowledge_gap import upsert_gap
-from app.services.rag_client import is_supplement_result, retrieve_for_practice
+from app.services.rag_client import (
+    displaySource,
+    displayifyText,
+    is_supplement_result,
+    retrieve_for_practice,
+)
 from app.state import K
 from app.ui.account import changePassword, resetPassword
 from app.ui.common import (
@@ -664,7 +669,9 @@ def exam(row):
         with col2:
             if canManageAnalysis:
                 with st.container(horizontal=True):
-                    buttonDelAnalysis = st.button("删除本题答案解析")
+                    with st.popover("删除解析", icon=":material/delete:", width="content"):
+                        st.caption("删除后不可恢复。")
+                        buttonDelAnalysis = st.button("确认删除", type="primary", key="kg_del_analysis")
                     buttonEditAnalysis = (
                         st.button("手工修改并强制保存")
                         if sourceTable and sourceID
@@ -867,13 +874,15 @@ def exam(row):
                     else:
                         st.caption(":orange[知识库未命中] 检索条款未能匹配本题，将按未命中流程处理。")
                 missingBasis = bool(analysisResult.get("missing_basis", False))
-                if useRAG and missingBasis and not ragHit and st.session_state[K.userType] in ("admin", "supervisor"):
+                if useRAG and missingBasis and not ragHit and not ragRefs:
+                    st.caption(":gray[知识库无召回内容，可能是检索服务不可用；不登记为知识缺口。]")
+                elif useRAG and missingBasis and not ragHit:
                     try:
                         upsert_gap(
                             st.session_state[K.StationCN], row[9] if len(row) > 9 else "",
                             row[1], row[0],
                         )
-                        st.info(":blue[知识库缺口已登记] 管理员可在「管理 → 知识点补充」中补充该考点材料；不修改本题解析。")
+                        st.info(":blue[知识库缺口已登记] 管理员审核后可在「知识点补充」中补充该考点材料；不修改本题解析。")
                     except Exception:
                         pass
                 elif useRAG and missingBasis and ragHit:
@@ -893,11 +902,11 @@ def exam(row):
                     divider="gray",
                 )
                 optionMd = render_option_analysis_markdown(analysisResult, row[4], option)
-                st.markdown(optionMd if optionMd else analysisText)
+                st.markdown(displayifyText(optionMd if optionMd else analysisText))
                 if ragRefs:
                     with st.expander(f"本次引用的知识库条款（{len(ragRefs)}）", expanded=False):
                         for ref in ragRefs:
-                            header = f"**{ref.get('source', '')}"
+                            header = f"**{displaySource(ref.get('source', ''))}"
                             if ref.get("version"):
                                 header += f" v{ref['version']}"
                             if ref.get("clause"):

@@ -4,6 +4,7 @@
 从 demo.py 拆出，避免正式功能继续堆在 Demo 文件里。
 页面内 session_state key 保持原有命名，避免聊天状态与 CSS 选择器失效。
 """
+import hashlib
 import json
 import os
 import re
@@ -14,8 +15,52 @@ from streamlit_extras.metric_cards import style_metric_cards
 
 import project_rag
 from app.services.ai_mode import is_local_mode
+from app.services.knowledge_gap import upsert_gap
 from app.services.qa_log import log_qa
+from app.services.rag_client import displaySource, displayifyText
 from app.state import K
+
+# 模型自报"目标参数/资料缺失"或"相关参数不等同"的标记，语义级判断，优先于词项匹配
+_GAP_MARKERS = (
+    "资料未给出该目标参数", "资料未给出", "资料中没有明确说明",
+    "不等同于所问参数", "未能获取条款",
+)
+
+
+def answerSaysGap(answer):
+    """模型回答里是否自报目标参数/资料缺失。"""
+    text = str(answer or "")
+    return any(marker in text for marker in _GAP_MARKERS)
+
+
+def gapLevel(references, answer="", error=False):
+    """问答缺口分档：0=已覆盖/服务异常，1=模型自报缺失，2=检索正常但无召回。
+
+    服务不可用时返回 0，不登记缺口——那是基础设施故障，不是业务知识缺失。
+    """
+    if error:
+        return 0
+    if not references:
+        return 2
+    return 1 if answerSaysGap(answer) else 0
+
+
+def registerGap(question, station, references, answer="", error=False):
+    """问答缺依据时自动登记知识缺口；source 与练习解析分开，由审核人把关。"""
+    level = gapLevel(references, answer, error)
+    if level == 0 or not str(question or "").strip():
+        return 0
+    try:
+        qid = "qa:" + hashlib.sha256(str(question).strip().encode("utf-8")).hexdigest()[:16]
+        chapter = ""
+        for ref in references or []:
+            candidate = str(ref.get("chapter", "") or "").strip()
+            if candidate and not candidate.startswith("知识点"):
+                chapter = candidate
+                break
+        return upsert_gap(station, chapter, str(question).strip(), qid, source="knowledge_qa")
+    except Exception:
+        return 0
 
 
 def project_qa_normalize(value):
@@ -165,25 +210,29 @@ def page_knowledge_qa():
         with st.spinner("正在检索本地知识库并调用 Qwen 生成回答..."):
             result = project_rag.local_rag_answer(question, station=station)
         answer = result.get("answer", "")
-        abandoned = bool(result.get("error")) or any(
-            marker in answer for marker in ("资料中没有明确说明", "未能获取条款", "知识库问答调用失败")
-        )
+        references = result.get("references", [])
+        error = bool(result.get("error"))
+        gapId = registerGap(question, station, references, answer, error)
+        abandoned = error or "知识库问答调用失败" in answer or answerSaysGap(answer)
         try:
             log_qa(
                 question, answer,
                 queries=result.get("queries"),
-                references=result.get("references"),
+                references=references,
                 station=station,
                 user=st.session_state.get(K.userName, ""),
                 abandoned=abandoned,
+                gapId=gapId,
             )
         except Exception:
             pass
         st.session_state[K.project_local_messages].append({"role": "user", "content": question})
         st.session_state[K.project_local_messages].append({
             "role": "assistant",
-            "content": result.get("answer", ""),
-            "references": result.get("references", []),
+            "content": answer,
+            "references": references,
+            "gapLevel": gapLevel(references, answer, error),
+            "gapId": gapId,
             "error": result.get("error", False),
         })
         st.rerun()
@@ -192,14 +241,34 @@ def page_knowledge_qa():
         question = str(question or "").strip()
         if not question:
             return
+        station = str(st.session_state.get(K.StationCN, "") or "")
         with st.spinner("正在检索本地知识库并调用本地大模型生成回答，请稍候..."):
             result = project_rag.local_model_rag_answer(question)
+        answer = result.get("answer", "")
+        references = result.get("references", [])
+        error = bool(result.get("error"))
+        gapId = registerGap(question, station, references, answer, error)
+        abandoned = error or "知识库问答调用失败" in answer or answerSaysGap(answer)
+        try:
+            log_qa(
+                question, answer,
+                queries=result.get("queries"),
+                references=references,
+                station=station,
+                user=st.session_state.get(K.userName, ""),
+                abandoned=abandoned,
+                gapId=gapId,
+            )
+        except Exception:
+            pass
         st.session_state[K.project_local_llm_messages].append({"role": "user", "content": question})
         st.session_state[K.project_local_llm_messages].append({
             "role": "assistant",
-            "content": result.get("answer", ""),
-            "references": result.get("references", []),
-            "error": result.get("error", False),
+            "content": answer,
+            "references": references,
+            "gapLevel": gapLevel(references, answer, error),
+            "gapId": gapId,
+            "error": error,
         })
         st.rerun()
 
@@ -292,17 +361,25 @@ def page_knowledge_qa():
 
     for msg in messages:
         with st.chat_message(msg.get("role", "assistant")):
-            st.markdown(msg.get("content", ""))
+            st.markdown(displayifyText(msg.get("content", "")))
+            if msg.get("role") == "assistant" and mode in ("知识库+Qwen", "知识库+本地大模型"):
+                level = msg.get("gapLevel")
+                if level == 1:
+                    st.caption(":orange[知识库材料未覆盖该考点，回答中的参数仅供参考、不等同于所问内容]")
+                elif level == 2:
+                    st.caption(":orange[知识库无相关召回内容，未收录该考点]")
+                if msg.get("gapId"):
+                    st.markdown(":color[已登记知识缺口，管理员审核后可在「知识点补充」中补充材料（ ID=%s ）]{foreground=\"#0B4F9C\"}" % msg["gapId"])
             if msg.get("matched"):
                 st.caption(f"匹配条目：{msg['matched']}")
             if msg.get("sources"):
-                st.caption("来源：" + "；".join(f"`{s}`" for s in msg["sources"]))
+                st.caption("来源：" + "；".join(f"`{displaySource(s)}`" for s in msg["sources"]))
             if msg.get("references"):
                 with st.expander(f"召回依据（{len(msg['references'])}）", expanded=False):
                     scoreLabel = "相关度" if mode in ("知识库+Qwen", "知识库+本地大模型") else "相似度"
                     for ref in msg["references"]:
                         st.markdown(
-                            f"**[{ref['rank']}] {ref['source']} / {ref['section']}** "
+                            f"**[{ref['rank']}] {displaySource(ref['source'])} / {ref['section']}** "
                             f"（{scoreLabel} {ref['score']:.3f}）"
                         )
                         text = ref["text"]

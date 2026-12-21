@@ -40,7 +40,7 @@ RAG_URL = "http://127.0.0.1:8765"
 TIMEOUT = 30.0
 # rag_config 不可用时的兜底权重（北京站生产默认配置）
 DEFAULT_WEIGHTS = {
-    "BJ": 1.0, "TJ": 0.4, "WQ": 0.4, "ZKS": 0.4,
+    "BJ": 1.0, "TJ": 0.0, "WQ": 0.0, "ZKS": 0.0,
     "DKZX": 0.85, "GSTX": 0.75, "GJBZ": 0.7,
 }
 STATION_NAMES = ("北京站", "天津站", "武清站", "总控室", "调控中心")

@@ -202,12 +202,22 @@ def export_manual_analysis(dirs):
             print(f"{dir_name}({station}): 导出 {len(rows)} 条 -> {target}", flush=True)
 
             # 独立导出知识缺口表（已补充的考点），覆盖写入，不追加、不带题干
+            # 导出前逐条查重：已被 SOP 现有条款完整覆盖的标记为「重复待删」，不写入 md
             try:
-                gap_rows = export_gaps_by_station(station)
+                from app.services.knowledge_gap import (
+                    export_gaps_with_id, checkGapDuplicate, set_gap_status,
+                )
+                gap_rows = export_gaps_with_id(station)
                 gap_lines = [f"# {station}知识点补充", ""]
                 gap_section = ""
                 gap_index = 0
-                for chapter, _point, content, clause in gap_rows:
+                skipped = []
+                for gid, chapter, point, content, clause in gap_rows:
+                    duplicated, reason = checkGapDuplicate(station, point, content)
+                    if duplicated:
+                        set_gap_status(gid, "重复待删")
+                        skipped.append((gid, str(point or "")[:30], reason))
+                        continue
                     chapter = chapter or "未分类"
                     if chapter != gap_section:
                         gap_section = chapter
@@ -218,7 +228,11 @@ def export_manual_analysis(dirs):
                     gap_lines.extend([title, "", str(content).strip(), ""])
                 gap_target = docs_root() / dir_name / f"{dir_name}_知识点补充.md"
                 gap_target.write_text("\n".join(gap_lines), encoding="utf-8")
-                print(f"{dir_name}({station}): 导出知识缺口 {len(gap_rows)} 条 -> {gap_target}", flush=True)
+                print(f"{dir_name}({station}): 导出知识缺口 {gap_index} 条 -> {gap_target}", flush=True)
+                if skipped:
+                    print(f"{dir_name}({station}): 查重跳过 {len(skipped)} 条（已标记重复待删，可在知识点补充页删除）:", flush=True)
+                    for gid, p, reason in skipped:
+                        print(f"  ID={gid} {p}（{reason}）", flush=True)
             except Exception as exc:
                 print(f"{dir_name}({station}): 知识缺口导出跳过（{exc}）", flush=True)
     finally:

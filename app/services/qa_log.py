@@ -69,7 +69,7 @@ def ensure_qa_log_table():
 QA_CANDIDATE_REASONS = ("资料确实没有", "检索未命中", "命中未用上", "多来源口径冲突")
 
 
-def log_qa(question, answer, queries=None, references=None, station="", user="", abandoned=False):
+def log_qa(question, answer, queries=None, references=None, station="", user="", abandoned=False, gapId=0):
     """记录一次问答；同一问题再次出现时累计追问次数。"""
     ensure_qa_log_table()
     conn, cur = session()
@@ -83,12 +83,13 @@ def log_qa(question, answer, queries=None, references=None, station="", user="",
         (normalized, station or ""),
     )
     followup = 0
-    linked_gap = 0
-    reason = ""
+    linked_gap = int(gapId or 0)
+    reason = "知识库问答" if linked_gap else ""
     if previous:
         followup = int(previous[0][1] or 0) + 1
-        linked_gap = int(previous[0][2] or 0)
-        reason = str(previous[0][3] or "")
+        if not linked_gap:
+            linked_gap = int(previous[0][2] or 0)
+            reason = str(previous[0][3] or "")
         execute_sql_and_commit(
             conn, cur, "UPDATE qa_log SET followup_count=%s WHERE ID=%s",
             (followup, previous[0][0]),
