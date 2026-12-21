@@ -142,7 +142,7 @@ def scan_and_approve(rows, weights, approve_fn):
     approved = 0
     details = []
     try:
-        mod = _get_judge_module()
+        _get_judge_module()
     except Exception as e:
         yield {"type": "error", "message": f"判题模块加载失败: {type(e).__name__}: {str(e)[:150]}"}
         return

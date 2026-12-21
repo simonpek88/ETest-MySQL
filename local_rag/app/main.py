@@ -110,7 +110,7 @@ def reindex():
         return {"status": "ok", "chunks": count, "note": "索引已重建到磁盘，调用 /v1/reload 生效"}
     except Exception as e:
         logger.exception("reindex failed")
-        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}") from e
 
 
 @app.post("/v1/reload")
@@ -124,7 +124,7 @@ def reload():
                 "tokenizer": info["tokenizer"]}
     except Exception as e:
         logger.exception("reload failed")
-        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}") from e
 
 
 @app.get("/v1/index_count")
@@ -134,10 +134,10 @@ def index_count():
         index = get_index()
         return {"status": "ok", **index.info()}
     except FileNotFoundError as e:
-        raise HTTPException(status_code=503, detail=str(e))
+        raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:
         logger.exception("index_count failed")
-        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}") from e
 
 
 @app.post("/v1/search")
@@ -157,9 +157,9 @@ def search(req: SearchRequest):
             include_debug=req.debug,
         )
     except FileNotFoundError as e:
-        raise HTTPException(status_code=503, detail=str(e))
+        raise HTTPException(status_code=503, detail=str(e)) from e
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     payload = {
         "results": results,
         "count": len(results),

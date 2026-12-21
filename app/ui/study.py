@@ -13,15 +13,17 @@ from streamlit_timeline import st_timeline
 from app.audit import updateKeyAction
 from app.db import session
 from app.paths import CERT_IMAGES, FONTS, IMAGES, ensure_dir
+from app.services.ability_profile import (
+    getUserAbilityProfile,
+    normalizeAbilityProfile,
+    saveUserAbilityProfile,
+)
+from app.services.ai_judge import wrongBookProfileEvaluateJson_AI
+from app.services.ai_mode import is_local_mode
 from app.state import K
 from app.ui.demo import demo3_format_answer
 from app.ui.training import buildProfileDataSourceText
-from app.services.ai_judge import wrongBookProfileEvaluateJson_AI
-from app.services.ai_mode import is_local_mode
-from app.services.ability_profile import (getUserAbilityProfile,
-                                          normalizeAbilityProfile,
-                                          saveUserAbilityProfile)
-from commFunc import (execute_sql, execute_sql_and_commit, updateActionUser)
+from commFunc import execute_sql, execute_sql_and_commit, updateActionUser
 
 
 def ClearMP():
@@ -110,11 +112,9 @@ def displayUserRanking():
     colors = ["lightslategray",] * len(rows)
     colors[0] = "crimson"
     fig = go.Figure(data=[go.Bar(x=xData, y=yData, marker_color=colors)])
-    #fig.update_layout(font=dict(family="Courier New, monospace", size=18))
     fig.update_layout(title_text=f"{boardType[:-1]}刷题榜")
     with itemArea.container(border=True):
         st.plotly_chart(fig, theme="streamlit", alt=f"{boardType[:-1]}刷题榜柱状图")
-        #st.bar_chart(data=pd.DataFrame({"用户": xData, "试题数": yData}), x="用户", y="试题数", color=(155, 17, 30))
     st.subheader(boardInfo)
 
 
@@ -150,7 +150,6 @@ def generTimeline():
                 temp = {"id": i, "content": row[0], "start": trainingDate, "type": "point"}  # 记录学习开始时间
             timelineData.append(temp)  # 将学习记录添加到时间线数据中
             i += 1  # 计数器自增
-    #st.write(timelineData)
     if timelineData:
         timeline = st_timeline(timelineData, groups=[], options={}, height="300px")  # 构造时间线组件
         if timeline is not None:
@@ -349,7 +348,6 @@ def displayErrorQues():
     rows = execute_sql(cur, sql, (st.session_state[K.userName],))
     if rows:
         for row in rows:
-            #st.subheader("", divider="red")
             with st.expander(label=f"题目: {row[0]} 次数: {row[7]}", expanded=False):
                 if row[3] == "单选题":
                     st.write(":red[标准答案:]")
@@ -395,7 +393,6 @@ def displayErrorQues():
                     st.write("你的填写为: :blue[错误]")
                 if row[4] != "":
                     if row[4].endswith("]"):
-                        #st.write(row[4])
                         st.markdown(f"答案解析: {row[4][:-1]}]")
                     else:
                         st.markdown(f"答案解析: :green[{row[4]}]")

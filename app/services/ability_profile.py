@@ -8,9 +8,14 @@ import re
 import time
 
 from app.db import session
-from commFunc import (_clamp, _normalizeEnum, _toNumber, _toText,
-                      execute_sql, execute_sql_and_commit)
-
+from commFunc import (
+    _clamp,
+    _normalizeEnum,
+    _toNumber,
+    _toText,
+    execute_sql,
+    execute_sql_and_commit,
+)
 
 ABILITY_PROFILE_SCHEMA_VERSION = "ability-profile-v1"
 

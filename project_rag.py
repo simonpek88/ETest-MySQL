@@ -236,7 +236,7 @@ def embed_texts(texts, batchSize=10):
         for start in range(0, len(texts), batchSize):
             batch = texts[start:start + batchSize]
             response = _retry_call(
-                lambda: client.embeddings.create(model=EMBEDDING_MODEL, input=batch)
+                lambda batch=batch: client.embeddings.create(model=EMBEDDING_MODEL, input=batch)
             )
             items = sorted(response.data, key=lambda item: item.index)
             vectors.extend([np.asarray(item.embedding, dtype=np.float32) for item in items])

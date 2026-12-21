@@ -238,7 +238,7 @@ def ClearTables():
         # 提交事务
         conn3.commit()
 
-    except Exception as e:
+    except Exception:
         conn3.rollback()
 
 

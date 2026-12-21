@@ -7,20 +7,37 @@ import time
 import streamlit as st
 import streamlit_antd_components as sac
 
-from app.config import APPNAME_CN, APPNAME_EN, APP_VERSION, LOGIN_TOKEN_KEY
+from app.config import APP_VERSION, APPNAME_CN, APPNAME_EN, LOGIN_TOKEN_KEY
 from app.db import close_session, session
 from app.paths import ID_PHOTOS, ensure_dir
 from app.services.ai_local import local_server_available
 from app.services.crypto import verify_password
 from app.state import K
-from app.ui.common import _make_login_token, _parse_login_token, is_valid_table_name, ls_get, ls_remove
-from commFunc import (execute_sql, execute_sql_and_commit, getParam,
-                      updateActionUser, updatePyFileinfo)
+from app.ui.common import (
+    _make_login_token,
+    _parse_login_token,
+    is_valid_table_name,
+    ls_get,
+    ls_remove,
+)
+from commFunc import (
+    execute_sql,
+    execute_sql_and_commit,
+    getParam,
+    updateActionUser,
+    updatePyFileinfo,
+)
 from commModules import ClearTables, getVerInfo
-from face_login import (face_login_cv, face_login_webrtc, get_file_sha256,
-                        open_local_camera, read_local_frame,
-                        release_local_camera, save_local_frame,
-                        update_face_data)
+from face_login import (
+    face_login_cv,
+    face_login_webrtc,
+    get_file_sha256,
+    open_local_camera,
+    read_local_frame,
+    release_local_camera,
+    save_local_frame,
+    update_face_data,
+)
 from gen_badges import gen_badge
 
 
@@ -321,7 +338,6 @@ def render_face_capture():
 @st.fragment
 def login():
     _, cur = session()
-    #st.set_page_config(layout="centered")
     # 显示应用名称
     st.markdown(f"<font face='微软雅黑' color=purple size=20><center>**{APPNAME_CN}**</center></font>", unsafe_allow_html=True)
     if st.session_state.get(K.face_login_message):

@@ -10,10 +10,9 @@ import face_recognition
 import numpy as np
 
 import dlib
-from commFunc import execute_sql, execute_sql_and_commit
-
 from app.db import session
 from app.paths import DLIB_DIR, ID_PHOTOS, ensure_dir
+from commFunc import execute_sql
 
 # cSpell:ignoreRegExp /[^\s]{16,}/
 # cSpell:ignoreRegExp /\b[A-Z]{3,15}\b/g
@@ -34,11 +33,6 @@ def face_login_cv(StationCN, only_user_name=None):
         # 读取一帧图像
         ret, frame = cap.read()
 
-        # 显示图像
-        #cv2.imshow("Face Recognize", frame)
-        # 保存图片
-        #filename = f"{ID_PHOTOS}/snapshot_{i}.jpg"
-        #cv2.imwrite(filename, frame)
         result = face_compare(known_encoding, frame)
         if result[0] or i > 40:
             if result[0]:
@@ -50,8 +44,6 @@ def face_login_cv(StationCN, only_user_name=None):
 
     # 释放摄像头
     cap.release()
-    # 关闭所有窗口
-    #cv2.destroyAllWindows()
 
     if userName:
         sql = "SELECT userName, userCName, userType, StationCN from users where userName = %s"
@@ -62,7 +54,7 @@ def face_login_cv(StationCN, only_user_name=None):
 
 
 def clean_snapshot():
-    for root, dirs, files in os.walk(f'{ID_PHOTOS}'):
+    for root, _dirs, files in os.walk(f'{ID_PHOTOS}'):
         for file in files:
             if os.path.splitext(file)[1].lower() == '.jpg' and os.path.splitext(file)[0].startswith('snapshot_'):
                 pathIn = os.path.join(root, file)
@@ -72,7 +64,6 @@ def clean_snapshot():
 def face_compare(known_faces, face_image, pathIn=None, toleranceValue=0.45):
     if pathIn:
         face_image = face_recognition.load_image_file(pathIn)
-    #clean_snapshot()
     face_locations = face_recognition.face_locations(face_image)
     tmp_encodings = face_recognition.face_encodings(face_image, face_locations, num_jitters=10, model='large')
     if tmp_encodings:
@@ -86,15 +77,15 @@ def face_compare(known_faces, face_image, pathIn=None, toleranceValue=0.45):
         if all_results:
             all_results.sort()
             return True, all_results[0][1], all_results[0][0], results, results_dist
-        return False, None, None
+        return False, None, None, [], []
 
-    return False, None, None
+    return False, None, None, [], []
 
 
 def update_face_data(filename=None):
     conn, cur = session()
     file_pack = []
-    for root, dirs, files in os.walk(f'{ID_PHOTOS}'):
+    for root, _dirs, files in os.walk(f'{ID_PHOTOS}'):
         for file in files:
             if os.path.splitext(file)[1].lower() == '.jpg' and not os.path.splitext(file)[0].startswith('snapshot_'):
                 pathIn = os.path.join(root, file)
@@ -134,7 +125,6 @@ def update_face_data(filename=None):
                         pathIn
                     ))
                     conn.commit()
-                    #print(userName, result[0], result[1], file_hash)
                 else:
                     print(f'{pathIn} 获取用户信息失败! 请核对照片ID')
             else:
@@ -214,17 +204,12 @@ def draw_face_point(img_file):
     # left：人脸左边距离图片左边界的距离 ；right：人脸右边距离图片右边界的距离
     # top：人脸上边距离图片上边界的距离 ；bottom：人脸下边距离图片下边界的距离
     for k, d in enumerate(dets):
-        #print("dets{}".format(d))
-        #print("Detection {}: Left: {} Top: {} Right: {} Bottom: {}".format(k, d.left(), d.top(), d.right(), d.bottom()))
-
         # 使用predictor进行人脸关键点识别 shape为返回的结果
         shape = predictor(img, d)
         # 获取第一个和第二个点的坐标（相对于图片而不是框出来的人脸）
-        #print("Part 0: {}, Part 1: {} ...".format(shape.part(0),  shape.part(1)))
 
         # 绘制特征点
-        for index, pt in enumerate(shape.parts()):
-            #print('Part {}: {}'.format(index, pt))
+        for pt in shape.parts():
             pt_pos = (pt.x, pt.y)
             cv2.circle(img, pt_pos, 2, (255, 0, 0), 1)
         # 在人脸框左上角添加序号

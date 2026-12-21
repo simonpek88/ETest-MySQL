@@ -10,48 +10,82 @@ import profAdminUI
 import profPracUI
 import profUI
 import regUI
-from commFunc import (answers_equal, execute_sql, execute_sql_and_commit,
-                      getParam, updateActionUser)
-from commModules import reviseQues
-
-from app.services.ai_judge import (MANUAL_ANALYSIS_MARKER, aiAnalysisJson_AI,
-                                  analysis_block_options, delete_question_analysis,
-                                  editable_analysis_text,
-                                  get_question_analysis, is_answer_consistent,
-                                  normalize_markdown_text, render_option_analysis_markdown,
-                                  save_manual_analysis, save_question_analysis,
-                                  save_rag_analysis)
-from app.services.auto_audit import _build_eval_q, judge_rag_hit
-from app.services.knowledge_gap import upsert_gap
-from app.services.rag_client import retrieve_for_practice
 from app.config import APP_VERSION, LOGIN_TOKEN_KEY
 from app.db import session
 from app.paths import COMPONENTS, IMAGES
+from app.services.ai_judge import (
+    MANUAL_ANALYSIS_MARKER,
+    aiAnalysisJson_AI,
+    analysis_block_options,
+    delete_question_analysis,
+    editable_analysis_text,
+    get_question_analysis,
+    is_answer_consistent,
+    normalize_markdown_text,
+    render_option_analysis_markdown,
+    save_manual_analysis,
+    save_question_analysis,
+    save_rag_analysis,
+)
+from app.services.ai_mode import is_local_mode
+from app.services.auto_audit import _build_eval_q, judge_rag_hit
+from app.services.knowledge_gap import upsert_gap
+from app.services.rag_client import retrieve_for_practice
 from app.state import K
 from app.ui.account import changePassword, resetPassword
-from app.ui.common import (ANSWER_WIDGET_PREFIXES, aboutInfo,
-                           changelog, displayAppInfo_static,
-                           displaySmallClock,
-                           displayUserManual, displayVisitCounter_static,
-                           getAppVerInfo, ls_remove, ls_set)
+from app.ui.common import (
+    ANSWER_WIDGET_PREFIXES,
+    aboutInfo,
+    changelog,
+    displayAppInfo_static,
+    displaySmallClock,
+    displayUserManual,
+    displayVisitCounter_static,
+    getAppVerInfo,
+    ls_remove,
+    ls_set,
+)
 from app.ui.demo import demo1, demo2, demo4
-from app.ui.login import (get_users_portrait, login, logout,
-                          render_exam_face_gate, restore_login_from_token)
-from app.ui.query import displayKeyAction, page_query, userStatus
-from app.ui.questions import (_ensure_question_audit_column,
-                              _ensure_question_manual_verified_column,
-                              dbfunc, quesModify)
-from app.ui.rag_settings import get_rag_enabled, page_rag_settings
 from app.ui.knowledge_gaps import page_knowledge_gaps
-from app.ui.settings import (dbBackup, dboutput, ensureAIModelSubParams,
-                             getAllStations, page_data_entry, page_settings,
-                             updateAIModelSetting)
+from app.ui.login import (
+    get_users_portrait,
+    login,
+    logout,
+    render_exam_face_gate,
+    restore_login_from_token,
+)
+from app.ui.query import displayKeyAction, page_query, userStatus
+from app.ui.questions import (
+    _ensure_question_audit_column,
+    _ensure_question_manual_verified_column,
+    dbfunc,
+    quesModify,
+)
+from app.ui.rag_settings import get_rag_enabled, page_rag_settings
+from app.ui.settings import (
+    dbBackup,
+    dboutput,
+    ensureAIModelSubParams,
+    getAllStations,
+    page_data_entry,
+    page_settings,
+    updateAIModelSetting,
+)
 from app.ui.study import studyinfo, userRanking, wrongBookAnalysis
-from app.ui.training import (page_generate, recommendedQuestions,
-                             saveTrainingResult, smartTraining,
-                             trainingDashboard)
-from app.audit import updateKeyAction
-from app.services.ai_mode import is_local_mode
+from app.ui.training import (
+    page_generate,
+    recommendedQuestions,
+    saveTrainingResult,
+    smartTraining,
+    trainingDashboard,
+)
+from commFunc import (
+    answers_equal,
+    execute_sql,
+    execute_sql_and_commit,
+    getParam,
+    updateActionUser,
+)
 
 st.set_page_config(
     page_title="E-Test",
@@ -178,7 +212,6 @@ def updateAnswer(userQuesID):
         execute_sql_and_commit(conn, cur, sql, (judTable[0], judTable[2], judTable[4]))
         sql = "UPDATE users set userRanking = userRanking + 1 where userName = %s"
         execute_sql_and_commit(conn, cur, sql, (st.session_state[K.userName],))
-        #st.session_state[K.tooltipColor] = "#ed872d"
     else:
         sql = "SELECT ID from morepractise where Question = %s and qType = %s and userName = %s"
         if execute_sql(cur, sql, (judTable[0], judTable[2], judTable[4])):
@@ -195,7 +228,6 @@ def updateAnswer(userQuesID):
                                    (judTable[0], judTable[5], judTable[1], judTable[2], judTable[6],
                                     judTable[3], judTable[4], st.session_state[K.StationCN],
                                     judTable[7], st.session_state[K.trainingID]))
-        #st.session_state[K.tooltipColor] = "#8581d9"
     execute_sql_and_commit(conn, cur, sql="DELETE from morepractise where WrongTime < 1")
 
 
@@ -397,8 +429,8 @@ def addFavQues(favRow):
 def exam(row):
     # 注意: 不能加 @st.fragment。fragment 只会重跑题目区, 外层的答题统计/答题卡不会刷新
     conn, cur = session()
-    option, AIModelName, AIOption, AIOptionIndex = [], "", [], 0
-    AIModel, AIModelThinking = "", False
+    option, AIOption, AIOptionIndex = [], [], 0
+    AIModelThinking = False
     st.session_state[K.answer] = ""
     cleanStaleAnswerKeys(row[0])
     # A.I. 解析写回题库默认开启，完整走既定流程（盲测/存疑/审核）；本地模式仍禁止写回
@@ -821,7 +853,6 @@ def exam(row):
                 if numberCheck and not numberOk:
                     st.warning(f":orange[数值溯源未通过] 解析里的参数数值在材料里找不到：{'、'.join(numberCheck.get('bad_numbers', []))}，已标记存疑等待复核")
                 # 材料未覆盖：登记知识缺口（不写进题库解析、不强制改人工解析）
-                structCheck = analysisResult.get("_structCheck", {})
                 missingBasis = bool(analysisResult.get("missing_basis", False))
                 if missingBasis and st.session_state[K.userType] in ("admin", "supervisor"):
                     try:
@@ -1153,6 +1184,9 @@ def renderExamArea():
     # 整卷走缓存: 作答引起的 fragment 重跑不再重复 SELECT 全表
     rows = getExamRows()
     quesCount = len(rows)
+    # curQues 存题目 ID；初始 0 规范化为首题 ID，避免首次点“下题”仍停在第一题
+    if rows and st.session_state[K.curQues] == 0:
+        st.session_state[K.curQues] = rows[0][0]
     # 统计与答题卡数据先算好(全部来自缓存 + 内存答案), 无需等题目渲染完
     cardIDs = [each[0] for each in rows]
     typeMap = {each[0]: each[4] for each in rows}
@@ -1162,38 +1196,33 @@ def renderExamArea():
     # 统计就地渲染: 原来用 st.empty() 占位再回填, 会让顶部先塌陷后展开, 观感就像整块在刷新
     displayTimeCountdown(cpCount, quesCount - cpCount)
     qcol1, qcol2, qcol3, qcol4 = st.columns(4)
-    preButton, nextButton, submitButton = False, False, False
-    #st.write(f"Cur:{st.session_state[K.curQues]} Comp:{st.session_state[K.flagCompleted]}")
+    submitButton = False
     if st.session_state[K.flagCompleted]:
         if st.session_state[K.curQues] == 1:
-            preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
+            qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
         else:
-            preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
+            qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
         if st.session_state[K.curQues] == quesCount:
-            nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
+            qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
         else:
-            nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
+            qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
         submitButton = qcol1.button("交卷", icon=":material/publish:")
     elif st.session_state[K.confirmSubmit]:
-        preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
-        nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
+        qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
+        qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
         submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
-    elif st.session_state[K.curQues] == 0:
-        preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
-        nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
-        submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
-    elif st.session_state[K.curQues] == 1:
-        preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
-        nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
+    elif st.session_state[K.curQues] in (0, 1):
+        qcol3.button("上题", icon=":material/arrow_back_ios:", disabled=True)
+        qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
         submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
     elif st.session_state[K.curQues] == quesCount:
-        preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
-        nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
+        qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
+        qcol4.button("下题", icon=":material/arrow_forward_ios:", disabled=True)
         submitButton = qcol1.button("交卷", icon=":material/publish:")
         st.session_state[K.flagCompleted] = True
     elif 1 < st.session_state[K.curQues] < quesCount:
-        preButton = qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
-        nextButton = qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
+        qcol3.button("上题", icon=":material/arrow_back_ios:", on_click=changeCurQues, args=(-1, quesCount,))
+        qcol4.button("下题", icon=":material/arrow_forward_ios:", on_click=changeCurQues, args=(1, quesCount,))
         submitButton = qcol1.button("交卷", icon=":material/publish:", disabled=True)
     # 答题卡: 按题号固定排序, 作答后不再整表重排; 同样就地渲染, 不再回填占位
     iCol1, iCol2 = st.columns(2)
@@ -1221,10 +1250,7 @@ def renderExamArea():
     )
     st.divider()
     if not st.session_state[K.confirmSubmit]:
-        if st.session_state[K.curQues] == 0:
-            currentRow = rows[0] if rows else None
-        else:
-            currentRow = next((each for each in rows if int(each[0]) == int(st.session_state[K.curQues])), None)
+        currentRow = next((each for each in rows if int(each[0]) == int(st.session_state[K.curQues])), None)
         if currentRow is not None:
             if st.session_state[K.goto]:
                 st.session_state[K.goto] = False
@@ -1237,10 +1263,6 @@ def renderExamArea():
             # dialog 由主脚本打开: 在 fragment 内打开 dialog 可能导致弹窗不显示
             st.session_state[K.pendingSubmit] = True
             st.rerun(scope="app")
-        preButton, nextButton, submitButton = False, False, False
-
-
-    #st.success(f"{quesType} 设置更新成功")
 
 
 _audit_conn, _audit_cur = session()
@@ -1404,7 +1426,6 @@ if st.session_state[K.logged_in]:
         st.caption("📢:red[**考试时请不要刷新页面！**]")
         verinfo, verLM, likeCM = getAppVerInfo()
         st.caption(f"Ver.{APP_VERSION}.{verinfo}")
-        #st.caption("**请使用 :red[[登出]] 功能退出页面, 否则会影响下次登录**")
     if selected != "密码重置" and selected != "用户状态" and selected != "操作日志":
         st.session_state[K.userPwRecheck] = False
 

@@ -14,14 +14,23 @@ import db_tool
 from app.audit import updateKeyAction
 from app.db import session
 from app.paths import INPUT_QUES, ensure_dir
-from app.services.ai_mode import (AI_MODES, LOCAL_MODE, ensure_ai_mode_param,
-                                  get_ai_mode, set_ai_mode)
+from app.services.ai_mode import (
+    AI_MODES,
+    LOCAL_MODE,
+    ensure_ai_mode_param,
+    get_ai_mode,
+    set_ai_mode,
+)
 from app.services.crypto import hash_password
 from app.services.export import examResulttoExcel, questoWord
 from app.state import K
-from commFunc import (execute_sql, execute_sql_and_commit,
-                      normalize_identifier_part, quote_identifier,
-                      updateActionUser)
+from commFunc import (
+    execute_sql,
+    execute_sql_and_commit,
+    normalize_identifier_part,
+    quote_identifier,
+    updateActionUser,
+)
 from commModules import ClearTables, getStationCNALL
 
 
@@ -93,7 +102,7 @@ def delExamTable():
 
 def delUserUploadFiles():
     flagDelUserFiles = False
-    for root, dirs, files in os.walk(f"{INPUT_QUES}"):
+    for _root, _dirs, files in os.walk(f"{INPUT_QUES}"):
         for file in files:
             if os.path.splitext(file)[1].lower() == '.xlsx' and "_用户上传_" in os.path.splitext(file)[0]:
                 st.checkbox(os.path.splitext(file)[0], value=False, key=f"delUserFiles_{os.path.splitext(file)[0]}")
@@ -237,7 +246,7 @@ def dbinput():
         # 如果用户选择了“服务器中文件”作为输入类型
         if inputType == "服务器中文件":
             # 遍历f"{INPUT_QUES}"目录下的所有文件和文件夹
-            for root, dirs, files in os.walk(f"{INPUT_QUES}"):
+            for _root, _dirs, files in os.walk(f"{INPUT_QUES}"):
                 for file in files:
                     # 判断文件是否为.xlsx格式，且文件名中包含目标表名和站点名，且不是临时文件
                     if os.path.splitext(file)[1].lower() == '.xlsx' and f"{st.session_state[K.StationCN]}_{targetTable}" in os.path.splitext(file)[0] and not os.path.splitext(file)[0].startswith("~$"):
@@ -660,7 +669,7 @@ def page_settings():
         for row in execute_sql(cur, sql):
             st.toggle(row[0], value=bool(row[1]), key=row[0])
             updateSwitchOption(row[0])
-        updateDA = st.button("考试参数更新", on_click=updateDAParam, args=("考试",))
+        st.button("考试参数更新", on_click=updateDAParam, args=("考试",))
     with st.expander("章节权重设置", icon=":material/scale:"):
         stationCN = st.session_state[K.StationCN]
         sql = ("SELECT chapterName, examChapterRatio, ID from questionaff "
@@ -702,7 +711,7 @@ def page_settings():
                 col20.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}")
             elif row[0] == "复核信息字体大小":
                 col21.number_input(row[0], min_value=8, max_value=32, value=row[1], key=f"dasetup_{row[2]}")
-        updateDA = st.button("字体设置更新", on_click=updateDAParam, args=("字体设置",))
+        st.button("字体设置更新", on_click=updateDAParam, args=("字体设置",))
     with st.expander("A.I.设置", icon=":material/smart_toy:"):
         # A.I. 运行模式（按站室，存本表 others 行）：控制所有 A.I. 解析是否出网
         ensure_ai_mode_param(st.session_state[K.StationCN])
@@ -734,7 +743,7 @@ def page_settings():
     st.divider()
     buttonReset = st.button("重置所有设置", type="primary")
     if buttonReset:
-        buttonConfirm = st.button("确认重置", type="secondary", on_click=setupReset)
+        st.button("确认重置", type="secondary", on_click=setupReset)
         updateActionUser(st.session_state[K.userName], "重置所有设置", st.session_state[K.loginTime])
 
 
@@ -749,7 +758,6 @@ def page_data_entry():
         ],
         align="center", color="red",
     )
-    stationCName = getStationCNALL()
     if selectFunc == "考试场次":
         buttonAdd = st.button("新增")
         if buttonAdd:

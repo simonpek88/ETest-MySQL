@@ -7,8 +7,13 @@ import re
 import time
 
 from app.services.ai_http import make_openai_client
-from commFunc import (deepseek_AI_GenerQues, execute_sql, execute_sql_and_commit,
-                      getEncryptKeys, tongyi_AI_GenerQues)
+from commFunc import (
+    deepseek_AI_GenerQues,
+    execute_sql,
+    execute_sql_and_commit,
+    getEncryptKeys,
+    tongyi_AI_GenerQues,
+)
 
 # cSpell:ignoreRegExp /[^\s]{16,}/
 
@@ -28,7 +33,6 @@ AUDIT_REVIEWED = "已审核"
 def extract_docx_text(docx_file):
     """解析Word：段落 + 表格转文本，跳过图片。按文档顺序输出。"""
     from docx import Document
-    from docx.document import Document as _Document
     from docx.table import Table
     from docx.text.paragraph import Paragraph
 

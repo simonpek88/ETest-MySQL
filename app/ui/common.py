@@ -18,13 +18,18 @@ import streamlit_antd_components as sac
 from pybadges import badge
 from streamlit_javascript import st_javascript
 
-from app.config import APPNAME_CN, APPNAME_EN, APP_VERSION, EMOJI, LOGIN_TOKEN_TTL
+from app.config import APP_VERSION, APPNAME_CN, APPNAME_EN, EMOJI, LOGIN_TOKEN_TTL
 from app.db import session
-from app.paths import (CHANGELOG_FILE, COMPONENTS, DEMO, IMAGES, LICENSE_FILE)
+from app.paths import CHANGELOG_FILE, COMPONENTS, DEMO, IMAGES, LICENSE_FILE
 from app.state import K
-from commFunc import (_read_master_key, execute_sql, execute_sql_and_commit,
-                      updateActionUser, updatePyFileinfo)
-from commModules import getVerInfo, get_update_content
+from commFunc import (
+    _read_master_key,
+    execute_sql,
+    execute_sql_and_commit,
+    updateActionUser,
+    updatePyFileinfo,
+)
+from commModules import get_update_content, getVerInfo
 from gen_badges import gen_badge
 
 

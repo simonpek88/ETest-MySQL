@@ -2,10 +2,13 @@
 """知识点补充管理页：独立处理知识库缺口，不碰题库人工解析。"""
 import streamlit as st
 
-from app.services.knowledge_gap import (
-    ensure_knowledge_gaps_table, list_gaps, save_gap_content, add_manual_gap,
-)
 from app.db import session
+from app.services.knowledge_gap import (
+    add_manual_gap,
+    ensure_knowledge_gaps_table,
+    list_gaps,
+    save_gap_content,
+)
 from commFunc import execute_sql
 
 _KG_STATE_KEY = "kg_view_state"

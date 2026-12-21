@@ -8,7 +8,8 @@ import io
 import streamlit as st
 from PIL import Image
 
-from . import annotate as annotator, config, detector
+from . import annotate as annotator
+from . import config, detector
 from .prompts import VIOLATION_TYPES
 
 _STATE_KEYS = ("vd_image", "vd_result")

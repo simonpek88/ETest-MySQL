@@ -78,7 +78,7 @@ def actionUserStatus():
     df.columns = ["姓名", "类型", "站室", "用户操作", "登录时间", "活动时间", "累计活动时间"]
 
     # 遍历查询结果
-    for index, value in enumerate(rows):
+    for index in range(len(rows)):
         # 将登录时间转换为可读格式
         df.loc[index, "登录时间"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(int(df["登录时间"][index])))
 
@@ -247,7 +247,7 @@ def queryExamResult():
             if rows:
                 df = pd.DataFrame(rows, dtype=str)
                 df.columns = ["编号", "姓名", "成绩", "考试日期", "考试结果"]
-                for index, value in enumerate(rows):
+                for index in range(len(rows)):
                     df.loc[index, "考试日期"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(int(df["考试日期"][index])))
                     df.loc[index, "考试结果"] = "通过" if int(df["考试结果"][index]) == 1 else "未通过"
 

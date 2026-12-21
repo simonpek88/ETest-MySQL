@@ -9,12 +9,15 @@ import streamlit as st
 import streamlit_antd_components as sac
 
 import regFunc as rf
-from commModules import (answer_to_letters, fib_blank_count,
-                         letters_to_answer, normalize_fib_question,
-                         validate_edited_question)
-
 from app.services.auto_audit import scan_and_approve_reg
 from app.state import K
+from commModules import (
+    answer_to_letters,
+    fib_blank_count,
+    letters_to_answer,
+    normalize_fib_question,
+    validate_edited_question,
+)
 
 
 def _save_upload(uploaded_file):

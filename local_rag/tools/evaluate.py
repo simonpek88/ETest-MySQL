@@ -133,7 +133,6 @@ def chunk_matches_evidence(chunk, evidence, file_by_sha):
             if len(matched) / len(ev_values) >= 0.6 and any(len(v) >= 3 for v in matched):
                 return True
         # 兼容旧证据中单元格以空格拼接、新切片拆成独立 cell 的情况
-        ev_norm = normalize_text(evidence.get("text", ""))
         chunk_norm = normalize_text(chunk_text_raw)
         if ev_values and chunk_norm:
             contained = [v for v in ev_values if v in chunk_norm]
@@ -410,7 +409,6 @@ def main():
     file_by_sha = load_manifest_files()
     modes = build_modes(args.rerank, args.modes or None)
     index = Index()
-    t0 = time.perf_counter()
     models = get_models()
     conf = SETTINGS["retrieval"]
     top_k = max(conf["final_top_k"], 30)

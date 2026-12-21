@@ -9,9 +9,9 @@ import time
 import uuid
 from pathlib import Path
 
+import jieba
 import numpy as np
 from rank_bm25 import BM25Okapi
-import jieba
 
 from .config import CONFIG_DIR, SETTINGS, data_path
 from .ingest import build_chunks_with_parents, save_table_parents
@@ -69,7 +69,7 @@ def _is_title_only_chunk(chunk):
         # 避免把“标题 + 参与人员/编号”这类附带正文信息的块误判为纯标题。
         return all(
             (ln in variants) or bool(_TITLE_NUM_RE.match(x.strip()))
-            for x, ln in zip([y for y in raw.splitlines() if y.strip()], lines)
+            for x, ln in zip([y for y in raw.splitlines() if y.strip()], lines, strict=True)
         )
     return True
 
@@ -117,8 +117,8 @@ def _read_term_file(path):
     if not path.exists():
         return [], ""
     raw = path.read_bytes()
-    terms = [l.strip() for l in raw.decode("utf-8").splitlines()
-             if l.strip() and not l.startswith("#")]
+    terms = [line.strip() for line in raw.decode("utf-8").splitlines()
+             if line.strip() and not line.startswith("#")]
     return terms, hashlib.sha256(raw).hexdigest()
 
 
@@ -161,7 +161,7 @@ class TokenizerSnapshot:
 
 def _text_fingerprint(text):
     norm = "\n".join(
-        l.rstrip() for l in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     ).strip()
     return hashlib.sha256(norm.encode("utf-8")).hexdigest()
 
@@ -432,7 +432,7 @@ class Index:
                 protected = set(dense_idx[:dense_keep])
                 cand.extend(i for i in pool if i in protected and i not in chosen)
             rr = models.rerank(retrieval_query, [chunk_index_text(self.chunks[i]) for i in cand])
-            ranked = sorted(zip(cand, rr), key=lambda p: (-p[1], p[0]))[:top_k]
+            ranked = sorted(zip(cand, rr, strict=True), key=lambda p: (-p[1], p[0]))[:top_k]
             final = [i for i, _ in ranked]
             score_of = {i: float(s) for i, s in ranked}
         else:

@@ -30,11 +30,15 @@ if str(ROOT) not in sys.path:
 
 import httpx
 import numpy as np
-import yaml
 
 from local_rag.app.config import SETTINGS, data_path, docs_root
-from local_rag.app.ingest import (build_chunks_with_parents, load_manifest,
-                                  load_table_parents, save_manifest, save_table_parents)
+from local_rag.app.ingest import (
+    build_chunks_with_parents,
+    load_manifest,
+    load_table_parents,
+    save_manifest,
+    save_table_parents,
+)
 from local_rag.app.models import get_models
 from local_rag.app.search import chunk_index_text, save_index_snapshot
 

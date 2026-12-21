@@ -112,6 +112,6 @@ def gen_github_commit_badge():
             with open(f"{IMAGES}/badges/github-commit-activity.svg", "w", encoding="utf-8") as file:
                 file.write(svg_content)
 
-    except requests.exceptions.RequestException as e:
+    except requests.exceptions.RequestException:
         # 记录请求相关的错误，便于调试
         pass

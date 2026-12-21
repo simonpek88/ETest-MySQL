@@ -8,13 +8,23 @@ import streamlit as st
 import streamlit_antd_components as sac
 
 from app.db import session
-from app.services.ability_profile import (ensureUserAbilityProfileTable,
-                                          getUserAbilityProfile)
+from app.services.ability_profile import (
+    ensureUserAbilityProfileTable,
+    getUserAbilityProfile,
+)
 from app.state import K
 from app.ui.common import clearAnswerWidgetState
-from commFunc import (GenerAdaptiveExam, GenerExam, distributeSourceCounts,
-                      execute_sql, execute_sql_and_commit, getParam,
-                      normalizeSourceRatios, quote_identifier, updateActionUser)
+from commFunc import (
+    GenerAdaptiveExam,
+    GenerExam,
+    distributeSourceCounts,
+    execute_sql,
+    execute_sql_and_commit,
+    getParam,
+    normalizeSourceRatios,
+    quote_identifier,
+    updateActionUser,
+)
 from commModules import getStationCNALL, reviseQues
 
 
@@ -156,18 +166,18 @@ def buildProfileTrainingParams(profile, stationCN, userName):
             [item["weight"] for item in qTypeItems],
             suggestedCount,
         )
-        quesType = [[item["name"], count] for item, count in zip(qTypeItems, counts)]
+        quesType = [[item["name"], count] for item, count in zip(qTypeItems, counts, strict=False)]
     else:
         sql = "SELECT mcq, mmcq, tfq, fibq from indivquescount where userName = %s"
         rows = execute_sql(cur, sql, (userName,))
         if rows:
             fallbackNames = ["单选题", "多选题", "判断题", "填空题"]
             fallbackWeights = [max(0, int(row or 0)) for row in rows[0]]
-            usable = [(name, weight) for name, weight in zip(fallbackNames, fallbackWeights) if weight > 0 and name in allowedTypes]
+            usable = [(name, weight) for name, weight in zip(fallbackNames, fallbackWeights, strict=True) if weight > 0 and name in allowedTypes]
             if usable:
                 usable.sort(key=lambda item: -item[1])
                 counts = distributeCounts([name for name, _ in usable], [weight for _, weight in usable], suggestedCount)
-                quesType = [[name, count] for (name, _), count in zip(usable, counts)]
+                quesType = [[name, count] for (name, _), count in zip(usable, counts, strict=False)]
             else:
                 quesType = [["单选题", suggestedCount]]
         else:
@@ -183,7 +193,6 @@ def distributeCounts(names, weights, total):
     if not names or total <= 0:
         return []
     count = min(len(names), total)
-    chosenNames = names[:count]
     chosenWeights = [max(1, int(weights[i])) for i in range(count)]
     result = [1] * count
     remain = total - count
@@ -305,10 +314,7 @@ def training():
                            "where StationCN = %s and chapterName = %s")
                     row = execute_sql(cur, sql, (st.session_state[K.StationCN], each))[0]
                     if uCCT == 0:
-                        if each == "公共题库":
-                            generPack.append(ddCol1.checkbox(f"**:blue[{row[0]}]**", value=False))
-                        else:
-                            generPack.append(ddCol1.checkbox(f"**:blue[{row[0]}]**", value=False))
+                        generPack.append(ddCol1.checkbox(f"**:blue[{row[0]}]**", value=False))
                     elif uCCT == 1:
                         generPack.append(ddCol1.checkbox(f"**:blue[{row[0]}]**", value=True))
                     elif uCCT == 2:
@@ -437,7 +443,7 @@ def smartTraining():
     st.markdown(
         "本次范围由画像自动设置："
         + "、".join(chapterPack)
-        + f"；题型题量："
+        + "；题型题量："
         + "、".join(f"{name} {count}题" for name, count in quesType)
         + f"；题源比例：错题{sources['wrong']:.0%} / 未学习{sources['unlearned']:.0%} / 普通题库{sources['normal']:.0%}"
     )
@@ -724,22 +730,13 @@ def trainingDashboard():
 
     wrongWhere = "" if selectedStation == "全站" else " and u.StationCN = %s"
     wrongParams = [] if selectedStation == "全站" else [selectedStation]
-    sql = ("SELECT COUNT(*), SUM(CASE WHEN m.WrongTime >= 3 THEN 1 ELSE 0 END), COUNT(DISTINCT m.userName) "
+    sql = ("SELECT COUNT(*), SUM(CASE WHEN m.WrongTime >= 3 THEN 1 ELSE 0 END) "
            "from morepractise m JOIN users u on m.userName = u.userName where m.WrongTime >= 1" + wrongWhere)
     rows = execute_sql(cur, sql, tuple(wrongParams))
-    wrongCount, stubbornCount, wrongUsers = (0, 0, 0)
+    wrongCount, stubbornCount = (0, 0)
     if rows:
         wrongCount = int(rows[0][0] or 0)
         stubbornCount = int(rows[0][1] or 0)
-        wrongUsers = int(rows[0][2] or 0)
-
-    sql = ("SELECT COUNT(*), AVG(p.overallScore) from user_ability_profile p JOIN users u on p.userName = u.userName "
-           "where 1 = 1" + wrongWhere)
-    rows = execute_sql(cur, sql, tuple(wrongParams))
-    profileCount, avgScore = (0, 0.0)
-    if rows:
-        profileCount = int(rows[0][0] or 0)
-        avgScore = float(rows[0][1] or 0)
 
     sql = ("SELECT COUNT(*), COUNT(DISTINCT tr.userName), AVG(tr.examScore), SUM(tr.flagPass) "
            "from trainingresult tr where 1 = 1" + resultWhere)
@@ -859,11 +856,8 @@ def page_generate():
     conn, cur = session()
 
     if st.session_state[K.examType] == "training":
-        #st.write("### :red[生成练习题库]")
-        #st.markdown("<font face='微软雅黑' color=blue size=20><center>**生成练习题库**</center></font>", unsafe_allow_html=True)
         st.markdown("### <font face='微软雅黑' color=teal><center>生成练习题库</center></font>", unsafe_allow_html=True)
     elif st.session_state[K.examType] == "exam":
-        #st.markdown("<font face='微软雅黑' color=red size=20><center>**选择考试**</center></font>", unsafe_allow_html=True)
         st.markdown("### <font face='微软雅黑' color=red><center>选择考试</center></font>", unsafe_allow_html=True)
     if not st.session_state[K.examChosen] or not st.session_state[K.calcScore]:
         sql = "UPDATE verinfo set pyLM = 0 where pyFile = 'chapterChosenType'"

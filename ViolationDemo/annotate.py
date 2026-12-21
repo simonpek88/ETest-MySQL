@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """把识别结果中的 bbox 画到原图上，生成注图。"""
-from PIL import Image, ImageDraw, ImageFont
+from PIL import ImageDraw, ImageFont
 
 from . import config
 

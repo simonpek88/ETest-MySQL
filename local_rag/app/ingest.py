@@ -16,7 +16,8 @@ from pathlib import Path
 from docx import Document
 from docx.oxml.ns import qn
 
-from .config import SETTINGS, data_path, docs_root as resolve_docs_root
+from .config import SETTINGS, data_path
+from .config import docs_root as resolve_docs_root
 
 logger = logging.getLogger(__name__)
 

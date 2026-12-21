@@ -1,16 +1,11 @@
 # coding utf-8
-import base64
 import logging
 import os
 import random
 import re
 import time
 import unicodedata
-from hashlib import md5
 from pathlib import Path
-
-from Crypto import Random
-from Crypto.Cipher import AES
 
 from app.db import session
 from app.paths import ROOT, SALT_FILE
@@ -39,88 +34,6 @@ def normalize_identifier_part(value):
 
 def quote_identifier(identifier):
     return "`" + str(identifier).replace("`", "``") + "`"
-
-
-def pad(data):
-    # 计算需要填充的字节数
-    length = 16 - (len(data) % 16)
-
-    # 将数据编码为utf-8格式
-    # 并将填充字符（长度为length）重复length次后编码为utf-8格式
-    # 最后将编码后的数据和填充数据拼接返回
-    return data.encode(encoding="utf-8") + (chr(length) * length).encode(encoding="utf-8")
-
-
-def unpad(data):
-    # 判断data的最后一个元素是否为整数
-    # 如果是整数，则直接作为填充长度
-    # 如果不是整数，则通过ord函数获取其ASCII码值作为填充长度
-    return data[:-(data[-1] if type(data[-1]) == int else ord(data[-1]))]
-
-
-def bytes_to_key(data, salt, output=48):
-    # 将输入数据编码为utf-8格式
-    data = data.encode(encoding="utf-8")
-    # 断言盐的长度为8
-    assert len(salt) == 8, len(salt)
-    # 将盐附加到数据后面
-    data += salt
-    # 使用MD5算法对数据进行哈希处理，并获取哈希值的二进制表示
-    key = md5(data).digest()
-    final_key = key
-    # 当生成的密钥长度小于指定输出长度时，继续生成密钥
-    while len(final_key) < output:
-        # 使用MD5算法对密钥和数据再次进行哈希处理，并获取哈希值的二进制表示
-        key = md5(key + data).digest()
-        # 将新生成的密钥附加到最终密钥后面
-        final_key += key
-
-    # 返回指定长度的最终密钥
-    return final_key[:output]
-
-
-def encrypt(message, passphrase):
-    # 生成一个随机的8个字节的盐
-    salt = Random.new().read(8)
-
-    # 使用bytes_to_key函数生成密钥和IV
-    key_iv = bytes_to_key(passphrase, salt, 32 + 16)
-
-    # 分离密钥和IV
-    key = key_iv[:32]
-    iv = key_iv[32:]
-
-    # 创建一个AES对象，使用CBC模式
-    aes = AES.new(key, AES.MODE_CBC, iv)
-
-    # 对消息进行加密，并在加密前添加"Salted__"前缀和盐
-    # 加密后，使用base64编码返回结果
-    return base64.b64encode(b"Salted__" + salt + aes.encrypt(pad(message)))
-
-
-def decrypt(encrypted, passphrase):
-    # 对加密数据进行base64解码
-    encrypted = base64.b64decode(encrypted)
-
-    # 判断加密数据前8个字节是否为"Salted__"
-    assert encrypted[0:8] == b"Salted__"
-
-    # 提取盐值，盐值位于"Salted__"之后，长度为8个字节
-    salt = encrypted[8:16]
-
-    # 使用bytes_to_key函数生成密钥和IV
-    key_iv = bytes_to_key(passphrase, salt, 32 + 16)
-
-    # 分离密钥和IV
-    key = key_iv[:32]
-    iv = key_iv[32:]
-
-    # 创建一个AES对象，使用CBC模式
-    aes = AES.new(key, AES.MODE_CBC, iv)
-
-    # 对加密数据进行解密，并去除前16个字节（包括"Salted__"和盐值）
-    # 然后对解密后的数据进行去填充处理
-    return unpad(aes.decrypt(encrypted[16:]))
 
 
 def getEncryptKeys(keyname):
@@ -824,7 +737,7 @@ def updateActionUser(activeUser, actionUser, loginTime):
 
 def updatePyFileinfo():
     conn2, cur2 = session()
-    for root, dirs, files in os.walk(ROOT):
+    for root, _dirs, files in os.walk(ROOT):
         # 当遍历到根目录时
         if Path(root) == ROOT:
             for file in files:

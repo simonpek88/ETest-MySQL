@@ -3,7 +3,6 @@
 import os
 import re
 import tempfile
-import time
 
 import streamlit as st
 import streamlit_antd_components as sac
@@ -12,21 +11,39 @@ from docx import Document
 import regFunc
 from app.audit import updateKeyAction
 from app.db import session
-from app.services.ai_judge import (editable_analysis_text, finalize_analysis_for_review,
-                                   get_question_analysis, save_manual_analysis)
-from app.services.auto_audit import scan_and_approve
-from app.services.ai_mode import is_local_mode
-from app.ui.rag_settings import get_practice_weights
 from app.paths import QUES_REFER
+from app.services.ai_judge import (
+    editable_analysis_text,
+    finalize_analysis_for_review,
+    get_question_analysis,
+    save_manual_analysis,
+)
+from app.services.ai_mode import is_local_mode
+from app.services.auto_audit import scan_and_approve
 from app.state import K
-from app.ui.settings import (dbinput, delExamTable, delStaticExamTable,
-                             delUserUploadFiles)
-from commFunc import (deepseek_AI_GenerQues, execute_sql,
-                      execute_sql_and_commit, tongyi_AI_GenerQues,
-                      updateActionUser)
-from commModules import (ClearTables, answer_to_letters, clearModifyQues,
-                         fib_blank_count, letters_to_answer, normalize_fib_question,
-                         validate_edited_question)
+from app.ui.rag_settings import get_practice_weights
+from app.ui.settings import (
+    dbinput,
+    delExamTable,
+    delStaticExamTable,
+    delUserUploadFiles,
+)
+from commFunc import (
+    deepseek_AI_GenerQues,
+    execute_sql,
+    execute_sql_and_commit,
+    tongyi_AI_GenerQues,
+    updateActionUser,
+)
+from commModules import (
+    ClearTables,
+    answer_to_letters,
+    clearModifyQues,
+    fib_blank_count,
+    letters_to_answer,
+    normalize_fib_question,
+    validate_edited_question,
+)
 
 
 def dbfunc():
@@ -56,19 +73,15 @@ def dbfunc():
 
 
 def inputWord():
-    #doc = Document(f"{QUES_REFER}/2023年全国特种设备作业人员考试题库附答案.docx")
     conn, cur = session()
     doc = Document(f"{QUES_REFER}/2023年特种设备作业安全管理人员证考试题库(通用版).docx")
     chapter = "特种设备安全管理员"
-    #title_rule = re.compile("\\d+、")
-    #title_rule = re.compile("\\d+.")
     option_rule = re.compile("\\w+、")
     ques, qAnswer, temp2, generQuesCount, qType = "", "", "", 0, ""
     st.spinner("正在导入Word文件...")
-    for i, paragraph in enumerate(doc.paragraphs[:]):
+    for paragraph in doc.paragraphs[:]:
         line = paragraph.text.replace('\n', '').replace('\r', '').replace("（", "(").replace("）", ")").strip()
         if line:
-            #if title_rule.search(line):
             if line[:7].find(".") != -1:
                 if temp2.endswith(";"):
                     temp2 = temp2[:-1]
@@ -304,12 +317,10 @@ def AIGenerQues():
                                                 b4 = each.find("试题解析")
                                                 if b4 != -1:
                                                     qAnswer = each[b3 + 5:b4].replace("\n", "").replace("*", "").strip()
-                                                    displayAnswer = qAnswer
                                                     qAnalysis = each[b4 + 5:].replace("\n", "").replace("*", "").strip()
                                                     if quesType == "单选题":
                                                         m = re.search(r"[A-Ha-h]", qAnswer)
                                                         qAnswer = ord(m.group(0).upper()) - 65 if m else -1
-                                                        displayAnswer = chr(65 + qAnswer) if 0 <= qAnswer <= 7 else "?"
                                                         if qAnswer < 0 or qAnswer > 7:
                                                             flagSuccess = False
                                                     elif quesType == "多选题":
@@ -318,14 +329,11 @@ def AIGenerQues():
                                                             flagSuccess = False
                                                         else:
                                                             qAnswer = ";".join(str(ord(c) - 65) for c in letters)
-                                                            displayAnswer = "".join(letters)
                                         elif quesType == "判断题":
                                             if each[c1 + 5:c2].find("正确") != -1 or each[c1 + 5:c2].find("A") != -1:
                                                 qAnswer = "1"
-                                                displayAnswer = "正确"
                                             else:
                                                 qAnswer = "0"
-                                                displayAnswer = "错误"
                                             displayOption = "A. 正确\nB. 错误\n"
                                             qAnalysis = each[c2 + 5:].replace("\n", "").replace("*", "").strip()
                                         elif quesType == "填空题":
@@ -333,7 +341,6 @@ def AIGenerQues():
                                             qAnswer = each[c1 + 5:c2].replace("\n", "").replace("*", "").replace("无选项", "").replace("；", ";").replace("，", ";").replace("。", "").replace("、", ";").strip()
                                             if qAnswer.startswith(":"):
                                                 qAnswer = qAnswer[1:]
-                                            displayAnswer = qAnswer
                                             qAnalysis = each[c2 + 5:].replace("\n", "").replace("*", "").strip()
                                             i = 12
                                             while i > 0:

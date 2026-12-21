@@ -21,16 +21,17 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import numpy as np
-
 # CLI 下 clearModifyQues 走 app.db.session()，会打 Streamlit 无上下文警告；屏蔽掉
 import logging
+
+import numpy as np
+
 logging.getLogger("streamlit.runtime.scriptrunner_utils.script_run_context").setLevel(logging.ERROR)
 logging.getLogger("streamlit.runtime.state.session_state_proxy").setLevel(logging.ERROR)
 
+from commModules import clearModifyQues
 from local_rag.app.models import get_models
 from mysql_pool import get_connection
-from commModules import clearModifyQues
 
 
 def load_questions(station):

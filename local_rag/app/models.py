@@ -9,7 +9,7 @@ import threading
 import time
 
 import torch
-from sentence_transformers import SentenceTransformer, CrossEncoder
+from sentence_transformers import CrossEncoder, SentenceTransformer
 
 from .config import SETTINGS
 

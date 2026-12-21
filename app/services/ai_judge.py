@@ -13,12 +13,14 @@ from pathlib import Path
 
 from app.db import session
 from app.services.ai_http import make_cached_openai_client, make_openai_client
-from app.services.ai_local import (get_local_config, local_server_available,
-                                   strip_think)
-from app.services.ability_profile import _normalizeInsightItems
-from commFunc import (_clamp, _normalizeEnum, _toNumber, _toText,
-                      execute_sql, execute_sql_and_commit, getEncryptKeys)
-
+from app.services.ai_local import get_local_config, local_server_available, strip_think
+from commFunc import (
+    _normalizeEnum,
+    _toText,
+    execute_sql,
+    execute_sql_and_commit,
+    getEncryptKeys,
+)
 
 AI_ANALYSIS_PROMPT = (
     "你是考试题库解析助手。题库标准答案用于核对结论，不得推翻；但解释必须从题干、选项和背景材料中找依据，不能以标准答案本身作为理由。\n"

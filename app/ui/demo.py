@@ -12,9 +12,9 @@ import streamlit_antd_components as sac
 from streamlit_extras.metric_cards import style_metric_cards
 
 import project_rag
-from app.state import K
-from app.services.ai_mode import is_local_mode
 from app.services.ai_judge import fibJudgeJson_AI, shortAnswerJudgeJson_AI
+from app.services.ai_mode import is_local_mode
+from app.state import K
 
 
 def demo1():

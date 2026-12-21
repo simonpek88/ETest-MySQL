@@ -219,8 +219,6 @@ def questoWord():
             pHeader = quesDOC.add_paragraph()
             pHeader.alignment = WD_ALIGN_PARAGRAPH.CENTER
             textHeader = pHeader.add_run(f"{st.session_state[K.StationCN]} {headerExamName} {quesTable}", 0)
-            #textHeader.font.name = "Microsoft YaHei"
-            #textHeader.element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
             textHeader.font.size = Pt(headerFS)
             textHeader.font.bold = True
             textHeader.font.color.rgb = RGBColor(40, 106, 205)
@@ -248,13 +246,10 @@ def questoWord():
                             sql = f"SELECT Question, qOption, qAnswer, qType, ID, SourceType, qAnalysis from {tablename} where qType = %s and StationCN = %s order by chapterName, ID"
                             params.append(stationCN)
                 rows = execute_sql(cur, sql, tuple(params))
-                #st.write(f"{each} 共 {len(rows)}")
                 i = 1
                 if rows:
                     pTitle = quesDOC.add_paragraph()
                     textTitle = pTitle.add_run(f"{each}", 0)
-                    #textTitle.font.name = "Microsoft YaHei"
-                    #textTitle.element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
                     textTitle.font.size = Pt(titleFS)
                     textTitle.bold = True
                     for row in rows:
@@ -264,10 +259,6 @@ def questoWord():
                             textQues = pQues.add_run(f"第{i}题   {row[0].replace('()', blank).replace('（）', blank)}", 0)
                         else:
                             textQues = pQues.add_run(f"第{i}题   {row[0]}   ({' ' * 8})", 0)
-                        #textQues.font.name = "Microsoft YaHei"
-                        #textQues.element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
-                        #if st.session_state[K.sac_recheck] and row[5] == "AI-LLM":
-                        #textQues.font.color.rgb = RGBColor(155, 17, 30)
                         textQues.font.size = Pt(quesFS)
                         aa = row[2].replace("；", ";").split(";")
                         pOption = None
@@ -279,13 +270,6 @@ def questoWord():
                                 tmp = tmp + f"{option[qa.index(each2)]}. {each2}{' ' * 8}"
                             textOption = pOption.add_run(tmp)
                             textOption.font.size = Pt(optionFS)
-                        elif each == "判断题":
-                            pass
-                            #textOption = pOption.add_run(f"A. 正确{' ' * 15}B. 错误{' ' * 15}")
-                            #textOption.font.size = Pt(optionFS)
-                        #textOption.font.name = "Microsoft YaHei"
-                        #textOption.element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
-                        #textOption.italic = True
                         if st.session_state[K.sac_recheck]:
                             if each == "单选题" or each == "多选题":
                                 for each3 in aa:
@@ -329,7 +313,6 @@ def questoWord():
                             if row[5].startswith("AI-LLM"):
                                 textSource.font.color.rgb = RGBColor(155, 17, 30)
                                 textSource.font.underline = True
-                            #textSource.font.italic = True
                             if st.session_state[K.sac_Analysis] and row[6] != "":
                                 pAnalysis = quesDOC.add_paragraph()
                                 if not row[5].startswith("AI-LLM"):
@@ -339,8 +322,6 @@ def questoWord():
                                 textAnalysis.font.bold = True
                                 textAnalysis.font.size = Pt(answerFS)
                                 textAnalysis.font.color.rgb = RGBColor(79, 66, 181)
-                                #textAnalysis.font.underline = True
-                                #textAnalysis.font.italic = True
                         i += 1
             # 加入页码
             footer = quesDOC.sections[0].footer
