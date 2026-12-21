@@ -1,6 +1,6 @@
 # 本地大模型（llama-server.exe）
 
-- 模型：`D:\Local_LLM\models\Qwen3.5-4B-Q4_K_M.gguf`，通过 WinGet 安装的 `llama-server.exe`（已在 PATH，无需 pip 包/Ollama）常驻服务，端口 **8766**。启动脚本只在用户本机 `D:\Local_LLM\start_local_llm.bat`，项目内不保留副本、不进 Git；脚本含 `-c 8192 -n 1536 -np 1 --n-gpu-layers 0`（有 NVIDIA 可把 `NGL` 改为 35）。
+- 模型：`D:\Local_LLM\models\Qwen3.5-4B-Q4_K_M.gguf`，通过 WinGet 安装的 `llama-server.exe`（已在 PATH，无需 pip 包/Ollama）常驻服务，端口 **8766**。启动脚本只在用户本机 `D:\Local_LLM\start_local_llm.bat`，项目内不保留副本、不进 Git；脚本含 `-c 8192 -n 1536 -np 1 --n-gpu-layers 0`（有 NVIDIA 可把 `NGL` 改为 35）。目录两台电脑一致，模型与脚本不入 Git。
 - 范围：仅练习解析可选 + 企业知识库的「知识库+本地大模型」问答；不出题、不审规章、不参与正式判分、不做能力画像。默认不开启、不写入任何 `setup_*` 表，只在用户当次会话主动选择时生效；默认模型仍由 `setup_*` 决定。
 - 探活：登录成功那一刻用 socket TCP 连接一次（0.3s，结果存 `K.local_llm_available`），不要在 rerun/每道题重复探活；httpx.Client 构造约 1.4s，不能用。检测到服务才把本地选项加入 UI，否则禁用。
 - `app/services/ai_local.py`：`get_local_config()`、`local_server_available()`、`strip_think()`；地址可用环境变量 `ETEST_LOCAL_LLM_URL` 覆盖，模型别名用 `ETEST_LOCAL_LLM_MODEL`。

@@ -4,7 +4,7 @@
 
 ## 架构（程序随项目走 Git，配置/模型/索引留本机）—— 2026-12-16 迁移后
 - **程序在项目内**：`local_rag/`（顶层包），`git pull` 同步；`local_rag/app/` 六个文件（config/ingest/main/models/search/__init__）、`local_rag/tools/`（build_index.py、evaluate.py、audit_chunks.py）。import 一律 `local_rag.app.*`（项目根已有 `app/` 包，直接用 `app.*` 会撞名）。
-- **配置/模型/索引留本机** `D:\Local_RAG\`（**不入 Git、不进 OneDrive**）：`config/settings.yaml` 等 yaml、词表（userdict/stopwords/protected_terms/synonyms）、`models/`、`data/`（chunks.json、vectors.npy、manifest.yaml、index_meta.json）。两台电脑各自维护，不随项目同步。
+- **配置/模型/索引留本机** `D:\Local_RAG\`（两台电脑目录一致；**不入 Git、不进 OneDrive**）：`config/settings.yaml` 等 yaml、词表（userdict/stopwords/protected_terms/synonyms）、`models/`、`data/`（chunks.json、vectors.npy、manifest.yaml、index_meta.json）。两台电脑各自维护，不随项目同步。
 - **找配置**：`local_rag/app/config.py` 优先读环境变量 `LOCAL_RAG_CONFIG` 指向的 yaml，未设则回退 `D:\Local_RAG\config\settings.yaml`；词表目录 `CONFIG_DIR` 跟随 yaml 所在目录；`docs_root` 支持相对路径，按项目根（`config.py` 的 `parents[2]`）解析——台式机 `settings.yaml` 已改为 `docs_root: "QuesRefer"`。笔记本不重建索引，`docs_root` 用不到，保持原样即可。
 - **启动**：`D:\Local_RAG\start_local_rag.bat`（本机文件，手工复制，两台各自维护），内容为 `cd /d "%~dp0project"` + `python -m uvicorn local_rag.app.main:app --host 127.0.0.1 --port 8765`。`project` 是每台电脑建一次的 junction（`mklink /J "D:\Local_RAG\project" "<项目根>"`），这样 bat 三行纯 ASCII、两台通用。冷启动加载模型约 30 秒，期间 `/health` 连不上是正常的。**不要改回写死中文路径 + chcp（实测 cd 会失败）**。
 - **两台电脑分工**：台式机改代码+重建索引 → 手工复制 `data/` + `models/` 到笔记本；笔记本 `git pull` 拿程序，用 `settings.yaml` 手工改成与台式机相同的模型和维度（笔记本不重建、只服务演示，`settings_XPU.yaml` 是残留文件不用）。**索引不跨不同维度/模型混用**：台式机 embedding 是 `ritrieve_zh_v1`（1792 维），向量 `index_meta.json` 记录模型与 sha256，服务启动三重校验不一致直接拒绝加载。

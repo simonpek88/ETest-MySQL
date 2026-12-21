@@ -1,6 +1,6 @@
 # 常用命令
 
-Windows PowerShell / cmd，工作目录 = 项目根；中文路径建议加 `-X utf8`。
+Windows PowerShell / cmd，工作目录 = 项目根；中文路径建议加 `-X utf8`。`D:/Local_RAG`、`D:/Local_LLM` 两台电脑目录一致。
 
 - 运行应用：`python -X utf8 -m streamlit run etest.py --server.port 8501`（测试实例常用 8502）。
 - 安装依赖：`pip install -r requirements.txt`（含 `cryptography==51.0.1`、`argon2-cffi==25.1.0`）。
