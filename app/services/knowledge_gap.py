@@ -328,11 +328,17 @@ def checkGapDuplicate(station, point, content):
     """
     try:
         from app.services.rag_client import retrieve_context
-        from app.ui.rag_settings import get_practice_weights
         from app.services.ai_http import make_cached_openai_client
 
-        weights = get_practice_weights(station)
-        _context, refs = retrieve_context(str(point or ""), top_k=5, weights=weights)
+        # 查重只比对本站条款，不读用户权重配置（也避免在命令行环境触发界面缓存组件）
+        stationCodes = {
+            "北京站": "BJ", "天津站": "TJ", "武清站": "WQ",
+            "总控室": "ZKS", "调控中心": "DKZX",
+        }
+        code = stationCodes.get(str(station or "").strip(), "")
+        if not code:
+            return False, "站室未匹配到知识库来源"
+        _context, refs = retrieve_context(str(point or ""), top_k=5, weights={code: 1.0})
         evidence = [r for r in refs if str(r.get("layer", "")) == "evidence"][:3]
         if not evidence:
             return False, "无现成条款可比对"
