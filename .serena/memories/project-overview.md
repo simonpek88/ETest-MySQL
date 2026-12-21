@@ -77,12 +77,12 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `Documents/`：规范文档 `Local_RAG_Deployment.md`（入库）；`人员名单.xlsx` 敏感文件已忽略。
 - `Test/`：5 个 `_test_*.py` 手工场景脚本（无 pytest/unittest `def test_`），pytest 默认不收集；`Test/rag_evals/` RAG 评测脚本。保留追踪用于多电脑同步。
 - `.streamlit/`、`.playwright-mcp` 为本机缓存，已忽略。`.codebuddy/skills/changelog-updater/` 随 Git 同步；`.gitignore` 为 `.codebuddy/*` + `!.codebuddy/skills/`。
-- **Streamlit 官方 agent skill（v1.68）**：权威内容在项目根 `.claude/skills/developing-with-streamlit/`，是 SymbolicLink 指向 `K:\Python311\Lib\site-packages\streamlit\.agents\skills\developing-with-streamlit`（K 盘存在，SKILL.md + references/ 30 篇 + assets/），是改 Streamlit 代码的标准参考，随安装版本更新、勿删除。`.codebuddy/skills/streamlit-docs/` 是项目内普通目录副本（`use_skill("streamlit-docs")` 加载）；`.agents/skills/` 下只有 etest-release，无 developing-with-streamlit。
+- **Streamlit 官方 agent skill（v1.68）**：随 Git 同步的权威副本是 `.codebuddy/skills/streamlit-docs/`（81 文件，SKILL.md 约 40KB，含 references/ 30 篇 + 模板），`use_skill("streamlit-docs")` 加载。`.claude/` 已在 `.gitignore` 忽略，其中 `skills/developing-with-streamlit/` 是各机本地的 SymbolicLink（指向本机 Streamlit 安装目录，如台式机 K 盘），是否存在取决于该机器装了哪个版本——2026-12-21 在笔记本核对时不存在，但不能推断台式机也不存在，不要写死成全局事实。改 Streamlit 代码前必须按 SKILL.md 的 Reference routing table 读对应 reference 全文。
 - `.serena/`（含 `project.yml` 与 `memories/`）随代码版本化；`.serena/.gitignore` 排除 `cache/` 与 `project.local.yml`。结构/约定变更后更新本文件再 push。
 
 ## 版本号机制
 - 常量在 `app/config.py`（`APP_VERSION = 1.15`）。`getVerInfo()` 返回 `(verinfo, verLM, likeCM)` = (`SUM(pyMC)`, `MAX(pyLM)`, 平均评分)；**building = `SUM(pyMC)`**（第一个返回值）。
-- `updatePyFileinfo()` 只扫描项目根目录 `.py`，`app/services/` 改动不会自动计数；用户已永久授权版本脚本阻塞时直接补 `verinfo` 计数。CHANGELOG 最新 `1.15.5252`（2026-12-21），README badge 已同步。
+- `updatePyFileinfo()` 只扫描项目根目录 `.py`，`app/services/` 改动不会自动计数；用户已永久授权版本脚本阻塞时直接补 `verinfo` 计数。building 以各机 `verinfo` 表 `SUM(pyMC)` 实时值为准（笔记本 2026-12-21 核对为 5271，台式机以自身 DB 为准），CHANGELOG/README 徽章可能短暂滞后（当时均为 1.15.5252）；记忆中不要固化具体数字。
 - 展示唯一入口 `app.ui.common.getAppVerInfo()`，模块级 `_APP_VER_CACHE` 每次脚本重跑只刷新一次；新增展示位不要再直接调 `getVerInfo()`。展示 4 处：侧边栏、主页、关于页、badge。
 - CHANGELOG 更新必须用项目 skill `.codebuddy/skills/changelog-updater/`：版本取 `APP_VERSION + SUM(pyMC)`，由 `scripts/next_version.py` 计算，文案通俗面向使用者，六类标签固定。`get_update_content()` 只扫前 30 行，新条目必须放在前 30 行内。
 
