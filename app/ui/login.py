@@ -161,11 +161,17 @@ def get_users_portrait():
             col1, col2 = st.columns(2)
             with col1:
                 if st.button("拍摄照片", disabled=img_userName is None or st.session_state.get(K.portrait_current_frame) is None):
-                    pic_file = save_local_frame(st.session_state.get(K.portrait_current_frame), img_userName)
-                    if pic_file:
-                        st.session_state[K.portrait_pic_file] = pic_file
+                    frame = st.session_state.get(K.portrait_current_frame)
+                    if img_userName is None:
+                        st.error("请先选择要录入的用户")
+                    elif frame is None:
+                        st.error("未获取到摄像头画面，请等待预览正常后再拍")
                     else:
-                        st.error("拍摄失败，请重试")
+                        pic_file = save_local_frame(frame, img_userName)
+                        if pic_file:
+                            st.session_state[K.portrait_pic_file] = pic_file
+                        else:
+                            st.error("照片保存失败，请检查 ID_Photos 目录权限后重试")
             with col2:
                 if st.button("停止预览"):
                     release_local_camera(st.session_state.get(K.local_cap))
@@ -184,23 +190,34 @@ def get_users_portrait():
     if btn_save_picture:
         if client_local:
             pic_file = st.session_state.get(K.portrait_pic_file)
+            if not pic_file or not os.path.exists(pic_file):
+                st.toast("请先拍摄照片，再生成人脸数据")
+                pic_file = None
         else:
-            ensure_dir(ID_PHOTOS)
-            pic_file = f"{ID_PHOTOS}/{img_userName}_{int(time.time() * 1000)}.jpg"
-            with open(pic_file, "wb") as f:
-                f.write(img_file_buffer.getvalue())
+            if img_file_buffer is None:
+                st.toast("未拍摄到照片，请先用摄像头拍照")
+                pic_file = None
+            else:
+                ensure_dir(ID_PHOTOS)
+                pic_file = f"{ID_PHOTOS}/{img_userName}_{int(time.time() * 1000)}.jpg"
+                with open(pic_file, "wb") as f:
+                    f.write(img_file_buffer.getvalue())
         if pic_file and os.path.exists(pic_file):
             file_hash = get_file_sha256(pic_file)
-            update_face_data(pic_file)
+            faceReady = update_face_data(pic_file)
             sql = "SELECT ID from users_face_data where userName = %s and file_hash = %s"
             if execute_sql(cur, sql, (img_userName, file_hash)):
                 st.toast(f"{img_userCName} 人脸数据录入成功")
                 updateActionUser(st.session_state[K.userName], f"录入{img_userCName}人脸数据", st.session_state[K.loginTime])
                 st.session_state[K.portrait_pic_file] = None
+            elif not faceReady:
+                st.session_state[K.portrait_pic_file] = None
+                st.toast(f"{img_userCName} 照片里没识别到人脸，请在光线充足处重拍")
             else:
+                st.session_state[K.portrait_pic_file] = None
                 st.toast(f"{img_userCName} 未获取到人脸数据，请重拍")
         else:
-            st.toast(f"{img_userCName} 人脸数据获取失败!")
+            st.toast(f"{img_userCName} 人脸数据获取失败，请先拍摄照片")
 
 
 def login_success(result, examType, login_area=None):

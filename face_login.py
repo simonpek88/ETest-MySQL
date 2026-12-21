@@ -2,6 +2,7 @@
 import hashlib
 import os
 import time
+from pathlib import Path
 
 os.environ.setdefault('OPENCV_VIDEOIO_PRIORITY_MSMF', '0')
 
@@ -84,52 +85,70 @@ def face_compare(known_faces, face_image, pathIn=None, toleranceValue=0.45):
 
 def update_face_data(filename=None):
     conn, cur = session()
+    target = os.path.abspath(filename) if filename else None
     file_pack = []
     for root, _dirs, files in os.walk(f'{ID_PHOTOS}'):
         for file in files:
             if os.path.splitext(file)[1].lower() == '.jpg' and not os.path.splitext(file)[0].startswith('snapshot_'):
                 pathIn = os.path.join(root, file)
-                if filename:
-                    if os.path.normpath(pathIn) == os.path.normpath(filename):
+                if target:
+                    if os.path.abspath(pathIn) == target:
                         file_pack.append(pathIn)
                         break
                 else:
                     file_pack.append(pathIn)
+    faceReady = False
     for pathIn in file_pack:
-        face_data = ''
-        userName = pathIn[pathIn.rfind('\\') + 1:-4]
-        if userName.find('_') != -1:
-            userName = userName[:userName.find('_')]
-        file_hash = get_file_sha256(pathIn)
-        sql = "SELECT ID from users_face_data where userName = %s and file_hash = %s"
-        if not execute_sql(cur, sql, (userName, file_hash)):
+        try:
+            userName = Path(pathIn).stem
+            if userName.find('_') != -1:
+                userName = userName[:userName.find('_')]
+            file_hash = get_file_sha256(pathIn)
+            sql = "SELECT ID from users_face_data where userName = %s and file_hash = %s"
+            if execute_sql(cur, sql, (userName, file_hash)):
+                faceReady = True
+                continue
             face_image = face_recognition.load_image_file(pathIn)
             face_locations = face_recognition.face_locations(face_image)
             tmp_encodings = face_recognition.face_encodings(face_image, face_locations, num_jitters=10, model='large')
-            if tmp_encodings:
-                face_data = ' '.join([str(item) for item in tmp_encodings[0].flatten()])
+            if not tmp_encodings:
+                print(f'{pathIn} 人脸数据获取失败, 照片已经删除!')
+                continue
+            new_encoding = tmp_encodings[0]
+            faceReady = True
+            old_rows = execute_sql(cur, "SELECT face_data FROM users_face_data where userName = %s", (userName,))
+            for old_row in old_rows or []:
+                try:
+                    old_encoding = np.array(old_row[0].split(), dtype=float)
+                except (TypeError, ValueError):
+                    continue
+                if old_encoding.shape == new_encoding.shape and np.linalg.norm(new_encoding - old_encoding) <= 0.45:
+                    print(f'{pathIn} 与已有特征相近，已跳过重复录入')
+                    break
+            else:
+                face_data = ' '.join([str(item) for item in new_encoding.flatten()])
                 sql = "SELECT userCName, StationCN from users where userName = %s"
                 cur.execute(sql, (userName,))
                 result = cur.fetchone()
                 if result:
                     sql = """
-                        INSERT INTO users_face_data (userName, userCName, face_data, StationCN, file_hash, img_filename)
-                        VALUES (%s, %s, %s, %s, %s, %s)
+                        INSERT INTO users_face_data (userName, userCName, face_data, StationCN, file_hash)
+                        VALUES (%s, %s, %s, %s, %s)
                     """
                     cur.execute(sql, (
                         userName,
                         result[0],
                         face_data,
                         result[1],
-                        file_hash,
-                        pathIn
+                        file_hash
                     ))
                     conn.commit()
                 else:
                     print(f'{pathIn} 获取用户信息失败! 请核对照片ID')
-            else:
+        finally:
+            if os.path.exists(pathIn):
                 os.remove(pathIn)
-                print(f'{pathIn} 人脸数据获取失败, 照片已经删除!')
+    return faceReady
 
 
 def get_file_sha256(file_path):
@@ -218,7 +237,7 @@ def draw_face_point(img_file):
         # 绘制头像框
         cv2.rectangle(img, (d.left(), d.top()), (d.right(), d.bottom()), (139, 134, 0), 2)
 
-    cv2.imwrite(f'{img_file[:-4]}_point.jpg', img)
+    imwrite_chinese(f'{img_file[:-4]}_point.jpg', img)
 
 
 def imread_chinese(path):
@@ -228,6 +247,19 @@ def imread_chinese(path):
     img = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
 
     return img
+
+
+def imwrite_chinese(path, img):
+    """Windows 下 OpenCV 直接写中文路径会失败，改用内存编码后二进制写入。"""
+    ok, buffer = cv2.imencode('.jpg', img)
+    if not ok:
+        return False
+    try:
+        with open(path, 'wb') as f:
+            f.write(buffer.tobytes())
+    except OSError:
+        return False
+    return True
 
 
 def open_local_camera():
@@ -247,7 +279,8 @@ def save_local_frame(frame, userName):
         return None
     ensure_dir(ID_PHOTOS)
     pic_file = f"{ID_PHOTOS}/{userName}_{int(time.time() * 1000)}.jpg"
-    cv2.imwrite(pic_file, frame)
+    if not imwrite_chinese(pic_file, frame):
+        return None
     return pic_file if os.path.exists(pic_file) else None
 
 
