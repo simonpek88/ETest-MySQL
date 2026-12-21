@@ -6,15 +6,16 @@
 完整模块表、行数、路由、数据库约定与验证口径见 `mem:project-overview`。本文件只保留跨模块不变量和入口图。
 
 ## 入口与分层
-- `etest.py`（1379 行）：登录门禁 → 侧边栏 `sac.menu` → `ROUTES` 映射页面；答题簇与 6 个 `page_*` 落点仍在此文件。练习解析区已接入本地 RAG + 盲测存疑 + 本地大模型可选。
+- `etest.py`（1569 行）：登录门禁 → 侧边栏 `sac.menu` → `ROUTES` 映射页面；答题簇与 7 个 `page_*` 落点仍在此文件。练习解析区已接入本地 RAG + 盲测存疑 + 本地大模型可选。
 - `app/config.py`：应用名/版本常量、评分 EMOJI、登录 token 键与 TTL。
 - `app/paths.py`：所有资源路径单一来源；新增 `FERNET_KEY_FILE = ROOT/.fernet.key`，写目录前 `ensure_dir()`。
 - `app/state.py`：`K` 类集中登记 `st.session_state` 键名（含 `local_llm_available`、`project_local_llm_messages`）。
 - `app/db.py`：`session()` 返回 `(conn, cur)`；每会话一条连接跨 rerun 复用，游标每次新建；非 Streamlit 环境退化为新建连接（CLI 工具应直接用 `mysql_pool.get_connection()`，不经过此入口）。禁止模块级共享游标。
 - `app/audit.py`：`updateKeyAction()` 写 `keyactionlog`。
 - `app/ui/`：12 个页面模块（含从 demo 拆出的 `knowledge_qa.py`、`knowledge_gaps.py`、`rag_settings.py`）；`app/services/`：`export.py`、`ai_judge.py`、`ai_local.py`、`ai_http.py`、`crypto.py`、`ability_profile.py`、`rag_client.py`、`ai_mode.py`、`auto_audit.py`、`knowledge_gap.py`、`qa_log.py`。
-- 根目录：`commFunc.py`（加密/AI 出题/组卷/SQL helper）、`commModules.py`（版本与题库维护）、`regFunc.py`/`regUI.py`（规章学习）、`face_login.py`、`project_rag.py`、`db_tool.py`、`migrate_crypto.py`、`gen_badges.py`、`mysql_pool.py`（本地配置，不入 git）。天气模块 `gd_weather.py` / `hf_weather.py` 与 `commFunc.gen_jwt()` 已于 2026-12-18 删除，不要恢复。
-- 项目 Skill：`.codebuddy/skills/changelog-updater/`（已纳入 Git）。更新 CHANGELOG 必须先读其 `SKILL.md` 并按流程算版本，不得手工编造。
+- 根目录：`commFunc.py`（加密/AI 出题/组卷/SQL helper）、`commModules.py`（版本与题库维护）、`regFunc.py`/`regUI.py`（规章学习）、`face_login.py`、`project_rag.py`、`db_tool.py`、`gen_badges.py`、`mysql_pool.py`（本地配置，不入 git）。天气模块 `gd_weather.py` / `hf_weather.py` 与 `commFunc.gen_jwt()` 已于 2026-12-18 删除，不要恢复；一次性迁移脚本 `migrate_crypto.py` 已完成并删除。
+- 项目 Skill：`.codebuddy/skills/` 下 `changelog-updater`、`streamlit-docs`、`rag-eval-workflow`（均已纳入 Git）。更新 CHANGELOG 必须先读 `changelog-updater/SKILL.md` 并按流程算版本，不得手工编造；RAG 评测按 `rag-eval-workflow/SKILL.md`。
+- 项目规则：`.codebuddy/rules/项目约定.md`（手动 `@` 引用）、`.codebuddy/rules/push前更新记忆.md`（`alwaysApply: true` 自动生效，push 前更新 Serena 与 CodeBuddy 记忆）；`.gitignore` 已放行 `.codebuddy/rules/`。
 - `local_rag/`（2026-12-16 迁入）：本地知识库检索服务程序（app/ + tools/），随项目 Git 同步；配置/模型/索引留本机 `D:\Local_RAG\`。`Test/rag_evals/`：RAG 评测脚本。详见 `mem:local_rag`。
 
 ## 不变量

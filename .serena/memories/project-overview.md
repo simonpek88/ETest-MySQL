@@ -5,7 +5,7 @@
 
 ## 用途
 安全生产业务学习考试系统（E-Test）。Streamlit Web 应用，提供账号/人脸登录、考试、普通与智能练习、题库管理与审核、错题/关注题集、规章学习、职鉴学习/实操、企业知识库问答、A.I. 出题与解析、学习画像、排行/证书徽章、培训看板、系统管理、数据库备份。系统名已去掉「调控中心」，使用手册仍暂未同步改名。
-- `etest.py`（1568 行）：入口（ROUTES 映射页面）+ 答题簇 + 7 个 `page_*` 路由目标；练习解析区支持本地 RAG 盲测、三步校验存疑入库与本地大模型可选。
+- `etest.py`（1569 行）：入口（ROUTES 映射页面）+ 答题簇 + 7 个 `page_*` 路由目标；练习解析区支持本地 RAG 盲测、三步校验存疑入库与本地大模型可选。
 - `README.md`：对外说明；`Handoff.md`：本地知识库改造及各阶段工作交接文档，勿当空文件忽略。
 
 ## 技术栈
@@ -13,7 +13,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 
 ## 代码结构（2026-12-19 核对）
 ### 入口与基础设施
-- `etest.py`（1568 行）：登录门禁 → 侧边栏 `sac.menu` → `ROUTES` 映射页面。答题簇仍在此文件：作答先写内存缓存，切题/交卷才落库；练习交卷额外写 `trainingresult`。练习解析区 `retrieve_context()` 检索本地 RAG、`save_doubt_analysis()` 存疑入库、三步校验标记存疑；本地模型只在登录时探活成功后可选。
+- `etest.py`（1569 行）：登录门禁 → 侧边栏 `sac.menu` → `ROUTES` 映射页面。答题簇仍在此文件：作答先写内存缓存，切题/交卷才落库；练习交卷额外写 `trainingresult`。练习解析区 `retrieve_context()` 检索本地 RAG、`save_doubt_analysis()` 存疑入库、三步校验标记存疑；本地模型只在登录时探活成功后可选。
 - 菜单：考试模式一级目录「考试」（选择考试/开始考试）；练习模式一级目录「练习与培训」（生成题库/题库练习/规章学习/职鉴理论学习/职鉴实操模拟/企业知识库）；管理端一级目录「系统维护」（参数设置/知识库检索设置/数据库备份/信息查询/用户状态/操作日志），原「查询」菜单取消并入。无 Demo 菜单；旧「密码加密」入口已删。
 - `app/config.py`（21 行）：应用名 `APPNAME_CN = 安全生产业务学习考试系统` / `APPNAME_EN = E-Test`、版本常量、评分 `EMOJI`、登录令牌 `LOGIN_TOKEN_KEY` / `LOGIN_TOKEN_TTL=8h`。改 token key 会使已登录浏览器失效。
 - `app/paths.py`（42 行）：资源路径单一来源；新增 `FERNET_KEY_FILE = ROOT/.fernet.key`；写目录前 `ensure_dir()`。
@@ -60,7 +60,6 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `project_rag.py`（730 行）：三入口——`rag_answer()` 是旧项目文档在线 RAG（text-embedding-v4 + qwen-max，代码保留但 UI 已删）；`local_rag_answer()` 是企业知识库的「知识库+Qwen」；`local_model_rag_answer()` 是「知识库+本地大模型」（8765 检索 + 8766 生成）。含问答先分析后检索、参数口径展开、依据排序与补充知识点优先。
 - `mysql_pool.py`（24 行，已被 .gitignore 忽略但历史曾跟踪）：PooledDB 连接池，本机 MySQL 3001，库 `etest-mysql`；密码硬编码，勿提交。
 - `db_tool.py`（311 行）：备份/恢复 CLI，仅 `backup`/`restore`；mysqldump → gzip(6) → Fernet，文件头 `ETESTBK01`，输出 `DB/MySQL_Backup/*.sql.enc`。密钥来自 `.fernet.key` 派生的备份子密钥；无 `init`、无备份密码、无 `aikeys.bskey`。CLI 直接 `mysql_pool.get_connection()`，不经 `app.db.session()`。备份产物与同名 `.sha256` 纳入 Git 追踪。
-- `migrate_crypto.py`（139 行）：一次性加密迁移 CLI（`migrate`/`rollback`/`drop-rollback`），已完成，临时回滚表已删除。
 - `gen_badges.py`（98 行）：pybadges 生成 SVG 徽章到 `Images/badges/`，用 `package_info` 去重。
 - 天气模块 `gd_weather.py`、`hf_weather.py` 与 `commFunc.gen_jwt()` 已于 2026-12-18 全部删除，不再恢复。
 
@@ -92,7 +91,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - 在线口径：登录置 `activeUser=1`，只有登出才置 0；刷新/关页面不清零，人数会偏高。考试模式登录要求 `activeUser=0`。
 
 ## 数据库约定
-- 业务连接统一 `app.db.session()`；命令行工具（`db_tool.py`、`migrate_crypto.py`）直接用 `mysql_pool.get_connection()`。MCP 用 `.mcp.json`，备份 CLI 可用 `.mysql.cnf`。不要记录或提交明文密码。
+- 业务连接统一 `app.db.session()`；命令行工具（`db_tool.py`）直接用 `mysql_pool.get_connection()`。MCP 用 `.mcp.json`，备份 CLI 可用 `.mysql.cnf`。不要记录或提交明文密码。
 - 主要表：`users`、`users_face_data`、`aikeys`、`verinfo`、`keyactionlog`、`login_rec`、`questions`、`commquestions`、`morepractise`、`favques`、`studyinfo`、`trainingresult`、`questionaff`、`stations`、`setup_<站名>`/`setup_默认`、`examidd`、`examresult`、动态 `exam_*`/`exam_final_*`、`user_ability_profile`、`package_info`、`rag_config`、`knowledge_gaps`（知识缺口）、`qa_log`（企业知识库问答留痕）、`练习评测样本`、规章表。2026-12-18 已删除 `hf_cn_city` 表和 `stations.location_id` 列。
 - 加密：`aikeys.aikey` 是 Fernet token；`users.userPassword` 是 Argon2id 哈希；`aikeys` 已无 `bskey`。`.fernet.key` 丢失会导致配置与备份无法解密，必须备份。详见 `mem:crypto`。
 - `verinfo` 双重用途：版本/building 统计与杂项状态，故 `SUM(pyMC)` 含这些计数。

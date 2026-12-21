@@ -28,6 +28,7 @@ vsc-extensions.txt
 *.log
 .codebuddy/*
 !.codebuddy/skills/
+!.codebuddy/rules/
 .claude
 CacheData/
 Test/

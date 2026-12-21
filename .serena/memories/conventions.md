@@ -2,7 +2,7 @@
 
 - 文件头 `# coding utf-8`（个别 `# -*- coding: utf-8 -*-`）；注释/文档字符串中文为主。CSpell 忽略正则头 + 自定义字典 `CSC-Project-CustomDict.txt` / `CSC-Common-CustomDict.txt`。
 - 命名统一 camelCase（用户明确偏好）：变量、函数用驼峰（`getVerInfo`、`GenerExam`、`execute_sql` 例外保留旧名）。代码审查/静态分析中命名规则视为例外：Ruff 不启用 N 规则；SonarQube 的 S117（局部变量/参数命名）不计入阻塞，新代码按项目现状用驼峰。
-- DB 访问：业务统一 `app.db.session()`（每 Streamlit 会话一条连接存 `st.session_state[K.db_conn]`，跨 rerun 复用，游标每次新建）；CLI 工具（`db_tool.py`、`migrate_crypto.py`）直接用 `mysql_pool.get_connection()`，不要在裸 Python 进程里访问 `st.session_state`。不要恢复模块级 `cur2`/`cur3` 单例游标。
+- DB 访问：业务统一 `app.db.session()`（每 Streamlit 会话一条连接存 `st.session_state[K.db_conn]`，跨 rerun 复用，游标每次新建）；CLI 工具（`db_tool.py`）直接用 `mysql_pool.get_connection()`，不要在裸 Python 进程里访问 `st.session_state`。不要恢复模块级 `cur2`/`cur3` 单例游标。
 - SQL 参数：值一律 `%s` 绑定（`execute_sql` / `execute_sql_and_commit` 第三参数）；表名/列名用 `quote_identifier()` 反引号包裹；动态表名先 `is_valid_table_name` 校验。
 - 题库 `qAnswer` 编码：单选/多选存 **0-based 选项下标**（多选分号分隔，如 `0;2`），`2` 即选项 C；展示时 `chr(65+int(i))`，判分按数字下标比对，不是第几个选项的 1-based 序号。判断题存 `0`/`1`。填空题为文本，`commFunc.answers_equal()` 做 NFKC/空格/分号/标点规范化后匹配，不用 AI。改题库答案前先按此解读，勿误判。
 - SQL helper 在 `commFunc.py`：`execute_sql` / `execute_sql_and_commit`；业务簇不要继续堆回该文件，优先放 `app/services/` 或 `app/ui/`。

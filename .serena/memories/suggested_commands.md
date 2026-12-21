@@ -7,14 +7,13 @@ Windows PowerShell / cmd，工作目录 = 项目根；中文路径建议加 `-X 
 - 本地模型：双击本机 `D:/Local_LLM/start_local_llm.bat`（llama-server 8766，脚本不入库）。改 Python 提示词后只需重启 Streamlit，不必重启 llama-server。原始返回在 `D:/Local_LLM/last_raw.txt`。详见 `mem:local_llm`。
 - 备份：`python -X utf8 db_tool.py backup`（mysqldump → gzip → Fernet，文件头 `ETESTBK01`，输出 `DB/MySQL_Backup/ETest-MySQL_Backup_<时间戳>.sql.enc` 与同名 `.sha256`，完成打印 KB 大小；两个文件都纳入 Git）。无需密码，需本机 `.fernet.key`。
 - 恢复：`python -X utf8 db_tool.py restore <时间戳>`（不再提示输入密码）。旧 AES / 密码派生 Fernet 备份需用 Git 回退旧版 `db_tool.py`。
-- 不再有 `python db_tool.py init`；`aikeys.bskey` 已删除。
-- 一次性加密迁移脚本 `migrate_crypto.py` 已完成：`migrate`/`rollback`/`drop-rollback` 仅作为历史回滚工具，常规不要再跑。详见 `mem:crypto`。
+- 不再有 `python db_tool.py init`；`aikeys.bskey` 已删除。一次性迁移脚本 `migrate_crypto.py` 已完成并删除。
 - 生成 README 徽章：`python -X utf8 gen_badges.py`。
 - 更新 CHANGELOG：先完整读 `.codebuddy/skills/changelog-updater/SKILL.md`，再 `python .codebuddy/skills/changelog-updater/scripts/next_version.py` 取 `suggested_version`（禁止手工编版本号）；写完后用 `python .codebuddy/skills/changelog-updater/scripts/next_version.py --check-entry` 校验首条格式，再 `python .codebuddy/skills/changelog-updater/scripts/sync_readme_badge.py <版本>` 同步 README 徽章。`updatePyFileinfo()` 只扫根目录 `.py`，`app/services/` 改动若阻塞需手工补 `verinfo`（用户已永久授权）。
 - 本地知识库服务（2026-12-16 起程序在项目内）：双击 `D:/Local_RAG/start_local_rag.bat`（经 junction `D:/Local_RAG/project` 切到项目根，再 `python -m uvicorn local_rag.app.main:app --host 127.0.0.1 --port 8765`）。**冷启动加载模型约 30 秒**，期间 `/health` 连不上正常。也可在项目根直接跑这条 uvicorn 命令。`GET http://127.0.0.1:8765/health` 看 index_exists/chunks/dimension。
 - 建索引用 CLI（项目根执行）：`python -m local_rag.tools.build_index --status` 看分布、`--rebuild 北京站SOP`（或 BJ）清除该来源重建并合并、`--reset` 全清、无参全量；带分批进度输出。HTTP `POST /v1/reindex` 会全量重建且自动 reload，但 CLI 重建后须重启服务才生效。
 - 切片审计：`python -m local_rag.tools.audit_chunks --source BJ --tag <标签>`，报告写本机 `D:/Local_RAG/reports/`（不进 Git）。
-- 评测（在 `Test/rag_evals/` 下）：`python judge.py` 或 `python eval_questions.py <tag> <jsonl>`；抽样 `python make_bj_sample.py`（需 MySQL）。结果写脚本目录 `results/`。
+- RAG 评测（项目根执行）：`python local_rag/tools/rag_eval.py --test 北京站 50 --top-k 8`（新批次随机抽 50 并覆盖 `data/test_<站室>_50.jsonl`；同批复测加 `--questions-file Test/rag_evals/data/test_<站室>_50.jsonl`）；固定回归集 `test_北京站_固定50.jsonl` 仅用于版本对比、不可覆盖。规则见 `.codebuddy/skills/rag-eval-workflow/SKILL.md`。
 - `POST /v1/search` body `{"question":...,"chapter":"","top_k":8,"source":"北京站","mode":"rank"}`；`source` 站室名/来源代码，`mode=rank` 加权 / `filter` 过滤 / 空全开放。详见 `mem:local_rag`。
 - 最低语法校验：`python -X utf8 -m py_compile etest.py`；导入冒烟：`python -X utf8 -c "import etest"`。
 
