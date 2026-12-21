@@ -108,6 +108,7 @@ OPTION_ANALYSIS_SCHEMA_NOTE = (
     "- 判断题：用 errorSpan 填题干里错误的原文字段、correctForm 填材料里的正确表述；若判断为正确则 errorSpan 留空。\n"
     "- basis 数组：每项 {\"text\":\"逐字来自材料原文的短句\",\"source\":\"文件名 §条款号\"}；"
     "text 必须是材料原文，不能改写。\n"
+    "- source 必须写数字式条款号（如 2.4.1.4.1），不得写知识点编号或只写文件名。\n"
     "- missing_basis：材料确实没覆盖判断依据时置 true，不要编造 basis 或数值。\n"
     "- 下面的 conclusionAnswer / analysisMarkdown 仍必填，analysisMarkdown 用一句话总结。"
 )
@@ -142,6 +143,33 @@ _BASIS_CLAUSE_RE = re.compile(r"§\s*([0-9]+(?:\.[0-9]+){1,5}|[A-Za-z]\.[0-9]+(?
 _BASIS_OVERLAP_MIN = 0.25
 
 
+def _norm_clause(value):
+    return re.sub(r"\s+", "", str(value or "")).strip().replace("．", ".")
+
+
+def _extract_clause_no(value):
+    """提取数字条款号，兼容"预案1-xx §2.4.1"这类带方案前缀的写法。"""
+    clause = _norm_clause(value)
+    match = re.search(r"§\s*([0-9]+(?:\.[0-9]+){1,5}|[A-Za-z]\.[0-9]+(?:\.[0-9]+)*)", clause)
+    if match:
+        return match.group(1)
+    match = re.match(r"^([0-9]+(?:\.[0-9]+){1,5}|[A-Za-z]\.[0-9]+(?:\.[0-9]+)*)", clause)
+    return match.group(1) if match else ""
+
+
+def _is_evidence_reference(ref):
+    """只有带真实条款号的原文块才可作为解析依据。"""
+    if not isinstance(ref, dict):
+        return False
+    if ref.get("layer") == "supplement" or ref.get("doc_type") == "ai_supplement" \
+            or ref.get("type") == "md_supplement":
+        return False
+    clause = _norm_clause(ref.get("clause", ""))
+    if not clause or clause.startswith("知识点"):
+        return False
+    return bool(_extract_clause_no(clause))
+
+
 def _norm_basis_text(s):
     """规范化文本用于原文比对：去空白、统一全半角标点。"""
     s = str(s or "").lower()
@@ -174,12 +202,17 @@ def verify_basis_quotes(analysis_text, references):
         return {"ok": True, "checked": 0, "bad_quotes": [], "coverage": 1.0,
                 "note": "无材料或解析，跳过校验"}
 
-    by_evidence = {str(r.get("evidence_id", "")): r for r in refs if r.get("evidence_id")}
+    evidenceRefs = [r for r in refs if _is_evidence_reference(r)]
+    by_evidence = {str(r.get("evidence_id", "")): r for r in evidenceRefs if r.get("evidence_id")}
     by_clause = {}
-    for r in refs:
-        clause = str(r.get("clause", "")).strip()
+    for r in evidenceRefs:
+        clause = _extract_clause_no(r.get("clause", ""))
         if clause:
             by_clause.setdefault(clause, r)
+    supplementIds = {
+        str(r.get("evidence_id", "")) for r in refs
+        if not _is_evidence_reference(r) and r.get("evidence_id")
+    }
 
     checked = 0
     bad = []
@@ -189,16 +222,27 @@ def verify_basis_quotes(analysis_text, references):
         clauses = _BASIS_CLAUSE_RE.findall(sentence)
         if not ev_ids and not clauses:
             continue
+        if not clauses:
+            bad.append({"reason": "依据未标注数字式条款号", "quote": "",
+                        "sentence": sentence[:80]})
+            continue
         candidates = []
         for eid in ev_ids:
-            if eid in by_evidence:
+            if eid in supplementIds:
+                bad.append({"reason": "引用指向讲解层材料，不能作为条款依据", "quote": eid,
+                            "sentence": sentence[:80]})
+            elif eid in by_evidence:
                 candidates.append(by_evidence[eid])
             else:
-                bad.append({"reason": "引用号不在检索材料中", "quote": eid,
+                bad.append({"reason": "引用号不在依据层材料中", "quote": eid,
                             "sentence": sentence[:80]})
         for clause in clauses:
-            if clause in by_clause:
-                candidates.append(by_clause[clause])
+            norm_clause = _norm_clause(clause)
+            if norm_clause in by_clause:
+                candidates.append(by_clause[norm_clause])
+            else:
+                bad.append({"reason": "条款号不在依据层材料中", "quote": norm_clause,
+                            "sentence": sentence[:80]})
         if not candidates:
             continue
         checked += 1
@@ -250,7 +294,10 @@ def verify_numbers(analysis_text, references, question="", options=""):
     if not tokens:
         return {"ok": True, "total": 0, "bad_numbers": [], "note": "解析无参数数值"}
 
-    allowed_text = " ".join(str(r.get("text", "")) for r in (references or []) if isinstance(r, dict))
+    allowed_text = " ".join(
+        str(r.get("text", "")) for r in (references or [])
+        if isinstance(r, dict) and _is_evidence_reference(r)
+    )
     allowed_text = " ".join([allowed_text, str(question or ""), str(options or "")])
     allowed = set(_extract_number_tokens(allowed_text))
 
@@ -359,8 +406,10 @@ def verify_option_analysis(raw, qType, options, references):
     issues = []
     warnings = []
     basis_list = basis if isinstance(basis, list) else []
-    refs_text = " ".join(str(r.get("text", "")) for r in (references or []) if isinstance(r, dict))
+    evidenceRefs = [r for r in (references or []) if _is_evidence_reference(r)]
+    refs_text = " ".join(str(r.get("text", "")) for r in evidenceRefs)
     refs_norm = _norm_basis_text(refs_text)
+    evidenceClauses = {_extract_clause_no(r.get("clause", "")) for r in evidenceRefs}
 
     for i, b in enumerate(basis_list):
         if not isinstance(b, dict):
@@ -371,6 +420,10 @@ def verify_option_analysis(raw, qType, options, references):
             issues.append(f"basis[{i}] 缺 text")
         elif _norm_basis_text(btext) not in refs_norm:
             issues.append(f"basis[{i}] 不是材料原文")
+        source = str(b.get("source", "")).strip()
+        match = re.search(r"§\s*([0-9]+(?:\.[0-9]+){1,5}|[A-Za-z]\.[0-9]+(?:\.[0-9]+)*)", source)
+        if not match or _norm_clause(match.group(1)) not in evidenceClauses:
+            issues.append(f"basis[{i}] 依据条款号无效")
 
     opt_count = 0
     if isinstance(opt_analysis, list):

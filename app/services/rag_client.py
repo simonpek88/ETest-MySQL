@@ -15,6 +15,19 @@ MAX_CONTEXT_CHARS = 4000
 logger = logging.getLogger(__name__)
 
 
+def _is_supplement_result(item):
+    """讲解层切片不能作为 A.I. 解析的条款依据。"""
+    return (
+        item.get("layer") == "supplement"
+        or item.get("doc_type") == "ai_supplement"
+        or item.get("type") == "md_supplement"
+        or str(item.get("clause", "")).startswith("知识点")
+    )
+
+
+is_supplement_result = _is_supplement_result
+
+
 def _available():
     try:
         resp = httpx.get(f"{RAG_URL}/health", timeout=1.5, trust_env=False)
@@ -40,7 +53,8 @@ def index_status():
 
 
 def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
-                     sources=None, order=None, weights=None):
+                     sources=None, order=None, weights=None,
+                     evidence_only=False, max_supplement=None):
     """检索与题干相关的规章条款，返回 (context_text, references)。
 
     source: 站室名（rank 模式）或来源代码（filter 模式）。
@@ -56,7 +70,8 @@ def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
             f"{RAG_URL}/v1/search",
             json={"question": question, "chapter": chapter, "top_k": top_k,
                   "source": source, "mode": mode, "sources": sources, "order": order,
-                  "weights": weights},
+                  "weights": weights, "evidence_only": evidence_only,
+                  "max_supplement": max_supplement},
             timeout=TIMEOUT,
             trust_env=False,
         )
@@ -84,6 +99,8 @@ def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
             header += f" v{version}"
         if clause:
             header += f" §{clause}"
+        if _is_supplement_result(item):
+            header += "【讲解层，仅供理解，不作为条款依据】"
         block = f"{header}（引用号 {ref_id}）\n{text}"
         if used + len(block) > MAX_CONTEXT_CHARS:
             break
@@ -93,13 +110,14 @@ def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
     return "\n\n".join(lines), results
 
 
-def retrieve_open(question, chapter="", top_k=8):
-    """Demo 专用开放检索：不过滤来源、不加权，所有来源等权参与。
+def retrieve_open(question, chapter="", top_k=8, weights=None):
+    """自由问答开放检索：不读取 rag_config，与练习 A.I. 解析完全分离。
 
-    不读取 rag_config，不看站室与启用开关，与练习 A.I. 解析完全分离。
+    weights 为可选轻偏置；不传时所有来源等权。
     """
     return retrieve_context(question, chapter=chapter, top_k=top_k,
-                            source="", mode="", sources=None, order=None, weights=None)
+                            source="", mode="", sources=None, order=None, weights=weights,
+                            max_supplement=2)
 
 
 def retrieve_for_practice(question, station, chapter="", top_k=8):
@@ -113,4 +131,4 @@ def retrieve_for_practice(question, station, chapter="", top_k=8):
     weights = get_practice_weights(station)
     return retrieve_context(question, chapter=chapter, top_k=top_k,
                             source="", mode="", sources=None, order=None,
-                            weights=weights)
+                            weights=weights, max_supplement=1)

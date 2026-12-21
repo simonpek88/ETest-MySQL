@@ -31,6 +31,7 @@ if str(ROOT) not in sys.path:
 import httpx
 import numpy as np
 
+from app.services.knowledge_gap import export_gaps_by_station, gap_snapshot
 from local_rag.app.config import SETTINGS, data_path, docs_root
 from local_rag.app.ingest import (
     build_chunks_with_parents,
@@ -80,6 +81,17 @@ def resolve_dirs(args):
             dirs.append(d)
             codes.append(c)
     return dirs, codes
+
+
+def _all_gap_snapshot():
+    """汇总所有站室已补充知识点，生成入库快照。"""
+    rows = []
+    for item in SETTINGS.get("source_catalog", []):
+        if item.get("type") != "station" or not item.get("name"):
+            continue
+        for chapter, point, content, clause in export_gaps_by_station(item["name"]):
+            rows.append((item["name"], chapter, point, content, clause))
+    return gap_snapshot(rows)
 
 
 def clear_sources(codes):
@@ -149,7 +161,7 @@ def build_with_progress(source_codes=None, merge=False):
                    if p.get("source") not in replaced] + parents
         print(f"合并后索引: {len(chunks)} 条，表格父块 {len(parents)} 个", flush=True)
 
-    save_index_snapshot(chunks, new_vectors)
+    save_index_snapshot(chunks, new_vectors, extra_meta={"gap_snapshot": _all_gap_snapshot()})
     save_table_parents(parents)
     print(f"索引写入完成, 耗时 {time.time() - t0:.1f}s", flush=True)
 
@@ -191,23 +203,19 @@ def export_manual_analysis(dirs):
 
             # 独立导出知识缺口表（已补充的考点），覆盖写入，不追加、不带题干
             try:
-                cur.execute(
-                    "SELECT chapter, content FROM knowledge_gaps "
-                    "WHERE station=%s AND status='已补充' AND content IS NOT NULL AND content<>'' "
-                    "ORDER BY (chapter='' OR chapter IS NULL), chapter, ID",
-                    (station,),
-                )
-                gap_rows = cur.fetchall()
+                gap_rows = export_gaps_by_station(station)
                 gap_lines = [f"# {station}知识点补充", ""]
                 gap_section = ""
                 gap_index = 0
-                for chapter, content in gap_rows:
+                for chapter, _point, content, clause in gap_rows:
                     chapter = chapter or "未分类"
                     if chapter != gap_section:
                         gap_section = chapter
                         gap_lines.extend([f"## {chapter}", ""])
                     gap_index += 1
-                    gap_lines.extend([f"### 知识点{gap_index}", "", str(content).strip(), ""])
+                    clause = str(clause or "").strip()
+                    title = f"### {clause} 知识点{gap_index}" if clause else f"### 知识点{gap_index}"
+                    gap_lines.extend([title, "", str(content).strip(), ""])
                 gap_target = docs_root() / dir_name / f"{dir_name}_知识点补充.md"
                 gap_target.write_text("\n".join(gap_lines), encoding="utf-8")
                 print(f"{dir_name}({station}): 导出知识缺口 {len(gap_rows)} 条 -> {gap_target}", flush=True)

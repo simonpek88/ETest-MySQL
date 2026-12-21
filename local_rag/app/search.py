@@ -74,6 +74,43 @@ def _is_title_only_chunk(chunk):
     return True
 
 
+# 依据层：带真实条款锚点的原文块；讲解层：人工解析/知识点补充等总结块
+_CLAUSE_ANCHOR_RE = re.compile(
+    r"(?:§\s*)?(\d+(?:\.\d+){1,5}|[A-Za-z]\.\d+(?:\.\d+)*)"
+)
+
+
+def _is_supplement_chunk(chunk):
+    """判断是否讲解层切片（人工解析、知识点补充、知识点标题）。"""
+    doc_type = str(chunk.get("doc_type", "")).strip()
+    chunk_type = str(chunk.get("type", "")).strip()
+    clause = str(chunk.get("clause", "")).strip()
+    return (
+        doc_type == "ai_supplement"
+        or chunk_type == "md_supplement"
+        or clause.startswith("知识点")
+    )
+
+
+def _is_evidence_chunk(chunk):
+    """判断是否可作为条款依据的原文块。"""
+    if _is_supplement_chunk(chunk):
+        return False
+    clause = str(chunk.get("clause", "")).strip()
+    return bool(_CLAUSE_ANCHOR_RE.search(clause))
+
+
+def _limit_supplement(indices, chunks, max_supplement):
+    """依据层优先，讲解层按配额靠后。"""
+    if max_supplement is None:
+        return list(indices)
+    evidence = [i for i in indices if _is_evidence_chunk(chunks[i])]
+    supplement = [i for i in indices if _is_supplement_chunk(chunks[i])]
+    known = set(evidence) | set(supplement)
+    other = [i for i in indices if i not in known]
+    return evidence + other + supplement[:max_supplement]
+
+
 def _read_synonym_groups(path):
     """读取业务同义词表；每组内任意词出现即以同组其它词扩展检索文本。"""
     if not path.exists():
@@ -199,7 +236,7 @@ def _sha256_file(path):
     return h.hexdigest()
 
 
-def save_index_snapshot(chunks, vectors):
+def save_index_snapshot(chunks, vectors, extra_meta=None):
     """原子写入 chunks/vectors，最后写 index_meta；读取端校验哈希拒绝混配快照。"""
     chunks = list(chunks)
     vectors = np.asarray(vectors, dtype=np.float32)
@@ -227,6 +264,15 @@ def save_index_snapshot(chunks, vectors):
                 "stopwords_sha256": _read_term_file(_CONFIG_DIR / "stopwords.txt")[1],
                 "protected_sha256": _read_term_file(_CONFIG_DIR / "protected_terms.txt")[1],
             }}
+    if extra_meta is None and mp.exists():
+        try:
+            old_meta = json.loads(mp.read_text(encoding="utf-8"))
+            if old_meta.get("gap_snapshot"):
+                extra_meta = {"gap_snapshot": old_meta["gap_snapshot"]}
+        except Exception:
+            pass
+    if extra_meta:
+        meta.update(extra_meta)
     with open(mt, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
     os.replace(mt, mp)
@@ -349,9 +395,24 @@ class Index:
         top = idx[order[:k]].tolist()
         return top, {i: float(scores[i]) for i in top}
 
+    def _chapter_mask(self, chapter):
+        """按章节名做尽力过滤；索引里没有独立 chapter 字段，用文件/章节/标题路径匹配。"""
+        needle = _norm_title(chapter)
+        if not needle:
+            return None
+        mask = np.zeros(len(self.chunks), dtype=bool)
+        for i, chunk in enumerate(self.chunks):
+            parts = [chunk.get("chapter", ""), chunk.get("file", ""),
+                     chunk.get("section", ""), chunk.get("source", ""),
+                     " ".join(chunk.get("heading_path") or [])]
+            if needle in _norm_title(" ".join(str(p) for p in parts)):
+                mask[i] = True
+        return mask if mask.any() else None
+
     def retrieve(self, query, top_k=None, source="", mode="filter", sources=None, order=None,
                  weights=None, use_dense=True, use_bm25=True, use_source_weight=True,
-                 use_dedup=True, use_reranker=None, query_vec=None, include_debug=False):
+                 use_dedup=True, use_reranker=None, query_vec=None, include_debug=False,
+                 chapter="", evidence_only=False, max_supplement=None):
         conf = SETTINGS["retrieval"]
         top_k = conf["final_top_k"] if top_k is None else int(top_k)
         if top_k < 0:
@@ -359,6 +420,16 @@ class Index:
         rerank_on = conf.get("use_reranker", False) if use_reranker is None else bool(use_reranker)
         models = get_models()
         allowed = self._allowed_mask(mode, source, sources, weights=weights)
+        chapter_filtered = 0
+        chapter_mask = self._chapter_mask(chapter)
+        if chapter_mask is not None:
+            chapter_filtered = int((allowed & ~chapter_mask).sum())
+            allowed = allowed & chapter_mask
+        if evidence_only:
+            evidence_mask = np.array(
+                [_is_evidence_chunk(chunk) for chunk in self.chunks], dtype=bool
+            )
+            allowed = allowed & evidence_mask
         title_only_filtered = 0
         if conf.get("filter_title_only", True):
             filtered_allowed = allowed & ~self.title_only_mask
@@ -431,6 +502,8 @@ class Index:
                 chosen = set(cand)
                 protected = set(dense_idx[:dense_keep])
                 cand.extend(i for i in pool if i in protected and i not in chosen)
+            # 依据层保底要在 rerank 前完成，避免讲解层占满候选池。
+            cand = _limit_supplement(cand, self.chunks, max_supplement)[:conf["rerank_candidates"]]
             rr = models.rerank(retrieval_query, [chunk_index_text(self.chunks[i]) for i in cand])
             ranked = sorted(zip(cand, rr, strict=True), key=lambda p: (-p[1], p[0]))[:top_k]
             final = [i for i, _ in ranked]
@@ -439,6 +512,8 @@ class Index:
             final = [i for i, _ in deduped[:top_k]]
             score_of = {i: float(s) for i, s in deduped}
 
+        final = _limit_supplement(final, self.chunks, max_supplement)[:top_k]
+
         results = []
         for idx in final:
             c = self.chunks[idx]
@@ -446,7 +521,11 @@ class Index:
                     "source": c["source"],
                     "version": c.get("version", ""), "sha256": c.get("sha256", ""),
                     "clause": c.get("clause", ""), "section": c.get("section", ""),
-                    "type": c.get("type", ""), "score": score_of[idx]}
+                    "chapter": c.get("chapter", ""),
+                    "type": c.get("type", ""), "doc_type": c.get("doc_type", ""),
+                    "layer": ("supplement" if _is_supplement_chunk(c)
+                              else "evidence" if _is_evidence_chunk(c) else "other"),
+                    "score": score_of[idx]}
             if c.get("file"):
                 item["file"] = c["file"]
             if c.get("row") is not None:
@@ -462,6 +541,9 @@ class Index:
             return results, None
         debug = {
             "allowed_count": int(allowed.sum()),
+            "chapter_filtered": chapter_filtered,
+            "evidence_only": bool(evidence_only),
+            "max_supplement": max_supplement,
             "title_only_filtered": title_only_filtered,
             "query_tokens": query_tokens,
             "dense": [{"idx": int(i), "evidence_id": self.chunks[i]["id"], "rank": r,

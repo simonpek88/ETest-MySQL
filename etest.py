@@ -30,7 +30,7 @@ from app.services.ai_judge import (
 from app.services.ai_mode import is_local_mode
 from app.services.auto_audit import _build_eval_q, judge_rag_hit
 from app.services.knowledge_gap import upsert_gap
-from app.services.rag_client import retrieve_for_practice
+from app.services.rag_client import is_supplement_result, retrieve_for_practice
 from app.state import K
 from app.ui.account import changePassword, resetPassword
 from app.ui.common import (
@@ -45,8 +45,9 @@ from app.ui.common import (
     ls_remove,
     ls_set,
 )
-from app.ui.demo import demo1, demo2, demo4
+from app.ui.demo import demo1, demo2
 from app.ui.knowledge_gaps import page_knowledge_gaps
+from app.ui.knowledge_qa import page_knowledge_qa
 from app.ui.login import (
     get_users_portrait,
     login,
@@ -852,9 +853,21 @@ def exam(row):
                     st.warning(f":orange[依据校验未通过] 解析里的引用与检索材料对不上（{len(basisCheck.get('bad_quotes', []))} 处），已标记存疑等待复核")
                 if numberCheck and not numberOk:
                     st.warning(f":orange[数值溯源未通过] 解析里的参数数值在材料里找不到：{'、'.join(numberCheck.get('bad_numbers', []))}，已标记存疑等待复核")
-                # 材料未覆盖：登记知识缺口（不写进题库解析、不强制改人工解析）
+                # 先算客观命中，再和模型主观判断交叉分流（避免把检索问题误登记为知识缺口）
+                ragHit, ragHitRank = False, 0
+                if useRAG:
+                    try:
+                        evalQ = _build_eval_q(row[0], row[1], row[2], row[3], row[4], row[5])
+                        judgeRefs = [r for r in ragRefs if not is_supplement_result(r)]
+                        ragHit, ragHitRank = judge_rag_hit(evalQ, judgeRefs)
+                    except Exception:
+                        ragHit, ragHitRank = False, 0
+                    if ragHit:
+                        st.caption(f":blue[知识库命中] 判题规则在第 {ragHitRank} 条找到支持证据。")
+                    else:
+                        st.caption(":orange[知识库未命中] 检索条款未能匹配本题，将按未命中流程处理。")
                 missingBasis = bool(analysisResult.get("missing_basis", False))
-                if missingBasis and st.session_state[K.userType] in ("admin", "supervisor"):
+                if useRAG and missingBasis and not ragHit and st.session_state[K.userType] in ("admin", "supervisor"):
                     try:
                         upsert_gap(
                             st.session_state[K.StationCN], row[9] if len(row) > 9 else "",
@@ -863,17 +876,8 @@ def exam(row):
                         st.info(":blue[知识库缺口已登记] 管理员可在「管理 → 知识点补充」中补充该考点材料；不修改本题解析。")
                     except Exception:
                         pass
-                ragHit, ragHitRank = False, 0
-                if useRAG:
-                    try:
-                        evalQ = _build_eval_q(row[0], row[1], row[2], row[3], row[4], row[5])
-                        ragHit, ragHitRank = judge_rag_hit(evalQ, ragRefs)
-                    except Exception:
-                        ragHit, ragHitRank = False, 0
-                    if ragHit:
-                        st.caption(f":blue[知识库命中] 判题规则在第 {ragHitRank} 条找到支持证据。")
-                    else:
-                        st.caption(":orange[知识库未命中] 检索条款未能匹配本题，将按未命中流程处理。")
+                elif useRAG and missingBasis and ragHit:
+                    st.caption(":gray[模型称依据不足，但判题规则已在条款中命中；按提示词/上下文问题处理，不登记知识缺口。]")
                 if not canManageAnalysis:
                     st.info("以下内容由 AI 临时生成，仅供学习参考，不会保存到题库。")
                 if not answerOk:
@@ -1538,7 +1542,7 @@ ROUTES = {
     "登出": logout,
     "填空题Demo": demo1,
     "简答题Demo": demo2,
-    "企业知识库": demo4,
+    "企业知识库": page_knowledge_qa,
     "违章AI识别Demo": lambda: __import__("ViolationDemo.app", fromlist=["render_violation_demo"]).render_violation_demo(),
     "Changelog": changelog,
     "使用手册": displayUserManual,

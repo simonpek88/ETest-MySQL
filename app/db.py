@@ -14,6 +14,7 @@
 - 非 Streamlit 环境（命令行脚本）退化为每次新建连接，不写 session_state。
 """
 import streamlit as st
+from streamlit.runtime.scriptrunner_utils.script_run_context import get_script_run_ctx
 
 from app.state import K
 from mysql_pool import get_connection
@@ -47,9 +48,12 @@ def _alive(conn) -> bool:
 
 def session():
     """返回 ``(conn, cur)``：conn 每会话一条并跨 rerun 复用，cur 每次新建。"""
+    if get_script_run_ctx(suppress_warning=True) is None:
+        conn = get_connection()
+        return conn, conn.cursor()
     try:
         cached = st.session_state.get(K.db_conn)
-    except Exception:  # 非 Streamlit 运行时（命令行脚本）
+    except Exception:  # 兼容性兜底
         conn = get_connection()
         return conn, conn.cursor()
 
@@ -68,6 +72,8 @@ def session():
 
 def close_session() -> None:
     """登出时归还本会话连接（不抛异常）。"""
+    if get_script_run_ctx(suppress_warning=True) is None:
+        return
     try:
         conn = st.session_state.pop(K.db_conn, None)
     except Exception:

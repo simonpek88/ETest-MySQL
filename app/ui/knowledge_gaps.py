@@ -1,14 +1,22 @@
 # -*- coding: utf-8 -*-
 """知识点补充管理页：独立处理知识库缺口，不碰题库人工解析。"""
+import hashlib
+
 import streamlit as st
 
 from app.db import session
 from app.services.knowledge_gap import (
     add_manual_gap,
     ensure_knowledge_gaps_table,
+    export_gaps_by_station,
+    find_similar_gaps,
+    gap_snapshot,
+    get_gap_index_snapshot,
     list_gaps,
     save_gap_content,
+    upsert_gap,
 )
+from app.services.qa_log import list_qa_gap_candidates
 from commFunc import execute_sql
 
 _KG_STATE_KEY = "kg_view_state"
@@ -39,22 +47,72 @@ def page_knowledge_gaps():
     try:
         ensure_knowledge_gaps_table()
         _init_state()
+        notice = st.session_state.pop("kg_add_notice", None)
+        save_notice = st.session_state.pop("kg_save_notice", None)
+        notice = notice or save_notice
+        if notice:
+            st.success(notice)
         state = st.session_state[_KG_STATE_KEY]
         all_rows = list_gaps()
         stations = sorted({r[1] for r in all_rows if r[1]})
         _, cur = session()
         station_names = sorted({r[0] for r in execute_sql(cur, "SELECT Station FROM stations") if r[0]})
+        snapshot_rows = []
+        for station_name in stations:
+            for chapter, point, content, clause in export_gaps_by_station(station_name):
+                snapshot_rows.append((station_name, chapter, point, content, clause))
+        current_snapshot = gap_snapshot(snapshot_rows)
+        indexed_snapshot = get_gap_index_snapshot()
+        if indexed_snapshot:
+            same = indexed_snapshot.get("sha256") == current_snapshot["sha256"]
+            st.caption(
+                f"入库状态：已补充 {current_snapshot['count']} 条，索引中 "
+                f"{indexed_snapshot.get('count', 0)} 条；" + ("内容已同步" if same else "有更新未入库，请重新导出并重建索引")
+            )
+        else:
+            st.caption(f"入库状态：已补充 {current_snapshot['count']} 条；索引尚未记录知识缺口快照，请重建索引。")
+        st.caption("缺口登记覆盖范围：在线模型解析且管理员/主管查看时触发；本地模型解析和学员端不自动登记。")
+
+        qaCandidates = list_qa_gap_candidates()
+        if qaCandidates:
+            with st.expander("问答缺口候选（重复提问/弃答）", expanded=False):
+                st.caption("同一问题被问两次以上或出现弃答时才出现；请先判断是检索、提示词还是资料问题。")
+                for row in qaCandidates:
+                    norm, question, qstation, asked, followup, abandoned, lastAsked = row
+                    cols = st.columns([5, 2])
+                    cols[0].write(
+                        f"**{str(question or '')[:80]}**  \n"
+                        f":gray[提问 {asked} 次 · 追问 {followup} 次 · 弃答 {'是' if abandoned else '否'} · "
+                        f"{qstation or '未标站室'} · {lastAsked}]"
+                    )
+                    key = hashlib.md5(f"{norm}|{qstation}".encode("utf-8")).hexdigest()[:10]
+                    if cols[1].button("登记为缺口", key=f"qa_gap_{key}"):
+                        gid = upsert_gap(
+                            qstation or "", "", str(question or ""), "qa_log", clause=""
+                        )
+                        st.session_state["kg_add_notice"] = f"已将问答候选登记为缺口（ID={gid}）。"
+                        st.rerun()
 
         # 手工新增
+        addVersion = st.session_state.get("kg_add_form_version", 0)
         with st.expander("➕ 手工新增知识点", expanded=False):
             st.caption("用于知识库问答时发现材料缺失的场景。题干/问题与内容初始为空，由管理员填写。")
-            add_station = st.selectbox("站室（必填）", options=[""] + station_names, key="kg_add_station")
+            st.caption("补充规范：一个考点一条；标题用问题式；正文按结论、逐字依据、边界与禁止情形、出处四段写，200–500 字；附常见别名问法。")
+            add_station = st.selectbox("站室（必填）", options=[""] + station_names, key=f"kg_add_station_{addVersion}")
             add_chapter = st.text_input(
-                "章节（选填，留空导出时归到「未分类」）", key="kg_add_chapter",
+                "章节（选填，留空导出时归到「未分类」）", key=f"kg_add_chapter_{addVersion}",
             )
-            add_point = st.text_input("问题 / 知识点标题（必填）", key="kg_add_point")
+            add_clause = st.text_input(
+                "关联条款号（选填，如 2.4.1.4.1）", key=f"kg_add_clause_{addVersion}",
+            )
+            add_point = st.text_input("问题 / 知识点标题（必填）", key=f"kg_add_point_{addVersion}")
+            if add_station and add_point.strip():
+                similar = find_similar_gaps(add_station, add_chapter.strip(), add_point.strip())
+                if similar:
+                    ids = "、".join(str(item["id"]) for item in similar)
+                    st.warning(f"已有相似缺口（ID={ids}），系统不会自动合并；确认不是同一考点后再新增。")
             add_content = st.text_area(
-                "补充知识点正文（可留空，之后在列表里填）", height=120, key="kg_add_content",
+                "补充知识点正文（可留空，之后在列表里填）", height=120, key=f"kg_add_content_{addVersion}",
             )
             if st.button("新增", key="kg_add_btn"):
                 if not add_station or not add_point.strip():
@@ -62,11 +120,19 @@ def page_knowledge_gaps():
                 else:
                     gid = add_manual_gap(
                         add_station, add_chapter.strip(), add_point.strip(), add_content.strip(),
+                        clause=add_clause.strip(),
                     )
-                    st.success(f"已新增（ID={gid}）。" if gid else "新增失败。")
-                    st.rerun()
+                    if gid:
+                        st.session_state["kg_add_form_version"] = addVersion + 1
+                        st.session_state["kg_filter_version"] = st.session_state.get("kg_filter_version", 0) + 1
+                        st.session_state["kg_add_notice"] = f"已新增（ID={gid}）。"
+                        state["station"] = "全部"
+                        state["index"] = 0
+                        st.rerun()
+                    st.error("新增失败。")
 
-        station = st.selectbox("站室", options=["全部"] + stations, key="kg_station_filter")
+        filterVersion = st.session_state.get("kg_filter_version", 0)
+        station = st.selectbox("站室", options=["全部"] + stations, key=f"kg_station_filter_{filterVersion}")
         if state["station"] != station:
             state["station"] = station
             state["index"] = 0
@@ -99,7 +165,7 @@ def page_knowledge_gaps():
         )
         if st.button("保存补充", type="primary", key="kg_save_" + str(gap_id)):
             save_gap_content(gap_id, text)
-            st.success("已保存；内容有值时状态自动变为「已补充」，记录从待补充列表消失。")
+            st.session_state["kg_save_notice"] = "已保存；内容有值时状态自动变为「已补充」，记录从待补充列表消失。"
             _advance(len(rows) - 1)
             st.rerun()
 

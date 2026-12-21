@@ -1,5 +1,6 @@
 # coding utf-8
 import json
+import logging
 import re
 import time
 from datetime import datetime
@@ -10,6 +11,70 @@ import numpy as np
 import commFunc
 from app.services.ai_http import make_cached_openai_client, make_openai_client
 from app.services.ai_local import get_local_config, local_server_available
+
+logger = logging.getLogger(__name__)
+
+_STATION_CODES = {
+    "北京站": "BJ", "天津站": "TJ", "武清站": "WQ",
+    "总控室": "ZKS", "调控中心": "DKZX",
+}
+_PARAM_INTENT_RE = re.compile(
+    r"参数|额定|最大|最小|流量|压力|温度|容积|处理能力|规格|型号|设备名称|检定|校准|周期|限值"
+)
+
+
+def _is_param_question(question):
+    return bool(_PARAM_INTENT_RE.search(str(question or "")))
+
+
+_RAG_WEIGHT_DEFAULTS = {
+    "self": 1.0, "DKZX": 0.85, "GSTX": 0.75, "GJBZ": 0.70, "other": 0.40,
+}
+_RAG_SOURCE_CODES = ("BJ", "TJ", "WQ", "ZKS", "DKZX", "GSTX", "GJBZ")
+_RAG_FIXED_CODES = ("DKZX", "GSTX", "GJBZ")
+
+
+def _station_bias(question, station=""):
+    """自由问答条件轻偏置：问题显式站名 > 本站/站内 > 未识别则等权。"""
+    text = str(question or "")
+    name = next((s for s in _STATION_CODES if s in text), "")
+    if not name and re.search(r"本站|站内|本场|我站", text):
+        name = str(station or "").strip()
+    code = _STATION_CODES.get(name)
+    if not code:
+        return None
+
+    from app.db import session
+    from commFunc import execute_sql
+
+    _, cur = session()
+    params = {}
+    for row in execute_sql(
+        cur, "SELECT paramName, paramValue FROM rag_config WHERE StationCN='默认'"
+    ):
+        params[row[0]] = row[1]
+    for row in execute_sql(
+        cur, "SELECT paramName, paramValue FROM rag_config WHERE StationCN=%s", (name,)
+    ):
+        params[row[0]] = row[1]
+
+    def value(key):
+        raw = params.get(key)
+        try:
+            return float(raw) if raw is not None and str(raw).strip() != "" else _RAG_WEIGHT_DEFAULTS[key]
+        except (TypeError, ValueError):
+            return _RAG_WEIGHT_DEFAULTS[key]
+
+    weights = {}
+    for sourceCode in _RAG_SOURCE_CODES:
+        if sourceCode == code:
+            weights[sourceCode] = value("self")
+        elif sourceCode in _RAG_FIXED_CODES:
+            weights[sourceCode] = value(sourceCode)
+        else:
+            weights[sourceCode] = value("other")
+    return weights
+
 
 ROOT = Path(__file__).resolve().parent
 DEMO_DIR = ROOT / "Demo"
@@ -50,14 +115,34 @@ SCHEMA_NOTE = """
 """
 
 LOCAL_RAG_SYSTEM_PROMPT = (
+    "你是企业规章制度知识库助手。只根据给出的条款回答，不编造。\n"
+    "数值、设备编号、单位照抄原文，不换算、不推断、不补全原文未写明的内容。\n"
+    "资料不足时说“资料中没有明确说明”。\n"
+    "先给一句话结论，再列依据编号；Markdown，简洁。"
+)
+
+QWEN_RAG_SYSTEM_PROMPT = (
     "你是企业规章制度知识库问答助手，参考资料可能来自公司体系文件、操作规程、国家标准、行业法规和管理条例。\n"
     "只能根据提供的条款回答用户问题，不得编造条款中没有的信息。\n"
     "涉及操作步骤或技术参数的问题，按条款原文顺序列出，保留设备编号、阀号、仪表位号、数值等关键参数，不自行补充操作步骤。\n"
     "设备编号、阀号、仪表位号、数值、单位、条款号必须逐字引用参考片段原文；不得换算、取整、推断或补全原文未写明的操作步骤、参数与条件。\n"
-    "如果参考资料不足以回答，明确说明“资料中没有明确说明”，不要自由发挥；回答中涉及的具体论点，若在参考片段中找不到依据就标注“该点资料未覆盖”，不要用常识补齐。\n"
+    "如果目标参数在参考资料中没有明确数值，但存在同一对象或同类物理量的相关参数、范围、控制值，"
+    "必须先说明“资料未给出该目标参数”，再列出这些相关参数，并明确标注“不等同于所问参数”；不得只输出空表或“资料未覆盖”。\n"
+    "“正常使用”“运行正常”“无异常”等状态描述不是参数数值，不能填进参数表；只列带数值或明确范围的参数。\n"
+    "只有参考片段中完全没有相关对象或相关物理量时，才说明“资料中没有明确说明”。\n"
     "禁止使用表情符号、感叹号和宣传式语气。\n"
     "每个结论都必须能在参考片段中找到直接依据，并在句末标注引用编号；找不到依据的内容不要输出。\n"
-    "回答使用 Markdown，先给一句话结论，再列关键依据，语言简洁、正式。"
+    "先判断问题中的设备或对象是否有多种口径；有则分别列出，不要只回答其中一个。\n"
+    "必须综合所有与问题直接相关的条款，不得只依据第一条作答；同一引用编号不要重复。\n"
+    "参数类问题必须输出表格，列出设备、参数、数值、单位、依据编号；"
+    "目标参数未出现但有相关参数时，表格中列相关参数并在参数列注明“相关参数，不等同于所问参数”。\n"
+    "参考片段中出现多种设备或参数表时，每一种设备都要在表格中占一行，不得遗漏；"
+    "参数名按原文填写（如额定流量、处理能力），不要统一改成问题里的说法。\n"
+    "同一类物理量但名称不同的参数（如额定流量、处理能力、通过能力、瞬时流量、流量范围、正常工况控制范围）都要列出，不能因为名称不同就省略。\n"
+    "区分额定值、处理能力范围、最大值、瞬时流量和正常工况控制范围；资料未单独规定最大限值时明确说明，不能把其他参数当作最大值。\n"
+    "多站同名条款并存时，并列说明各站口径，不静默取其中一个。\n"
+    "回答顺序固定为：一句话结论、参数表格、关键依据；关键依据要覆盖表格中的每一行。\n"
+    "回答使用 Markdown，语言简洁、正式。"
 )
 
 
@@ -354,12 +439,165 @@ def rag_answer(question, topK=TOP_K, model=CHAT_MODEL, chunks=None, vectors=None
         _close_client(client)
 
 
-def _local_rag_context(question, topK=8):
+QUERY_PLAN_PROMPT = (
+    "你是知识库检索查询规划器。目标是把用户问题转成能命中条款的检索关键词，不是复述问题。\n"
+    "只输出严格 JSON：{\"queries\":[\"检索词1\",\"检索词2\"]}，不要解释。\n"
+    "生成 2-3 条短语式检索词，不要用疑问句，也不要只做同义改写：\n"
+    "1) 必须保留用户问题中的核心对象原词，不得替换成近义词；\n"
+    "2) 每条检索词必须形如“范围 + 对象 + 检索维度”，至少包含一个检索维度词；\n"
+    "3) 检索维度词从这些类别中选：参数表、性能指标、额定值、处理能力、最大值、最小值、范围、"
+    "控制范围、检定周期、校准、操作步骤、故障处理、维护周期；\n"
+    "4) 用户问参数或数值时，至少一条必须包含“参数表”或“性能指标”；"
+    "不要把“最大”“额定”直接拼到对象后，要同时用同类参数名检索，如额定、瞬时、范围、处理能力、控制范围；\n"
+    "5) 用户使用泛称时，补充该类别下可能的具体设备或对象名称；可补充同一范围内未明说的具体名称，"
+    "但不得引入其他站室或其他业务领域。\n"
+    "每条不超过 40 字。"
+)
+
+
+def _parse_query_plan(text, question):
+    """解析查询规划结果，失败时回退到原问题。"""
+    fallback = [question]
+    try:
+        content = str(text or "").strip()
+        if content.startswith("```"):
+            content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.IGNORECASE).strip()
+        data = json.loads(content)
+        queries = data.get("queries") if isinstance(data, dict) else None
+        if not isinstance(queries, list):
+            return fallback
+        result = []
+        for item in queries:
+            query = str(item or "").strip()[:80]
+            if query and query not in result:
+                result.append(query)
+            if len(result) >= 3:
+                break
+        return result or fallback
+    except Exception as e:
+        logger.warning("查询规划结果解析失败: %s", e)
+        return fallback
+
+
+def _plan_rag_queries(question):
+    """用 Qwen 先分析用户问题，生成多路检索词。"""
+    client = None
+    try:
+        client = _get_client()
+        response = _retry_call(
+            lambda: client.chat.completions.create(
+                model=CHAT_MODEL,
+                messages=[
+                    {"role": "system", "content": QUERY_PLAN_PROMPT},
+                    {"role": "user", "content": question},
+                ],
+                temperature=0.0,
+                max_tokens=300,
+                stream=False,
+            )
+        )
+        return _parse_query_plan(response.choices[0].message.content or "", question)
+    except Exception as e:
+        logger.warning("查询规划调用失败，改用原问题: %s", e)
+        return [question]
+    finally:
+        _close_client(client)
+
+
+RAG_STATIONS = ("北京站", "天津站", "武清站", "总控室", "调控中心")
+_RAG_REFINE_STOPWORDS = {
+    "MPa", "立方米", "参数", "额定", "设计", "标准", "规定", "控制", "运行", "检查",
+    "执行", "技术", "方法", "设备", "文件", "不得", "批准", "原文件", "操作规程",
+    "容器", "压差", "压力", "温度", "流量", "周期",
+}
+
+
+def _refine_queries(question, refs):
+    """从首轮命中文本里提取具体名词，生成第二轮检索词；不写死任何设备名。"""
+    try:
+        import jieba
+        import jieba.analyse
+    except ImportError:
+        return []
+    text = " ".join(str(item.get("text", "")) for item in refs[:8])
+    if not text:
+        return []
+    station = next((s for s in RAG_STATIONS if s in question), "")
+    stationPrefix = f"{station} " if station else ""
+    candidates = []
+
+    for term in jieba.analyse.extract_tags(text, topK=20):
+        term = str(term).strip()
+        if len(term) < 2 or len(term) > 8 or term in question or term in _RAG_REFINE_STOPWORDS:
+            continue
+        if re.fullmatch(r"[\d.\-]+", term):
+            continue
+        candidates.append(term)
+
+    coreTerms = [
+        term for term in jieba.lcut(question)
+        if len(term) >= 2 and term not in RAG_STATIONS and term not in _RAG_REFINE_STOPWORDS
+    ]
+    prefixStopwords = {"投入", "选择", "使用", "合理", "相关", "根据", "进行", "通过", "采用", "现场"}
+    specificCandidates = []
+    for core in coreTerms[:2]:
+        pattern = re.compile(rf"([\u4e00-\u9fa5]{{2}}|[A-Za-z]{{2,4}})\s*{re.escape(core)}(器|系统|设备)?")
+        for match in pattern.finditer(text):
+            prefix = match.group(1)
+            if prefix in prefixStopwords:
+                continue
+            candidate = (prefix + core + (match.group(2) or "")).replace(" ", "")
+            if len(candidate) >= 2 and candidate not in question and candidate not in _RAG_REFINE_STOPWORDS:
+                specificCandidates.append(candidate)
+
+    candidates = specificCandidates + candidates
+    result = []
+    for candidate in candidates:
+        query = f"{stationPrefix}{candidate} 性能指标"
+        if query not in result:
+            result.append(query)
+        if len(result) >= 4:
+            break
+    return result
+
+
+def _local_rag_context(question, topK=8, queries=None, refine=False,
+                       weights=None, max_context_chars=6000):
     """本地知识库检索，返回 (提问内容, 引用列表, 错误结果)。"""
     from app.services.rag_client import retrieve_open
 
-    context, rawRefs = retrieve_open(question, top_k=topK)
-    if not context:
+    rawRefs = []
+    seen = set()
+
+    def add_refs(refs):
+        for item in refs or []:
+            key = str(item.get("evidence_id") or item.get("text", "")[:120]).strip()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            rawRefs.append(item)
+
+    for index, query in enumerate(queries or [question]):
+        _, refs = retrieve_open(query, top_k=topK if index == 0 else 4, weights=weights)
+        add_refs(refs)
+        # 前两路必跑：原问题 + 参数类通用维度词，避免第一路占满后漏掉参数表
+        if len(rawRefs) >= topK and index >= 1:
+            break
+
+    if refine and rawRefs:
+        for query in _refine_queries(question, rawRefs):
+            _, refs = retrieve_open(query, top_k=4, weights=weights)
+            add_refs((refs or [])[:3])
+            if len(rawRefs) >= max(topK, 16):
+                break
+
+    rawRefs = rawRefs[:max(topK, 16 if refine else 12)]
+    if refine and _is_param_question(question):
+        rawRefs.sort(key=lambda item: (
+            0 if ("设备名称" in str(item.get("text", "")) and "性能指标" in str(item.get("text", "")))
+            else 1 if "性能指标" in str(item.get("text", "")) else 2
+        ))
+    if not rawRefs:
         return None, [], {
             "answer": "本地知识库检索服务当前不可用或未建立索引，未能获取条款。请启动本地知识库服务并确认索引已建立后重试。",
             "references": [],
@@ -367,32 +605,59 @@ def _local_rag_context(question, topK=8):
         }
 
     references = []
+    contextLines = []
+    used = 0
     for rank, item in enumerate(rawRefs, 1):
         version = str(item.get("version") or "").strip()
         clause = str(item.get("clause") or "").strip()
         section = " / ".join(x for x in (version and f"v{version}", clause and f"§{clause}") if x) or "正文"
+        ref_id = str(item.get("evidence_id", ""))
+        text = str(item.get("text", ""))
+        block = f"[{rank}] 来源：{item.get('source', '本地知识库')} / {section}（引用号 {ref_id}）\n{text}"
+        if used + len(block) > max_context_chars:
+            break
+        contextLines.append(block)
+        used += len(block)
         references.append({
             "rank": rank,
-            "id": item.get("evidence_id", ""),
+            "id": ref_id,
             "source": item.get("source", "本地知识库"),
             "section": section,
             "score": float(item.get("score") or 0),
-            "text": item.get("text", ""),
+            "text": text,
         })
-    return f"用户问题：{question}\n\n本地知识库条款：\n{context}", references, None
+    deviceNames = []
+    for item in rawRefs:
+        for match in re.finditer(r"设备名称[：:]\s*([^\s；;，,。]+)", str(item.get("text", ""))):
+            name = match.group(1).strip()
+            if name and name not in deviceNames:
+                deviceNames.append(name)
+    deviceLine = f"参考片段涉及设备：{'、'.join(deviceNames)}\n" if deviceNames else ""
+    return f"用户问题：{question}\n{deviceLine}\n本地知识库条款：\n" + "\n\n".join(contextLines), references, None
 
 
-def local_rag_answer(question, topK=8, model=CHAT_MODEL):
+def local_rag_answer(question, topK=10, model=CHAT_MODEL, station=""):
     """知识库+Qwen：从本地 RAG 检索条款，再用 Qwen 生成带引用的答案。"""
     try:
         from app.services.ai_mode import is_local_mode
         if is_local_mode():
             return {"answer": "当前为本地模式，在线 Qwen 问答已停用。请切换在线模式或使用「知识库+本地大模型」。",
-                    "references": [], "error": True}
+                    "references": [], "queries": [], "error": True}
     except ImportError:
         pass
-    userContent, references, error = _local_rag_context(question, topK)
+    queries = _plan_rag_queries(question)
+    queries = [question] + [q for q in queries if q != question][:2]
+    if _is_param_question(question):
+        genericQuery = f"{question} 性能指标 参数表 范围"
+        if genericQuery not in queries:
+            queries.insert(1, genericQuery)
+    weights = _station_bias(question, station)
+    userContent, references, error = _local_rag_context(
+        question, topK, queries=queries, refine=True,
+        weights=weights, max_context_chars=12000,
+    )
     if error:
+        error["queries"] = queries
         return error
 
     client = None
@@ -402,18 +667,19 @@ def local_rag_answer(question, topK=8, model=CHAT_MODEL):
             lambda: client.chat.completions.create(
                 model=model,
                 messages=[
-                    {"role": "system", "content": LOCAL_RAG_SYSTEM_PROMPT},
+                    {"role": "system", "content": QWEN_RAG_SYSTEM_PROMPT},
                     {"role": "user", "content": userContent},
                 ],
                 temperature=0.1,
             )
         )
         answer = response.choices[0].message.content or ""
-        return {"answer": answer.strip(), "references": references, "error": False}
+        return {"answer": answer.strip(), "references": references, "queries": queries, "error": False}
     except Exception as e:
         return {
             "answer": f"知识库问答调用失败：{type(e).__name__}: {str(e)[:200]}",
             "references": references,
+            "queries": queries,
             "error": True,
         }
     finally:

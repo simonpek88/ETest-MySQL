@@ -1,9 +1,9 @@
 # coding: utf-8
 """知识库检索设置页面（按站室独立配置，存 rag_config 表）。
 
-练习 A.I. 解析按站室权重检索：本站 > 调控中心体系 > 公司体系 > 国家标准，
-其余站室统一由「其他站室」权重控制；权重 <= 0 的来源不参与检索。
-Demo 的本地知识库问答走开放检索，不受本页配置影响。
+练习 A.I. 解析和知识库+Qwen 自由问答按同一份站室权重检索：
+本站 > 调控中心体系 > 公司体系 > 国家标准，其余站室统一由「其他站室」权重控制；
+权重 <= 0 的来源不参与检索。问题显式写站名时按该站偏置，否则不偏置。
 来源清单从本地知识库服务的 /v1/sources 动态拉取，新增来源无需改本页代码。
 """
 import httpx
@@ -151,7 +151,7 @@ def _restore_default_weights(station, is_center):
 @st.fragment
 def page_rag_settings():
     st.subheader(":green[知识库检索设置]")
-    st.markdown("配置 A.I. 解析时本地知识库各来源的权重。按当前站室独立保存；未保存的项使用默认权重。")
+    st.markdown("配置 A.I. 解析和知识库+Qwen 自由问答时本地知识库各来源的权重。按当前站室独立保存；未保存的项使用默认权重。")
 
     station = st.session_state[K.StationCN]
     enabled = get_rag_enabled(station)

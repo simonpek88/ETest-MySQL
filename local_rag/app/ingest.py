@@ -60,6 +60,10 @@ PROGRAM_HEADING_RE = re.compile(
     r"^(?:目的|适用范围|职责|工作程序|管理要求|基本管理要求|管理内容|相关文件|"
     r"相关记录|术语和定义|引用文件|编制依据|检查与考核|附则|总则)$"
 )
+# 应急预案一类文档：方案名本身是一级标题，且内部编号会在不同方案间重复
+PLAN_HEADING_RE = re.compile(
+    r"^(?:北京站|天津站|武清站|总控室|调控中心|京站|本站).{0,35}(?:处置方案|应急预案)$"
+)
 # 无空格编号后紧跟的量词/单位，避免把 “3个…”“2倍…” 当成条款标题
 QUANTITY_WORD_RE = re.compile(
     r"^(?:个|次|台|套|条|项|种|年|月|日|号|倍|人|米|千米|公里|小时|分钟|秒|%|‰|℃)"
@@ -974,6 +978,18 @@ def parse_docx_with_parents(path):
     last_paragraph = ""
     skip_front_matter = False
     table_counter = 0
+    plan_label = ""
+    plan_counter = 0
+
+    def apply_plan(chunk_list):
+        if not plan_label:
+            return chunk_list
+        for chunk in chunk_list:
+            chunk["plan"] = plan_label
+            if chunk.get("clause"):
+                chunk["clause"] = f"{plan_label} §{chunk['clause']}"
+            chunk["heading_path"] = [plan_label] + list(chunk.get("heading_path") or [])
+        return chunk_list
 
     def flush():
         nonlocal buffer_lines
@@ -984,7 +1000,7 @@ def parse_docx_with_parents(path):
             )
             # 只有附件/附录标题、没有正文的块不进入索引；标题已通过
             # heading_path 携带在后续正文块上，出处信息不会丢失。
-            chunks.extend(c for c in new_chunks if not _is_bare_heading_chunk(c))
+            chunks.extend(apply_plan([c for c in new_chunks if not _is_bare_heading_chunk(c)]))
         buffer_lines = []
 
     pending_front = None
@@ -1012,7 +1028,7 @@ def parse_docx_with_parents(path):
                                filename, table_counter, exc)
                 last_paragraph = ""
                 continue
-            chunks.extend(table_chunks)
+            chunks.extend(apply_plan(table_chunks))
             if parent["row_count"] or parent["headers"]:
                 parents.append(parent)
             last_paragraph = ""
@@ -1076,14 +1092,24 @@ def parse_docx_with_parents(path):
             is_program_heading = bool(
                 PROGRAM_HEADING_RE.match(item_line.strip().rstrip("：:"))
             )
-            if (is_program_heading or (
+            is_plan_heading = bool(
+                PLAN_HEADING_RE.match(item_line.strip().rstrip("：:"))
+            )
+            if (is_plan_heading or is_program_heading or (
                 is_heading_style and len(item_line) <= 30
                 and not re.search(r"[。；;，,：:]", item_line)
                 and "/" not in item_line and "《" not in item_line
                 and not _table_caption(item_line, [])
             )):
                 flush()
-                level = _heading_level(item_style) or (1 if is_program_heading else 2)
+                if is_plan_heading:
+                    plan_counter += 1
+                    plan_label = f"预案{plan_counter}-{item_line.strip().rstrip('：:')}"
+                    heading_stack.clear()
+                    current_clause = ""
+                level = 1 if (is_plan_heading or is_program_heading) else (
+                    _heading_level(item_style) or 2
+                )
                 while heading_stack and not heading_stack[-1].get("clause"):
                     if heading_stack[-1].get("level", 2) < level:
                         break
@@ -1244,6 +1270,25 @@ def refresh_manifest():
     return manifest
 
 
+def _chapter_from_chunk(chunk):
+    """从切片元数据提取章节名：讲解层用 section，原文层用一级标题路径。"""
+    heading_path = chunk.get("heading_path") or []
+    if chunk.get("type") == "md_supplement":
+        chapter = str(chunk.get("section") or "").strip()
+    else:
+        chapter = ""
+        if heading_path:
+            chapter = re.sub(
+                r"^\s*(?:\d+(?:\.\d+)*|[A-Za-z]\.\d+)\s*", "",
+                str(heading_path[0]),
+            ).strip()
+        if not chapter:
+            chapter = str(chunk.get("section") or "").strip()
+    if not chapter or chapter.startswith("知识点"):
+        chapter = Path(str(chunk.get("file") or "")).stem
+    return chapter
+
+
 def build_chunks_with_parents(source_codes=None):
     """按 manifest 中 active 文档重建 chunk 与表格父块；source_codes 可限定来源。"""
     manifest = refresh_manifest()
@@ -1276,6 +1321,7 @@ def build_chunks_with_parents(source_codes=None):
             continue
         for c in doc_chunks:
             c["source"] = source
+            c["chapter"] = _chapter_from_chunk(c)
         for p in doc_parents:
             p["source"] = source
         chunks.extend(doc_chunks)

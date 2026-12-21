@@ -46,6 +46,8 @@ class SearchRequest(BaseModel):
         description="显式来源权重：权重 > 0 的来源参与并加权，<= 0 或未列出的来源不参与；传 None/{} 表示不启用（走原有 mode/order 逻辑）",
     )
     order: list[str] | None = Field(None, description="rank 模式的来源顺序（权重按位置递减）；缺省用 source_rank")
+    evidence_only: bool = Field(False, description="只返回带真实条款号的依据层原文块")
+    max_supplement: int | None = Field(None, ge=0, le=100, description="讲解层切片最多保留条数")
     debug: bool = Field(False, description="为 true 时返回各阶段候选与分数，便于排查")
 
 
@@ -149,12 +151,13 @@ def search(req: SearchRequest):
         raise HTTPException(status_code=400, detail="mode 只能是 filter、rank 或空字符串")
     if req.top_k < 0 or req.top_k > 100:
         raise HTTPException(status_code=400, detail="top_k 必须在 0~100 之间")
-    query = f"{question} {req.chapter}".strip()
+    query = question
     try:
         results, debug = get_index().retrieve(
             query, req.top_k or None, source=req.source, mode=req.mode,
             sources=req.sources, order=req.order, weights=req.weights,
-            include_debug=req.debug,
+            include_debug=req.debug, chapter=req.chapter,
+            evidence_only=req.evidence_only, max_supplement=req.max_supplement,
         )
     except FileNotFoundError as e:
         raise HTTPException(status_code=503, detail=str(e)) from e
