@@ -489,6 +489,7 @@ def logout():
         close_session()
 
     # 清除会话状态，保留标记避免下次运行又从 token 自动登录
+    # 循环内删除键，必须先复制键列表，避免迭代中修改字典报错
     for key in list(st.session_state.keys()):
         if key != 'skip_login_restore':
             del st.session_state[key]

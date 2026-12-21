@@ -144,6 +144,7 @@ def invalidateExamPaper():
 
 def clearAnswerWidgetState():
     """重新生成题库时清理全部答题控件状态, 防止跨卷残留"""
+    # 循环内删除键，必须先复制键列表，避免迭代中修改字典报错
     for key in list(st.session_state.keys()):
         if key.startswith(ANSWER_WIDGET_PREFIXES):
             del st.session_state[key]

@@ -31,8 +31,8 @@ from app.services.ai_mode import is_local_mode
 from app.services.auto_audit import _build_eval_q, judge_rag_hit
 from app.services.knowledge_gap import upsert_gap
 from app.services.rag_client import (
-    displaySource,
     displayifyText,
+    displaySource,
     retrieve_for_practice,
 )
 from app.state import K
@@ -358,7 +358,7 @@ def updateMOptionAnswer(row):
     """多选题作答回调: 只收集当前题目的勾选状态, 避免跨题串答案"""
     prefix = f"moption_{row[0]}_"
     mpAnswerPack = []
-    for key in list(st.session_state.keys()):
+    for key in st.session_state.keys():
         if key.startswith(prefix) and st.session_state[key]:
             indexText = key[len(prefix):]
             if indexText.isdigit():
@@ -1057,7 +1057,7 @@ def updateTA(qid):
     """填空题作答回调: 只收集当前题目的输入内容, 并用题目 ID 写库"""
     prefix = f"textAnswer_{qid}_"
     textAnswerPack = []
-    for key in list(st.session_state.keys()):
+    for key in st.session_state.keys():
         if key.startswith(prefix):
             indexText = key[len(prefix):]
             if indexText.isdigit():
@@ -1069,6 +1069,7 @@ def updateTA(qid):
 def cleanStaleAnswerKeys(qid):
     """只保留当前题目的答题控件状态, 其余在切题渲染时释放, 避免跨题串答案"""
     currentQid = str(qid)
+    # 循环内删除键，必须先复制键列表，避免迭代中修改字典报错
     for key in list(st.session_state.keys()):
         if not key.startswith(ANSWER_WIDGET_PREFIXES):
             continue

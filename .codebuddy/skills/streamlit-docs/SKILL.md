@@ -1,6 +1,6 @@
 ---
 name: streamlit-docs
-description: "**[REQUIRED]** ETest-MySQL 项目本机 Streamlit 权威文档技能（官方 agent skill v1.68 的 CodeBuddy 版）。当涉及任何 Streamlit 任务时必须优先使用：创建、修改、调试、测试、美化、现代化、样式、主题、性能优化，以及自定义组件（内联或打包）、st.components.v2、任何 HTML/JS/CSS 组件工作。Triggers: streamlit, st., st.App, dashboard, app.py, beautify, style, CSS, color, background, theme, button, widget styling, custom component, st.components, packaged component, pyproject.toml, asset_dir, CCv2, accessibility, a11y, WCAG, alt, captions, contrast, screen reader."
+description: "ETest-MySQL 项目本机 Streamlit 权威文档技能（官方 agent skill v1.68 的 CodeBuddy 版）。当涉及任何 Streamlit 任务时必须优先使用：创建、修改、调试、测试、美化、现代化、样式、主题、性能优化，以及自定义组件（内联或打包）、st.components.v2、任何 HTML/JS/CSS 组件工作。Triggers: streamlit, st., st.App, dashboard, app.py, beautify, style, CSS, color, background, theme, button, widget styling, custom component, st.components, packaged component, pyproject.toml, asset_dir, CCv2, accessibility, a11y, WCAG, alt, captions, contrast, screen reader."
 license: Apache-2.0
 metadata:
   author: streamlit
