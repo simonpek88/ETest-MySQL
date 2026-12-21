@@ -173,9 +173,11 @@ def retrieve_open(question, chapter="", top_k=8, weights=None):
 
     weights 为可选轻偏置；不传时所有来源等权。
     """
+    # 自由问答不限制讲解层配额：管理员补充的知识点本身就是答案来源，
+    # 不能因为"讲解层"标记被挤掉（服务端该配额逻辑会让高分补充材料消失）。
     return retrieve_context(question, chapter=chapter, top_k=top_k,
                             source="", mode="", sources=None, order=None, weights=weights,
-                            max_supplement=2)
+                            max_supplement=None)
 
 
 def retrieve_for_practice(question, station, chapter="", top_k=8):

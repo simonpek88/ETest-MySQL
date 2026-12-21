@@ -205,7 +205,7 @@ def export_manual_analysis(dirs):
             # 导出前逐条查重：已被 SOP 现有条款完整覆盖的标记为「重复待删」，不写入 md
             try:
                 from app.services.knowledge_gap import (
-                    export_gaps_with_id, checkGapDuplicate, set_gap_status,
+                    export_gaps_with_id, checkGapDuplicate, delete_gap,
                 )
                 gap_rows = export_gaps_with_id(station)
                 gap_lines = [f"# {station}知识点补充", ""]
@@ -215,7 +215,7 @@ def export_manual_analysis(dirs):
                 for gid, chapter, point, content, clause in gap_rows:
                     duplicated, reason = checkGapDuplicate(station, point, content)
                     if duplicated:
-                        set_gap_status(gid, "重复待删")
+                        delete_gap(gid)
                         skipped.append((gid, str(point or "")[:30], reason))
                         continue
                     chapter = chapter or "未分类"
@@ -230,7 +230,7 @@ def export_manual_analysis(dirs):
                 gap_target.write_text("\n".join(gap_lines), encoding="utf-8")
                 print(f"{dir_name}({station}): 导出知识缺口 {gap_index} 条 -> {gap_target}", flush=True)
                 if skipped:
-                    print(f"{dir_name}({station}): 查重跳过 {len(skipped)} 条（已标记重复待删，可在知识点补充页删除）:", flush=True)
+                    print(f"{dir_name}({station}): 查重跳过 {len(skipped)} 条（已删除记录及关联数据）:", flush=True)
                     for gid, p, reason in skipped:
                         print(f"  ID={gid} {p}（{reason}）", flush=True)
             except Exception as exc:

@@ -509,10 +509,13 @@ class Index:
             final = [i for i, _ in ranked]
             score_of = {i: float(s) for i, s in ranked}
         else:
-            final = [i for i, _ in deduped[:top_k]]
+            final = [i for i, _ in deduped]
             score_of = {i: float(s) for i, s in deduped}
+            # 讲解层保底必须在取 top_k 之前完成：高分讲解层（如补充知识点）
+            # 若排在前面被依据层挤出 top_k，再保底就来不及了。
+            final = _limit_supplement(final, self.chunks, max_supplement)[:top_k]
 
-        final = _limit_supplement(final, self.chunks, max_supplement)[:top_k]
+        final = final[:top_k]
 
         results = []
         for idx in final:

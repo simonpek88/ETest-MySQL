@@ -33,7 +33,6 @@ from app.services.knowledge_gap import upsert_gap
 from app.services.rag_client import (
     displaySource,
     displayifyText,
-    is_supplement_result,
     retrieve_for_practice,
 )
 from app.state import K
@@ -865,8 +864,7 @@ def exam(row):
                 if useRAG:
                     try:
                         evalQ = _build_eval_q(row[0], row[1], row[2], row[3], row[4], row[5])
-                        judgeRefs = [r for r in ragRefs if not is_supplement_result(r)]
-                        ragHit, ragHitRank = judge_rag_hit(evalQ, judgeRefs)
+                        ragHit, ragHitRank = judge_rag_hit(evalQ, ragRefs)
                     except Exception:
                         ragHit, ragHitRank = False, 0
                     if ragHit:

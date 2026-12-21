@@ -594,10 +594,17 @@ def _local_rag_context(question, topK=8, queries=None, refine=False,
 
     rawRefs = rawRefs[:max(topK, 16 if refine else 12)]
     if refine and _is_param_question(question):
-        rawRefs.sort(key=lambda item: (
-            0 if ("设备名称" in str(item.get("text", "")) and "性能指标" in str(item.get("text", "")))
-            else 1 if "性能指标" in str(item.get("text", "")) else 2
-        ))
+        def _paramPriority(item):
+            text = str(item.get("text", ""))
+            file = str(item.get("file", ""))
+            if "知识点补充" in file:
+                return 0
+            if "设备名称" in text and "性能指标" in text:
+                return 1
+            if "性能指标" in text:
+                return 2
+            return 3
+        rawRefs.sort(key=_paramPriority)
     if not rawRefs:
         return None, [], {
             "answer": "本地知识库检索服务当前不可用或未建立索引，未能获取条款。请启动本地知识库服务并确认索引已建立后重试。",
