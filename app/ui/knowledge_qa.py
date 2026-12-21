@@ -123,11 +123,17 @@ def page_knowledge_qa():
 
     localMode = is_local_mode()
     localAvailable = bool(st.session_state.get(K.local_llm_available, False))
-    modes = ("项目问答", "知识库+本地大模型") if localMode else ("项目问答", "知识库+Qwen", "知识库+本地大模型")
-    if st.session_state.get(K.project_qa_mode) not in modes:
-        st.session_state[K.project_qa_mode] = "项目问答"
-    if st.session_state[K.project_qa_mode] == "知识库+本地大模型" and not localAvailable:
-        st.session_state[K.project_qa_mode] = "项目问答" if localMode else "知识库+Qwen"
+    modeLabels = ["项目问答"]
+    if not localMode:
+        modeLabels.append("知识库+Qwen")
+    modeLabels.append("知识库+本地大模型")
+    defaultMode = "项目问答" if localMode else "知识库+Qwen"
+    defaultIndex = modeLabels.index(defaultMode)
+    resetMode = st.session_state.pop(K.project_qa_enter, False)
+    currentMode = st.session_state.get(K.project_qa_mode)
+    if (resetMode or currentMode not in modeLabels
+            or (currentMode == "知识库+本地大模型" and not localAvailable)):
+        st.session_state.pop(K.project_qa_mode, None)
     if localMode:
         st.caption(":gray[本地模式：仅本地知识库问答可用，在线 Qwen 问答已停用，数据不出本机]")
     if K.project_qa_messages not in st.session_state:
@@ -204,10 +210,11 @@ def page_knowledge_qa():
         label="知识库+本地大模型", icon="lightning-charge", disabled=not localAvailable))
     mode = sac.segmented(
         items=mode_items,
+        index=defaultIndex,
         align="center", color="orange", key=K.project_qa_mode,
     )
     if not mode:
-        mode = st.session_state.get(K.project_qa_mode) or "项目问答"
+        mode = st.session_state.get(K.project_qa_mode) or defaultMode
 
     if mode == "项目问答":
         metricCols = st.columns(4)

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """知识缺口登记与补充：与题库解析解耦，避免改解析污染知识库。
 
-missing_basis=true 时登记缺口（题干作为 point，只内部展示），
+缺口来源包括练习解析、知识库问答和管理员手工添加（题干/问题只内部展示），
 管理员在独立页填 content，build_index --docs 导出已补充记录到独立 md 文件。
 """
 import hashlib
@@ -313,6 +313,11 @@ def save_gap_content(gap_id, content):
         "UPDATE knowledge_gaps SET content=%s, status=%s WHERE ID=%s",
         (content, status, gap_id),
     )
+    from app.services.qa_log import mark_qa_gap_resolved, mark_qa_gap_unresolved
+    if status == "已补充":
+        mark_qa_gap_resolved(gap_id)
+    else:
+        mark_qa_gap_unresolved(gap_id)
 
 
 def set_gap_status(gap_id, status):

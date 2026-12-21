@@ -112,6 +112,9 @@ class K:
     # 知识库 Q&A
     project_qa_messages = "project_qa_messages"
     project_qa_mode = "project_qa_mode"
+    project_qa_enter = "project_qa_enter"
+    project_qa_mode_default_version = "project_qa_mode_default_version"
+    current_menu = "current_menu"
     project_rag_messages = "project_rag_messages"
     project_local_messages = "project_local_messages"
     project_local_llm_messages = "project_local_llm_messages"

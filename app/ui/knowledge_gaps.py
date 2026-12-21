@@ -16,7 +16,11 @@ from app.services.knowledge_gap import (
     save_gap_content,
     upsert_gap,
 )
-from app.services.qa_log import list_qa_gap_candidates
+from app.services.qa_log import (
+    QA_CANDIDATE_REASONS,
+    list_qa_gap_candidates,
+    mark_qa_gap,
+)
 from commFunc import execute_sql
 
 _KG_STATE_KEY = "kg_view_state"
@@ -76,22 +80,48 @@ def page_knowledge_gaps():
         qaCandidates = list_qa_gap_candidates()
         if qaCandidates:
             with st.expander("问答缺口候选（重复提问/弃答）", expanded=False):
-                st.caption("同一问题被问两次以上或出现弃答时才出现；请先判断是检索、提示词还是资料问题。")
+                st.caption("同一问题被问两次以上或出现弃答时才出现；登记前请选择原因并填写章节，章节为空的补充不会进入知识库。")
                 for row in qaCandidates:
-                    norm, question, qstation, asked, followup, abandoned, lastAsked = row
+                    norm, question, qstation, asked, followup, abandoned, lastAsked, last_log_id, old_reason = row
                     cols = st.columns([5, 2])
                     cols[0].write(
                         f"**{str(question or '')[:80]}**  \n"
                         f":gray[提问 {asked} 次 · 追问 {followup} 次 · 弃答 {'是' if abandoned else '否'} · "
-                        f"{qstation or '未标站室'} · {lastAsked}]"
+                        f"{qstation or '未标站室'} · 最近 {lastAsked}]"
                     )
                     key = hashlib.md5(f"{norm}|{qstation}".encode("utf-8")).hexdigest()[:10]
-                    if cols[1].button("登记为缺口", key=f"qa_gap_{key}"):
-                        gid = upsert_gap(
-                            qstation or "", "", str(question or ""), "qa_log", clause=""
+                    with st.expander(f"登记为缺口：{str(question or '')[:30]}", key=f"qa_gap_box_{key}"):
+                        reasonOptions = [""] + list(QA_CANDIDATE_REASONS)
+                        reasonIndex = reasonOptions.index(old_reason) if old_reason in reasonOptions else 0
+                        reason = st.selectbox(
+                            "原因分类", options=reasonOptions, index=reasonIndex,
+                            key=f"qa_gap_reason_{key}",
                         )
-                        st.session_state["kg_add_notice"] = f"已将问答候选登记为缺口（ID={gid}）。"
-                        st.rerun()
+                        stationOptions = [""] + station_names
+                        defaultStation = qstation if qstation in stationOptions else ""
+                        stationIndex = stationOptions.index(defaultStation) if defaultStation else 0
+                        gapStation = st.selectbox(
+                            "站室", options=stationOptions, index=stationIndex,
+                            key=f"qa_gap_station_{key}",
+                        )
+                        gapChapter = st.text_input(
+                            "章节（必填）", key=f"qa_gap_chapter_{key}",
+                        )
+                        gapClause = st.text_input(
+                            "关联条款号（选填）", key=f"qa_gap_clause_{key}",
+                        )
+                        if st.button("登记为缺口", key=f"qa_gap_btn_{key}"):
+                            if not gapStation or not gapChapter.strip():
+                                st.warning("站室和章节必填。")
+                            else:
+                                gid = upsert_gap(
+                                    gapStation, gapChapter.strip(), str(question or ""),
+                                    f"qa_log:{last_log_id}", source="qa_log",
+                                    clause=gapClause.strip(),
+                                )
+                                mark_qa_gap(norm, qstation or "", gid, reason)
+                                st.session_state["kg_add_notice"] = f"已将问答候选登记为缺口（ID={gid}）。"
+                                st.rerun()
 
         # 手工新增
         addVersion = st.session_state.get("kg_add_form_version", 0)
@@ -150,7 +180,7 @@ def page_knowledge_gaps():
             state["index"] = max(0, len(rows) - 1)
         idx = state["index"]
         gap_id, st_name, source, chapter, point, content, st_status, qids = rows[idx][:8]
-        source_label = "手工添加" if source == "manual" else "练习解析"
+        source_label = {"manual": "手工添加", "qa_log": "知识库问答"}.get(source, "练习解析")
 
         st.markdown(f"#### 第 {idx + 1} / {len(rows)} 条")
         st.caption(f"[{source_label}] 站室：{st_name}　章节：{chapter or '未分类'}")
