@@ -110,6 +110,8 @@ def main():
     parser.add_argument("--test", nargs=2, metavar=("站室", "题数"), required=True,
                         help='例如：--test 北京站SOP 50（SOP 后缀可省略）')
     parser.add_argument("--seed", type=int, default=None, help="随机种子，便于复现同一批题")
+    parser.add_argument("--questions-file", default="",
+                        help="已有评测集 jsonl 路径；指定后不重新抽题，用于同批次复测")
     parser.add_argument("--top-k", type=int, default=8, help="召回条数，默认 8")
     args = parser.parse_args()
 
@@ -125,8 +127,19 @@ def main():
     if station not in stations:
         raise SystemExit(f"未知站室 [{station}]。可选站室：{'、'.join(stations)}")
 
-    path, actual = sample_questions(station, count, args.seed)
-    print(f"站室：{station}  抽题：{actual}  样本：{path.name}  seed：{args.seed}")
+    if args.questions_file:
+        path = Path(args.questions_file)
+        if not path.is_absolute():
+            path = (PROJECT_ROOT / path).resolve()
+        if not path.is_file():
+            raise SystemExit(f"评测集文件不存在：{path}")
+        actual = sum(1 for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip())
+        if actual < 1:
+            raise SystemExit(f"评测集文件为空：{path}")
+        print(f"站室：{station}  复用评测集：{path.name}（{actual} 题，不重新抽题）")
+    else:
+        path, actual = sample_questions(station, count, args.seed)
+        print(f"站室：{station}  抽题：{actual}  样本：{path.name}  seed：{args.seed}")
     check_rag_service()
 
     weights = get_practice_weights(station)
