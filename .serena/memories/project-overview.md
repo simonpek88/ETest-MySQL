@@ -1,20 +1,20 @@
 # ETest-MySQL 项目概览
 
 > 本文件随代码一起版本化（`.serena/memories/`）。结构或约定变更后必须同步更新再 push，其他电脑 clone/pull 后即可获得最新项目认知。
-> 最近一次全面核对：2026-12-19（本地大模型、加密标准、企业知识库三模式、菜单命名、版本号 1.15.5202）。此前 12-16 全面核对：本地 RAG 程序迁入项目 `local_rag/`，配置/模型/索引留本机；docs_root 相对路径；空壳标题块切片侧过滤；新增 `Test/rag_evals/`。
+> 最近一次全面核对：2026-12-21（解析质量三步校验、知识缺口闭环、企业知识库问答留痕与依据治理、补充知识点生效、版本号 1.15.5252）。此前 12-19 核对：本地大模型、加密标准、企业知识库三模式、菜单命名（版本号 1.15.5202）；12-16 核对：本地 RAG 程序迁入项目 `local_rag/`，配置/模型/索引留本机；docs_root 相对路径；空壳标题块切片侧过滤；新增 `Test/rag_evals/`。
 
 ## 用途
 安全生产业务学习考试系统（E-Test）。Streamlit Web 应用，提供账号/人脸登录、考试、普通与智能练习、题库管理与审核、错题/关注题集、规章学习、职鉴学习/实操、企业知识库问答、A.I. 出题与解析、学习画像、排行/证书徽章、培训看板、系统管理、数据库备份。系统名已去掉「调控中心」，使用手册仍暂未同步改名。
-- `etest.py`（1379 行）：入口（ROUTES 映射页面）+ 答题簇 + 7 个 `page_*` 路由目标；练习解析区支持本地 RAG 盲测、存疑入库与本地大模型可选。
-- `README.md`：对外说明；`Handout.md`：本地知识库多来源改造交接文档，勿当空文件忽略。
+- `etest.py`（1568 行）：入口（ROUTES 映射页面）+ 答题簇 + 7 个 `page_*` 路由目标；练习解析区支持本地 RAG 盲测、三步校验存疑入库与本地大模型可选。
+- `README.md`：对外说明；`Handoff.md`：本地知识库改造及各阶段工作交接文档，勿当空文件忽略。
 
 ## 技术栈
 Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `mem:tech_stack`。加密标准见 `mem:crypto`：aikeys Fernet、用户密码 Argon2id、备份用 `.fernet.key` 派生子密钥。
 
 ## 代码结构（2026-12-19 核对）
 ### 入口与基础设施
-- `etest.py`（1379 行）：登录门禁 → 侧边栏 `sac.menu` → `ROUTES` 映射页面。答题簇仍在此文件：作答先写内存缓存，切题/交卷才落库；练习交卷额外写 `trainingresult`。练习解析区 `retrieve_context()` 检索本地 RAG、`save_doubt_analysis()` 存疑入库；本地模型只在登录时探活成功后可选。
-- 菜单：考试模式一级目录「考试」（选择考试/开始考试）；练习模式一级目录「练习与培训」（生成题库/题库练习/规章学习/职鉴理论学习/职鉴实操模拟/企业知识库）；智能练习、管理、信息、查询、账户、关于。无 Demo 菜单；旧「密码加密」入口已删。
+- `etest.py`（1568 行）：登录门禁 → 侧边栏 `sac.menu` → `ROUTES` 映射页面。答题簇仍在此文件：作答先写内存缓存，切题/交卷才落库；练习交卷额外写 `trainingresult`。练习解析区 `retrieve_context()` 检索本地 RAG、`save_doubt_analysis()` 存疑入库、三步校验标记存疑；本地模型只在登录时探活成功后可选。
+- 菜单：考试模式一级目录「考试」（选择考试/开始考试）；练习模式一级目录「练习与培训」（生成题库/题库练习/规章学习/职鉴理论学习/职鉴实操模拟/企业知识库）；管理端一级目录「系统维护」（参数设置/知识库检索设置/数据库备份/信息查询/用户状态/操作日志），原「查询」菜单取消并入。无 Demo 菜单；旧「密码加密」入口已删。
 - `app/config.py`（21 行）：应用名 `APPNAME_CN = 安全生产业务学习考试系统` / `APPNAME_EN = E-Test`、版本常量、评分 `EMOJI`、登录令牌 `LOGIN_TOKEN_KEY` / `LOGIN_TOKEN_TTL=8h`。改 token key 会使已登录浏览器失效。
 - `app/paths.py`（42 行）：资源路径单一来源；新增 `FERNET_KEY_FILE = ROOT/.fernet.key`；写目录前 `ensure_dir()`。
 - `app/state.py`（114 行）：所有 `st.session_state` 键名唯一来源，类 `K` 的属性名与键值一致；含 `local_llm_available`、`project_local_llm_messages`。
@@ -24,33 +24,40 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 ### app/ui/ 页面模块
 | 文件 | 行数 | 职责 |
 |---|---:|---|
-| `common.py` | 210 | localStorage、登录令牌、表名校验、访问计数徽章、时钟、表格高亮、版本信息 |
-| `login.py` | 375 | token 恢复、登录/登出、人脸录入与比对、用户画像、密码校验、登录时本地模型探活 |
-| `query.py` | 374 | 信息查询、用户状态管理、答题记录/成绩查询 |
-| `demo.py` | 327 | A.I. 判题演示、企业知识库问答（项目问答 / 知识库+Qwen / 知识库+本地大模型） |
-| `questions.py` | 787 | 题库录入（Word/AI）、试题修改与审核（含 doubtFlag 存疑复核）、章节权重 |
-| `account.py` | 187 | 用户编码查询、改密、重置密码；旧密码加密页已删 |
-| `settings.py` | 722 | 参数设置、数据录入、并排分段选择的站室/用户新增、AI 模型配置、数据库运维与备份 |
-| `study.py` | 571 | 学习信息、排行、证书、徽章、错题集、画像展示 |
-| `training.py` | 782 | 一键练习、推荐题单、专项练习、组卷、培训看板、练习结果表 `trainingresult` |
+| `common.py` | 224 | localStorage、登录令牌、表名校验、访问计数徽章、时钟、表格高亮、版本信息 |
+| `login.py` | 514 | token 恢复、登录/登出、人脸录入与比对（单独同意+PIA）、用户画像、密码校验、登录时本地模型探活、考试入口人脸门禁 |
+| `query.py` | 423 | 信息查询、用户状态管理、答题记录/成绩查询 |
+| `demo.py` | 80 | 仅 A.I. 填空/简答判题演示；企业知识库问答已迁出 |
+| `knowledge_qa.py` | 402 | 企业知识库问答（项目问答 / 知识库+Qwen / 知识库+本地大模型），问答留痕、参数题先分析后检索 |
+| `knowledge_gaps.py` | 247 | 知识点补充管理页：缺口逐条审核 + 手工新增分区 |
+| `rag_settings.py` | 251 | 知识库检索设置页（权重、开关） |
+| `questions.py` | 805 | 题库录入（Word/AI）、试题修改与审核（含 doubtFlag 存疑复核）、章节权重 |
+| `account.py` | 232 | 用户编码查询、改密、重置密码；旧密码加密页已删 |
+| `settings.py` | 840 | 参数设置、数据录入、站室/用户新增、AI 模型配置、数据库运维与备份 |
+| `study.py` | 642 | 学习信息、排行、证书、徽章、错题集、画像展示 |
+| `training.py` | 867 | 一键练习、推荐题单、专项练习、组卷、培训看板、练习结果表 `trainingresult` |
 
 `page_home` / `page_reg_learn` / `page_prof_learn` / `page_prof_prac` / `page_prof_admin` / `page_reg_admin` / `page_exam` 留在 `etest.py`，是 `ROUTES` 落点。
 
 ### app/services/
-- `export.py`（411 行）：考试成绩 Excel、题库 Word、答题记录 Excel 导出。
-- `ai_judge.py`（701 行）：A.I. JSON 判分/解析簇，对外 `*_Json_AI`、`is_answer_consistent`、`save_question_analysis`/`save_doubt_analysis`、解析持久化；含盲测 prompt、本地专用短提示词 `LOCAL_AI_ANALYSIS_PROMPT`/`LOCAL_AI_ANALYSIS_BLIND_PROMPT`、本地原始返回落盘。
-- `ai_local.py`（36 行）：本地模型地址/别名配置、socket 探活、思考块清理。
-- `ai_http.py`（18 行）：OpenAI 兼容客户端构造与缓存客户端。
-- `crypto.py`（53 行）：Fernet 配置加解密、Argon2id 密码哈希、备份专用 HKDF 子密钥。
-- `ability_profile.py`（290 行）：用户能力画像簇。
-- `rag_client.py`（95 行）：本地知识库检索 HTTP 客户端 `retrieve_context()` / `index_status()`。
+- `export.py`（357 行）：考试成绩 Excel、题库 Word、答题记录 Excel 导出。
+- `ai_judge.py`（1173 行）：A.I. JSON 判分/解析簇，对外 `*_Json_AI`、`is_answer_consistent`、`save_question_analysis`/`save_doubt_analysis`、解析持久化；含盲测 prompt、本地专用短提示词、本地原始返回落盘；三步校验 `verify_basis_quotes`/`verify_numbers`/`verify_option_analysis` + 逐项渲染 `render_option_analysis_markdown`。详见 `mem:local_rag`。
+- `ai_local.py`（45 行）：本地模型地址/别名配置、socket 探活、思考块清理。
+- `ai_http.py`（25 行）：OpenAI 兼容客户端构造与缓存客户端。
+- `crypto.py`（73 行）：Fernet 配置加解密、Argon2id 密码哈希、备份专用 HKDF 子密钥。
+- `ability_profile.py`（325 行）：用户能力画像簇。
+- `rag_client.py`（194 行）：本地知识库检索 HTTP 客户端 `retrieve_context()` / `retrieve_for_practice()` / `retrieve_open()` / `index_status()`，显示层 `displaySource()`/`displayifyText()`。
+- `ai_mode.py`（69 行）：A.I. 在线/本地切换开关（按站室存 `setup_*`「A.I.运行模式」）。
+- `auto_audit.py`（233 行）：本地知识库+规则自动审核。
+- `knowledge_gap.py`（501 行）：知识缺口 `knowledge_gaps` 表 CRUD、去重合并、补充 md 导出。
+- `qa_log.py`（195 行）：企业知识库问答留痕 `qa_log` 表。
 
 ### 根目录模块
 - `commFunc.py`（748 行）：Fernet 密钥读取 `getEncryptKeys()`、规范化答案比对 `answers_equal()`、A.I. 出题调用、组卷/自适应组卷、动态考试表 `CreateExamTable`、SQL helper、共享 helper。旧 AES `encrypt/decrypt` 仅迁移工具使用，业务不要再引。
 - `commModules.py`（290 行）：`getVerInfo`、表清理/去重、题目规范化、站室列表、`get_update_content`。
 - `regFunc.py`（578 行）/ `regUI.py`（524 行）：规章学习模块，自动建表 `reg_category`/`regulations`/`reg_points`/`reg_questions`；通过参数接收 `conn, cur`，自身不建连接。
 - `face_login.py`（227 行）：摄像头/WebRTC 人脸比对登录与录入，照片 SHA256 去重，写 `users_face_data`。
-- `project_rag.py`（371 行）：三入口——`rag_answer()` 是旧项目文档在线 RAG（text-embedding-v4 + qwen-max，代码保留但 UI 已删）；`local_rag_answer()` 是企业知识库的「知识库+Qwen」；`local_model_rag_answer()` 是「知识库+本地大模型」（8765 检索 + 8766 生成）。
+- `project_rag.py`（730 行）：三入口——`rag_answer()` 是旧项目文档在线 RAG（text-embedding-v4 + qwen-max，代码保留但 UI 已删）；`local_rag_answer()` 是企业知识库的「知识库+Qwen」；`local_model_rag_answer()` 是「知识库+本地大模型」（8765 检索 + 8766 生成）。含问答先分析后检索、参数口径展开、依据排序与补充知识点优先。
 - `mysql_pool.py`（24 行，已被 .gitignore 忽略但历史曾跟踪）：PooledDB 连接池，本机 MySQL 3001，库 `etest-mysql`；密码硬编码，勿提交。
 - `db_tool.py`（311 行）：备份/恢复 CLI，仅 `backup`/`restore`；mysqldump → gzip(6) → Fernet，文件头 `ETESTBK01`，输出 `DB/MySQL_Backup/*.sql.enc`。密钥来自 `.fernet.key` 派生的备份子密钥；无 `init`、无备份密码、无 `aikeys.bskey`。CLI 直接 `mysql_pool.get_connection()`，不经 `app.db.session()`。备份产物与同名 `.sha256` 纳入 Git 追踪。
 - `migrate_crypto.py`（139 行）：一次性加密迁移 CLI（`migrate`/`rollback`/`drop-rollback`），已完成，临时回滚表已删除。
@@ -71,12 +78,12 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `Documents/`：规范文档 `Local_RAG_Deployment.md`（入库）；`人员名单.xlsx` 敏感文件已忽略。
 - `Test/`：5 个 `_test_*.py` 手工场景脚本（无 pytest/unittest `def test_`），pytest 默认不收集；`Test/rag_evals/` RAG 评测脚本。保留追踪用于多电脑同步。
 - `.streamlit/`、`.playwright-mcp` 为本机缓存，已忽略。`.codebuddy/skills/changelog-updater/` 随 Git 同步；`.gitignore` 为 `.codebuddy/*` + `!.codebuddy/skills/`。
-- **Streamlit 官方 agent skill（v1.68）**：权威内容在项目根 `.claude/skills/developing-with-streamlit/`（真实目录，SKILL.md + references/ 30 篇，约 960KB），是改 Streamlit 代码的标准参考；`.agents/skills/developing-with-streamlit` 是失效文本指针，忽略。
+- **Streamlit 官方 agent skill（v1.68）**：权威内容在项目根 `.claude/skills/developing-with-streamlit/`，是 SymbolicLink 指向 `K:\Python311\Lib\site-packages\streamlit\.agents\skills\developing-with-streamlit`（K 盘存在，SKILL.md + references/ 30 篇 + assets/），是改 Streamlit 代码的标准参考，随安装版本更新、勿删除。`.codebuddy/skills/streamlit-docs/` 是项目内普通目录副本（`use_skill("streamlit-docs")` 加载）；`.agents/skills/` 下只有 etest-release，无 developing-with-streamlit。
 - `.serena/`（含 `project.yml` 与 `memories/`）随代码版本化；`.serena/.gitignore` 排除 `cache/` 与 `project.local.yml`。结构/约定变更后更新本文件再 push。
 
 ## 版本号机制
 - 常量在 `app/config.py`（`APP_VERSION = 1.15`）。`getVerInfo()` 返回 `(verinfo, verLM, likeCM)` = (`SUM(pyMC)`, `MAX(pyLM)`, 平均评分)；**building = `SUM(pyMC)`**（第一个返回值）。
-- `updatePyFileinfo()` 只扫描项目根目录 `.py`，`app/services/` 改动不会自动计数；用户已永久授权版本脚本阻塞时直接补 `verinfo` 计数。CHANGELOG 最新 `1.15.5202`（2026-12-19），README badge 已同步。
+- `updatePyFileinfo()` 只扫描项目根目录 `.py`，`app/services/` 改动不会自动计数；用户已永久授权版本脚本阻塞时直接补 `verinfo` 计数。CHANGELOG 最新 `1.15.5252`（2026-12-21），README badge 已同步。
 - 展示唯一入口 `app.ui.common.getAppVerInfo()`，模块级 `_APP_VER_CACHE` 每次脚本重跑只刷新一次；新增展示位不要再直接调 `getVerInfo()`。展示 4 处：侧边栏、主页、关于页、badge。
 - CHANGELOG 更新必须用项目 skill `.codebuddy/skills/changelog-updater/`：版本取 `APP_VERSION + SUM(pyMC)`，由 `scripts/next_version.py` 计算，文案通俗面向使用者，六类标签固定。`get_update_content()` 只扫前 30 行，新条目必须放在前 30 行内。
 
@@ -86,7 +93,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 
 ## 数据库约定
 - 业务连接统一 `app.db.session()`；命令行工具（`db_tool.py`、`migrate_crypto.py`）直接用 `mysql_pool.get_connection()`。MCP 用 `.mcp.json`，备份 CLI 可用 `.mysql.cnf`。不要记录或提交明文密码。
-- 主要表：`users`、`users_face_data`、`aikeys`、`verinfo`、`keyactionlog`、`login_rec`、`questions`、`commquestions`、`morepractise`、`favques`、`studyinfo`、`trainingresult`、`questionaff`、`stations`、`setup_<站名>`/`setup_默认`、`examidd`、`examresult`、动态 `exam_*`/`exam_final_*`、`user_ability_profile`、`package_info`、`练习评测样本`、规章表。2026-12-18 已删除 `hf_cn_city` 表和 `stations.location_id` 列。
+- 主要表：`users`、`users_face_data`、`aikeys`、`verinfo`、`keyactionlog`、`login_rec`、`questions`、`commquestions`、`morepractise`、`favques`、`studyinfo`、`trainingresult`、`questionaff`、`stations`、`setup_<站名>`/`setup_默认`、`examidd`、`examresult`、动态 `exam_*`/`exam_final_*`、`user_ability_profile`、`package_info`、`rag_config`、`knowledge_gaps`（知识缺口）、`qa_log`（企业知识库问答留痕）、`练习评测样本`、规章表。2026-12-18 已删除 `hf_cn_city` 表和 `stations.location_id` 列。
 - 加密：`aikeys.aikey` 是 Fernet token；`users.userPassword` 是 Argon2id 哈希；`aikeys` 已无 `bskey`。`.fernet.key` 丢失会导致配置与备份无法解密，必须备份。详见 `mem:crypto`。
 - `verinfo` 双重用途：版本/building 统计与杂项状态，故 `SUM(pyMC)` 含这些计数。
 - 多处运行时自动迁移/补列。新题默认 `未审核`，组卷只取 `已审核`。

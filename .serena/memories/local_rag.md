@@ -1,6 +1,6 @@
 # 本地知识库检索 + 盲测存疑质检
 
-> 2026-12-13 建立，12-14 升级为多来源，12-16 程序迁入项目，12-19 企业知识库改为三模式并接入本地大模型。用于练习解析与企业知识库问答；规章学习、AI 出题不接此链路。完整交接见项目根 `Handout.md`。
+> 2026-12-13 建立，12-14 升级为多来源，12-16 程序迁入项目，12-19 企业知识库改为三模式并接入本地大模型。用于练习解析与企业知识库问答；规章学习、AI 出题不接此链路。完整交接见项目根 `Handoff.md`。
 
 ## 架构（程序随项目走 Git，配置/模型/索引留本机）—— 2026-12-16 迁移后
 - **程序在项目内**：`local_rag/`（顶层包），`git pull` 同步；`local_rag/app/` 六个文件（config/ingest/main/models/search/__init__）、`local_rag/tools/`（build_index.py、evaluate.py、audit_chunks.py）。import 一律 `local_rag.app.*`（项目根已有 `app/` 包，直接用 `app.*` 会撞名）。
@@ -42,3 +42,31 @@
 - 参数记忆题（设计压力/阀号/距离）关 RAG 时 AI 只能复述答案或无依据判断（如"数值偏低"）——本质限制，prompt 已要求老实说"设备参数题给答案、不要编推理"，无需再调。
 - 通义千问关 RAG 仍会偷懒复述"根据题库标准答案"，DeepSeek 较守规矩——模型执行力差异，非 prompt 问题。
 - 图片未进索引：P&ID 工艺流程图（设备编号5101/XV9104等）、站区平面图、接地电阻接线图的信息在文字切片里找不到；若涉及设备编号的题解析变差，再考虑 OCR 或人工转写。
+
+## A.I. 解析质量治理与知识缺口闭环（2026-12-20/21）
+
+> 详细过程见项目根 `Handoff.md` 第四、五节；本节只记不变量。
+
+### 三步解析校验（全在 `app/services/ai_judge.py`）
+- 在线/本地模型共用同一套校验：① `verify_basis_quotes(analysis_text, references)` 依据子串重叠率≥0.25（无标注/无材料不判失败）；② `verify_numbers(analysis_text, references, question, options)` 数字+单位参数是否在材料/题干/选项允许集合内（归一 `0.1MPa`=`0.10MPa`，纯数字条款号/引用号/序号不参与）；③ `verify_option_analysis(raw, qType, options, references)` 逐项结构完整性。
+- 校验失败不静默：写 `_basisCheck`/`_numberCheck`/`_structCheck` 并置 `hasEvidence=False`，`etest.py` 存疑入库 + 人工队列，仍展示但带橙色标记。
+- **逐项结构只在线模型有**：`OPTION_ANALYSIS_SCHEMA_NOTE` 仅追加在线 prompt；本地 4B 保持短提示词（实测复杂 JSON 会失败，会破坏已验证的 5/5 演示）。新字段（optionAnalysis/basis/flaw/missing_basis/errorSpan/correctForm）只展示不入库，`qAnalysis` 格式不变；`render_option_analysis_markdown()` 无新字段返回空串 → 前端回退旧 Markdown。
+- `flaw` 五类枚举：数值偏差/顺序颠倒/概念混淆/条件缺失/张冠李戴——这是**解析侧对已有选项分类**，不是出题侧打标签（用户明确不做后者）。
+- 2026-12-21 修正（50 题诊断）：模型常编造 basis_idx，越界/非数字从硬失败移到 `warnings`（不影响 `ok`），判断题跳过 optionAnalysis 完整性检查；硬失败保留 basis 非原文、缺 key、verdict/flaw 非法、选择题选项不全。渲染时越界项追加 `:orange[依据标注异常]`。
+- 不改模型/量化/GPU：2026-12-20 实测 4B Q4 是演示最优（同批 5 题 5/5、24.5 秒/题），换 9B/R1-Distill/升量化无收益；瓶颈在检索和编造校验，不在模型。
+
+### 知识缺口闭环（`knowledge_gaps` 表 + `app/services/knowledge_gap.py` + `app/ui/knowledge_gaps.py`）
+- 补知识库和改题库解析彻底解耦：答案对 + `missing_basis=true` 只登记缺口，**不改人工解析、不进复核队列**；`needDoubt` 本就不含 missing_basis。
+- 两类来源隔离去重：`practice_ai`（练习解析自动登记，带题干/chapter）vs `manual`（知识库问答**只手工添加**，题干/内容可空，避免学员随意提问淹没）。去重键 `(source, station, chapter, point前30字)`；`upsert_gap` 另做题干 bigram Jaccard≥0.6 相似合并（同 source/station/chapter），命中追加 qid 不新建。
+- 页面只显示待补充，保存后 `st.rerun()` 自动前进到下一条，无撤回按钮；状态用 `kg_view_state={station,index}` 集中管理。手工新增表单在顶部 expander。
+- 导出：`build_index --docs` 生成 `{dir}_知识点补充.md`，**覆盖写、不带题干**，空章节归 `## 未分类` 排末尾；导出后不清空表。
+- 查重：导出前 `checkGapDuplicate` 判定已被 SOP 条款完整覆盖的，直接 `delete_gap` 删记录及关联（2026-12-21 由"标记重复待删"改为直接删）。
+
+### 企业知识库问答留痕与依据治理（2026-12-21）
+- 页面从 `demo.py` 拆到 `app/ui/knowledge_qa.py`；`app/services/qa_log.py` 建 `qa_log` 表记录提问/检索串/依据/弃答/追问次数，同问题反复提问或弃答 → 管理员在「知识点补充」页看到候选。
+- 问答先分析问题再检索：参数类问题同时查额定值/瞬时流量/处理能力等口径，相关参数单列并注明"不等同于所问参数"；原文条款作依据、知识点总结只作讲解参考；多站同名条款并列不取其一。
+- 站室权重按问题文字：写明站名按该站，"本站/站内"按当前站，未写站别各来源等权（`retrieve_open`）。
+- 补充知识点生效的两个坑：① `retrieve_open` 传 `max_supplement=None`——讲解层配额会把高分补充材料挤掉；② `search.py` 讲解层保底必须在取 `top_k` **之前**做，否则高分补充材料被挤出 Top8 后再保底来不及；③ `project_rag._paramPriority` 把"知识点补充"文件排参数题最前。
+- `judge_rag_hit` 不再排除 supplement：人工解析/补充知识点算依据（之前被过滤导致"白写"）。
+- 练习解析只按本站 + 通用体系（DKZX/GSTX/GJBZ），其他站室权重 0.4→0（`rag_config.权重_其他站室` 已改 0）；不再引用别站参数。
+- 显示层中文号：`displaySource()`/`displayifyText()` 把 `BJ`/`TJ-1235` 显示为北京站/天津站-1235，底层 evidence_id 与检索 ID 一律不动，反查必须用原始 ID。
