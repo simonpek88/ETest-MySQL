@@ -1,7 +1,7 @@
 # ETest-MySQL 项目概览
 
 > 本文件随代码一起版本化（`.serena/memories/`）。结构或约定变更后必须同步更新再 push，其他电脑 clone/pull 后即可获得最新项目认知。
-> 最近一次全面核对：2026-12-21（解析质量三步校验、知识缺口闭环、企业知识库问答留痕与依据治理、补充知识点生效、版本号 1.15.5252）。此前 12-19 核对：本地大模型、加密标准、企业知识库三模式、菜单命名（版本号 1.15.5202）；12-16 核对：本地 RAG 程序迁入项目 `local_rag/`，配置/模型/索引留本机；docs_root 相对路径；空壳标题块切片侧过滤；新增 `Test/rag_evals/`。
+> 最近一次全面核对：2026-12-22（`Demo/` 重命名为 `Project_Overview/`，项目问答知识库内容更新并重建索引；`app/paths.py` 常量改为 `PROJECT_OVERVIEW`）。此前 12-21 核对：解析质量三步校验、知识缺口闭环、企业知识库问答留痕与依据治理、补充知识点生效、版本号 1.15.5252；12-19 核对：本地大模型、加密标准、企业知识库三模式、菜单命名（版本号 1.15.5202）；12-16 核对：本地 RAG 程序迁入项目 `local_rag/`，配置/模型/索引留本机；docs_root 相对路径；空壳标题块切片侧过滤；新增 `Test/rag_evals/`。
 > 跨机路径口径：`D:/Local_RAG`、`D:/Local_LLM` 两台电脑目录一致（见 `mem:conventions`）。
 
 ## 用途
@@ -73,7 +73,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 
 ### 资源与测试目录
 - `MyComponentsScript/*.txt`：嵌入 Streamlit 的 HTML 片段。`Clock-Big-Circle.txt` 已删除。
-- 其他目录：`DB/MySQL_Backup/`、`Demo/`、`Documents/`、`ExamResult/`、`Fonts/`、`ID_Photos/`、`Images/`、`InputQues/`、`QuesDoc/`、`QuesRefer/`、`Test/`。
+- 其他目录：`DB/MySQL_Backup/`、`Project_Overview/`、`Documents/`、`ExamResult/`、`Fonts/`、`ID_Photos/`、`Images/`、`InputQues/`、`QuesDoc/`、`QuesRefer/`、`Test/`。
 - `QuesRefer/`：企业文档与知识库语料，仅本地保留，已从 Git 追踪移除；多来源文献目录——`北京站SOP/`、`天津站SOP/`、`武清站SOP/`、`总控室SOP/`、`调控中心体系/`、`国家标准/`、`公司体系/`；来源映射见本地服务 `settings.yaml` 的 `source_catalog`。
 - `Documents/`：规范文档 `Local_RAG_Deployment.md`（入库）；`人员名单.xlsx` 敏感文件已忽略。
 - `Test/`：5 个 `_test_*.py` 手工场景脚本（无 pytest/unittest `def test_`），pytest 默认不收集；`Test/rag_evals/` RAG 评测脚本。保留追踪用于多电脑同步。

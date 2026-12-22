@@ -20,7 +20,7 @@ COMPONENTS = ROOT / "MyComponentsScript"
 FONTS = ROOT / "Fonts"
 PRAC_ROOT = ROOT / "static" / "prof_PRAC"
 DLIB_DIR = ROOT / "dlib"
-DEMO = ROOT / "Demo"
+PROJECT_OVERVIEW = ROOT / "Project_Overview"
 
 # 数据目录（读写，运行期产生内容）
 ID_PHOTOS = ROOT / "ID_Photos"

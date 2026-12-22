@@ -78,9 +78,9 @@ def _station_bias(question, station=""):
 
 
 ROOT = Path(__file__).resolve().parent
-DEMO_DIR = ROOT / "Demo"
-CHUNK_FILE = DEMO_DIR / "rag_chunks.json"
-VECTOR_FILE = DEMO_DIR / "rag_vectors.npy"
+OVERVIEW_DIR = ROOT / "Project_Overview"
+CHUNK_FILE = OVERVIEW_DIR / "rag_chunks.json"
+VECTOR_FILE = OVERVIEW_DIR / "rag_vectors.npy"
 
 EMBEDDING_MODEL = "text-embedding-v4"
 CHAT_MODEL = "qwen-max"
@@ -237,7 +237,7 @@ def collect_chunks():
         (ROOT / "README.md", "README.md"),
         (ROOT / "CHANGELOG.md", "CHANGELOG.md"),
         (ROOT / "requirements.txt", "requirements.txt"),
-        (DEMO_DIR / "智能练习.txt", "Demo/智能练习.txt"),
+        (OVERVIEW_DIR / "智能练习.txt", "Project_Overview/智能练习.txt"),
     ]
 
     for path, source in fileSources:
@@ -246,11 +246,11 @@ def collect_chunks():
         if path.suffix.lower() in (".md", ".txt", ""):
             chunks.extend(_chunks_from_markdown(path, source))
 
-    manual = DEMO_DIR / "ETest使用手册.docx"
+    manual = OVERVIEW_DIR / "ETest使用手册.docx"
     if manual.exists():
-        chunks.extend(_chunks_from_docx(manual, "Demo/ETest使用手册.docx"))
+        chunks.extend(_chunks_from_docx(manual, "Project_Overview/ETest使用手册.docx"))
 
-    qaFile = DEMO_DIR / "project_qa_kb.json"
+    qaFile = OVERVIEW_DIR / "project_qa_kb.json"
     if qaFile.exists():
         try:
             qaData = json.loads(qaFile.read_text(encoding="utf-8"))
@@ -263,7 +263,7 @@ def collect_chunks():
                 qaParagraphs.append(
                     f"问题：{question}\n同义问法：{aliases}\n关键词：{keywords}\n回答：{answer}"
                 )
-            chunks.extend(_chunk_paragraphs(qaParagraphs, "Demo/project_qa_kb.json", "项目问答"))
+            chunks.extend(_chunk_paragraphs(qaParagraphs, "Project_Overview/project_qa_kb.json", "项目问答"))
         except Exception:
             pass
 
@@ -338,7 +338,7 @@ def build_index():
         return 0
 
     matrix = np.vstack(vectors).astype(np.float32)
-    DEMO_DIR.mkdir(parents=True, exist_ok=True)
+    OVERVIEW_DIR.mkdir(parents=True, exist_ok=True)
     CHUNK_FILE.write_text(json.dumps(chunks, ensure_ascii=False, indent=2), encoding="utf-8")
     np.save(VECTOR_FILE, matrix)
     return len(chunks)

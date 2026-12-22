@@ -20,7 +20,7 @@ from streamlit_javascript import st_javascript
 
 from app.config import APP_VERSION, APPNAME_CN, APPNAME_EN, EMOJI, LOGIN_TOKEN_TTL
 from app.db import session
-from app.paths import CHANGELOG_FILE, COMPONENTS, DEMO, IMAGES, LICENSE_FILE
+from app.paths import CHANGELOG_FILE, COMPONENTS, IMAGES, LICENSE_FILE, PROJECT_OVERVIEW
 from app.state import K
 from commFunc import (
     _read_master_key,
@@ -121,7 +121,7 @@ def highlight_max(x, forecolor='black', backcolor='yellow'):
 
 
 def displayUserManual():
-    pdfFile = f"{DEMO}/ETest使用手册.pdf"
+    pdfFile = f"{PROJECT_OVERVIEW}/ETest使用手册.pdf"
     with open(pdfFile, "rb") as f:
         pdf_bytes = f.read()
     st.download_button("下载使用手册", data=pdf_bytes, file_name=os.path.basename(pdfFile), mime="application/pdf")

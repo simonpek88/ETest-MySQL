@@ -6,7 +6,6 @@
 """
 import hashlib
 import json
-import os
 import re
 
 import streamlit as st
@@ -14,6 +13,7 @@ import streamlit_antd_components as sac
 from streamlit_extras.metric_cards import style_metric_cards
 
 import project_rag
+from app.paths import PROJECT_OVERVIEW
 from app.services.ai_mode import is_local_mode
 from app.services.knowledge_gap import upsert_gap
 from app.services.qa_log import log_qa
@@ -74,7 +74,7 @@ def project_qa_bigrams(text):
 
 
 def project_qa_load():
-    path = os.path.join(".", "Demo", "project_qa_kb.json")
+    path = PROJECT_OVERVIEW / "project_qa_kb.json"
     try:
         with open(path, "r", encoding="utf-8") as f:
             kb = json.load(f)
@@ -163,7 +163,7 @@ def page_knowledge_qa():
 
     items, categories = project_qa_load()
     if not items:
-        st.error("未找到 Demo/project_qa_kb.json，请检查知识库数据文件。")
+        st.error("未找到 Project_Overview/project_qa_kb.json，请检查知识库数据文件。")
         return
 
     localMode = is_local_mode()
