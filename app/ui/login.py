@@ -7,7 +7,8 @@ import time
 import streamlit as st
 import streamlit_antd_components as sac
 
-from app.config import APP_VERSION, APPNAME_CN, APPNAME_EN, LOGIN_TOKEN_KEY
+from app.audit import logKeyAction, updateKeyAction
+from app.config import APP_VERSION, APPNAME_CN, APPNAME_EN, LOGIN_TOKEN_KEY, SESSION_IDLE_TIMEOUT
 from app.db import close_session, session
 from app.paths import ID_PHOTOS, ensure_dir
 from app.services.ai_local import local_server_available
@@ -67,6 +68,7 @@ def restore_login_from_token():
     st.session_state[K.delExam] = True
     st.session_state[K.tooltipColor] = "#ed872d"
     st.session_state[K.loginTime] = loginTime
+    st.session_state[K.last_activity] = time.time()
     st.session_state[K.examType] = examType
     if examType == "training":
         st.session_state[K.examName] = "练习题库"
@@ -237,6 +239,7 @@ def login_success(result, examType, login_area=None):
     st.session_state[K.delExam] = True
     st.session_state[K.tooltipColor] = "#ed872d"
     st.session_state[K.loginTime] = int(time.time())
+    st.session_state[K.last_activity] = time.time()
     # 两种登录方式都必须初始化 examType，否则主界面会报 AttributeError
     if examType == "练习":
         st.session_state[K.examType] = "training"
@@ -431,6 +434,7 @@ def login():
                 if userName and userPassword:
                     # 验证用户密码（Argon2 哈希校验）
                     if not verifyUserPW(userName, userPassword)[0]:
+                        logKeyAction(userName or "", "", "", "登录失败(密码错误)")
                         st.error("登录失败, 请检查密码, 若忘记密码请联系管理员重置")
                     else:
                         loginParams = (userName,)
@@ -445,6 +449,7 @@ def login():
                             sql = ""
                         result = execute_sql(cur, sql, loginParams) if sql else None
                         if not result:
+                            logKeyAction(userName, "", "", "登录失败(别处已登录)")
                             st.error("登录失败, 用户已经在别处登录, 请联系管理员解决")
                 else:
                     st.warning("请选择用户并输入密码")
@@ -455,6 +460,7 @@ def login():
                     st.info("正在启动人脸识别(local-cam), 请稍等...")
                     result = face_login_cv(station_type, only_user_name=userName)
                     if not result:
+                        logKeyAction(userName or "", "", "", "登录失败(人脸识别失败)")
                         st.error("人脸识别失败，请重新选择用户后重试，或改用密码登录")
                 else:
                     st.info("正在启动人脸识别(web-cam), 请稍等...")
@@ -469,8 +475,30 @@ def login():
             login_success(result, examType, login)
 
 
-def logout():
+def check_session_timeout():
+    """空闲超时检查：超过 SESSION_IDLE_TIMEOUT 秒无操作则自动登出。"""
+    last = st.session_state.get(K.last_activity)
+    if last is None:
+        st.session_state[K.last_activity] = time.time()
+        return
+    if time.time() - last > SESSION_IDLE_TIMEOUT:
+        logout(timeout=True)
+    else:
+        st.session_state[K.last_activity] = time.time()
+
+
+def touch_session():
+    """刷新会话活动时间（供 fragment 内交互调用，避免答题中被误判空闲）。"""
+    st.session_state[K.last_activity] = time.time()
+
+
+def logout(timeout=False):
     conn, cur = session()
+    # 清会话前先写审计（updateKeyAction 依赖 session_state 中的用户信息）
+    try:
+        updateKeyAction("会话超时自动登出" if timeout else "登出")
+    except Exception:
+        pass
     # 清除浏览器端的持久化登录 token
     ls_remove(LOGIN_TOKEN_KEY)
     try:

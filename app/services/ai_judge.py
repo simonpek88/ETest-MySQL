@@ -332,10 +332,11 @@ def verify_numbers(analysis_text, references, question="", options=""):
 _VALID_FLAWS = {"数值偏差", "顺序颠倒", "概念混淆", "条件缺失", "张冠李戴"}
 
 
-def render_option_analysis_markdown(result, qType, options):
+def render_option_analysis_markdown(result, qType, options, use_rag=False):
     """把逐项解析结构渲染成 Markdown；无新字段时返回空串（前端回退旧 analysisMarkdown）。
 
     只在有 optionAnalysis 或 errorSpan 时渲染，避免影响本地 4B（不提供新字段）。
+    use_rag=False 时（未开知识库背景检索）不声称已登记知识缺口——缺口只在开 RAG 时登记。
     """
     option_analysis = result.get("optionAnalysis")
     basis = result.get("basis") if isinstance(result.get("basis"), list) else []
@@ -384,7 +385,10 @@ def render_option_analysis_markdown(result, qType, options):
 
     if missing_basis:
         lines.append("")
-        lines.append(":orange[知识库材料未覆盖该考点，已登记知识缺口（管理员可在「知识点补充」中补充材料）]")
+        if use_rag:
+            lines.append(":orange[知识库材料未覆盖该考点，已登记知识缺口（管理员可在「知识点补充」中补充材料）]")
+        else:
+            lines.append(":orange[知识库材料未覆盖该考点；如需补充材料，请开启知识库背景检索后重新解析。]")
     return "\n".join(lines)
 
 

@@ -719,6 +719,7 @@ def quesModify():
         st.rerun()
     if c3.button("删除试题", key=f"{key}_del"):
         execute_sql_and_commit(conn, cur, f"DELETE FROM {tablename} WHERE ID=%s", (qid,))
+        updateKeyAction(f"删除试题(ID={qid}, 题库={tablename})")
         clearModifyQues(qid, tablename, row[1:5])
         _advance_ques_review(len(rows) - 1)
         st.rerun()
@@ -728,6 +729,7 @@ def quesModify():
             "INSERT INTO commquestions(Question, qOption, qAnswer, qType, qAnalysis, SourceType, auditStatus, manualVerified) "
             "VALUES(%s,%s,%s,%s,'',%s,'未审核',0)",
             (row[1], row[2], row[3], row[4], row[8]))
+        updateKeyAction(f"试题移至公共题库(ID={qid})")
         clearModifyQues(qid, tablename, row[1:5])
         _advance_ques_review(len(rows) - 1)
         st.rerun()
@@ -750,6 +752,7 @@ def moveQM(quesID, tablename, mRow):
            "auditStatus, manualVerified) VALUES(%s, %s, %s, %s, %s, %s, '未审核', 0)")
     execute_sql_and_commit(conn, cur, sql,
                            (mRow[0], mRow[1], mRow[2], mRow[3], mRow[4], mRow[7]))
+    updateKeyAction(f"试题移至公共题库(ID={quesID}, 原题库={tablename})")
     st.toast("试题移至公共题库成功")
 
 
@@ -787,6 +790,7 @@ def actionQM(quesID, tablename, mRow):
     sql = (f"UPDATE {tablename} set Question = %s, qOption = %s, qAnswer = %s, qAnalysis = %s "
            "where ID = %s")
     execute_sql_and_commit(conn, cur, sql, (mQues, mOption, mAnswer, mAnalysis, quesID))
+    updateKeyAction(f"修改试题(ID={quesID}, 题库={tablename})")
     clearModifyQues(quesID, tablename, mRow)
     for key in st.session_state.keys():
         if key.startswith("qModifyQues_"):
@@ -798,6 +802,7 @@ def actionDelQM(quesID, tablename, mRow):
     conn, cur = session()
     sql = f"DELETE from {tablename} where ID = %s"
     execute_sql_and_commit(conn, cur, sql, (quesID,))
+    updateKeyAction(f"删除试题(ID={quesID}, 题库={tablename})")
     clearModifyQues(quesID, tablename, mRow)
     for key in st.session_state.keys():
         if key.startswith("qModifyQues_"):

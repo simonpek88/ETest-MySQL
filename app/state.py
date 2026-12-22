@@ -67,6 +67,7 @@ class K:
     # 登录鉴权
     logged_in = "logged_in"
     loginTime = "loginTime"
+    last_activity = "last_activity"
     pending_login_token = "pending_login_token"
     skip_login_restore = "skip_login_restore"
     userCName = "userCName"

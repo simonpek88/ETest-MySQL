@@ -184,7 +184,7 @@ def aboutInfo():
     st.caption("软件作者：Simon Lau")
     st.subheader(":blue[Powered by Python and Streamlit]")
     cols_limit = 5
-    module_pack = ['Python', 'MySQL', 'Streamlit', 'Pandas', 'Python-Docx', 'Openpyxl', 'Dlib', 'DeepSeek', '通义千问']
+    module_pack = ['Python', 'MySQL', 'Streamlit', 'Pandas', 'Python-Docx', 'Openpyxl', 'Dlib', 'DeepSeek', '通义千问', 'llama.cpp']
     module_img = st.columns(cols_limit)
     for index, value in enumerate(module_pack):
         module_img[index % cols_limit].caption(value)

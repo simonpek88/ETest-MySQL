@@ -10,6 +10,7 @@ import profAdminUI
 import profPracUI
 import profUI
 import regUI
+from app.audit import updateKeyAction
 from app.config import APP_VERSION, LOGIN_TOKEN_KEY
 from app.db import session
 from app.paths import COMPONENTS, IMAGES
@@ -53,11 +54,13 @@ from app.ui.demo import demo1, demo2
 from app.ui.knowledge_gaps import page_knowledge_gaps
 from app.ui.knowledge_qa import page_knowledge_qa
 from app.ui.login import (
+    check_session_timeout,
     get_users_portrait,
     login,
     logout,
     render_exam_face_gate,
     restore_login_from_token,
+    touch_session,
 )
 from app.ui.query import displayKeyAction, page_query, userStatus
 from app.ui.questions import (
@@ -181,6 +184,7 @@ def rowWithAnswer(row):
 
 def recordAnswer(qid, answerText):
     """作答只写内存并标记待下库, 由切题/交卷统一 flush"""
+    touch_session()
     answers = st.session_state.get(K.examAnswers)
     if answers is None:
         answers = {}
@@ -264,6 +268,7 @@ def score_dialog(userScore, passScore, correctCount, wrongCount):
         execute_sql_and_commit(conn, cur, sql,
                                (st.session_state[K.userName], st.session_state[K.userCName],
                                 userScore, examDate, flagPass, st.session_state[K.examName]))
+        updateKeyAction(f"提交考试({st.session_state[K.examName]}, 成绩{userScore}, {'通过' if flagPass else '未通过'})")
     st.session_state[K.calcScore] = False
     buttonScore = st.button("确定")
     if buttonScore:
@@ -899,7 +904,7 @@ def exam(row):
                     f"标准答案：{standardAnswer}　｜　A.I.解析答案：{aiAnswer}",
                     divider="gray",
                 )
-                optionMd = render_option_analysis_markdown(analysisResult, row[4], option)
+                optionMd = render_option_analysis_markdown(analysisResult, row[4], option, use_rag=useRAG)
                 st.markdown(displayifyText(optionMd if optionMd else analysisText))
                 if ragRefs:
                     with st.expander(f"本次引用的知识库条款（{len(ragRefs)}）", expanded=False):
@@ -1297,6 +1302,7 @@ if not st.session_state[K.logged_in]:
         login()
 
 if st.session_state[K.logged_in]:
+    check_session_timeout()
     with st.sidebar:
         displaySmallClock()
         if st.session_state[K.examType] == "exam":

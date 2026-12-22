@@ -9,18 +9,20 @@ from app.state import K
 from commFunc import execute_sql, execute_sql_and_commit
 
 
-@st.fragment
-def updateKeyAction(keyAction):
+def logKeyAction(userName, userCName, stationCN, keyAction):
+    """写入关键操作审计日志（不依赖 session_state，登录失败等未登录场景也可用）。"""
     conn, cur = session()
     now = int(time.time())
-    # 构建查询SQL语句
     sql = "SELECT ID from keyactionlog where userName = %s and userCName = %s and userAction = %s and actionDate = %s"
-    params = (st.session_state[K.userName], st.session_state[K.userCName], keyAction, now)
-    # 执行SQL查询
+    params = (userName, userCName, keyAction, now)
     if not execute_sql(cur, sql, params):
-        # 如果查询结果为空，则执行插入操作
-        # 构建插入SQL语句
         sql = "INSERT INTO keyactionlog(userName, userCName, StationCN, userAction, actionDate) VALUES(%s, %s, %s, %s, %s)"
-        params = (st.session_state[K.userName], st.session_state[K.userCName], st.session_state[K.StationCN], keyAction, now)
-        # 执行SQL插入并提交事务
-        execute_sql_and_commit(conn, cur, sql, params)
+        execute_sql_and_commit(conn, cur, sql, (userName, userCName, stationCN, keyAction, now))
+
+
+def updateKeyAction(keyAction):
+    """已登录场景：从 session_state 取用户信息写审计日志。"""
+    logKeyAction(
+        st.session_state[K.userName], st.session_state[K.userCName],
+        st.session_state[K.StationCN], keyAction,
+    )

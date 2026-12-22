@@ -24,3 +24,6 @@ EMOJI = [
 # 浏览器登录令牌（localStorage），TTL 单位为秒
 LOGIN_TOKEN_KEY = "etest_login_token"
 LOGIN_TOKEN_TTL = 8 * 60 * 60
+
+# 会话空闲超时（秒）：连续无操作超过该时长自动登出，等保二级身份鉴别要求
+SESSION_IDLE_TIMEOUT = 180 * 60

@@ -11,7 +11,7 @@
 - `app/paths.py`：所有资源路径单一来源；新增 `FERNET_KEY_FILE = ROOT/.fernet.key`，写目录前 `ensure_dir()`。
 - `app/state.py`：`K` 类集中登记 `st.session_state` 键名（含 `local_llm_available`、`project_local_llm_messages`）。
 - `app/db.py`：`session()` 返回 `(conn, cur)`；每会话一条连接跨 rerun 复用，游标每次新建；非 Streamlit 环境退化为新建连接（CLI 工具应直接用 `mysql_pool.get_connection()`，不经过此入口）。禁止模块级共享游标。
-- `app/audit.py`：`updateKeyAction()` 写 `keyactionlog`。
+- `app/audit.py`：`updateKeyAction()` 写 `keyactionlog`（依赖 session_state）；`logKeyAction(userName, userCName, stationCN, action)` 是底层函数，不依赖 session_state，供未登录场景（如登录失败）写审计。
 - `app/ui/`：12 个页面模块（含从 demo 拆出的 `knowledge_qa.py`、`knowledge_gaps.py`、`rag_settings.py`）；`app/services/`：`export.py`、`ai_judge.py`、`ai_local.py`、`ai_http.py`、`crypto.py`、`ability_profile.py`、`rag_client.py`、`ai_mode.py`、`auto_audit.py`、`knowledge_gap.py`、`qa_log.py`。
 - 根目录：`commFunc.py`（加密/AI 出题/组卷/SQL helper）、`commModules.py`（版本与题库维护）、`regFunc.py`/`regUI.py`（规章学习）、`face_login.py`、`project_rag.py`、`db_tool.py`、`gen_badges.py`、`mysql_pool.py`（本地配置，不入 git）。天气模块 `gd_weather.py` / `hf_weather.py` 与 `commFunc.gen_jwt()` 已于 2026-12-18 删除，不要恢复；一次性迁移脚本 `migrate_crypto.py` 已完成并删除。
 - 项目 Skill：`.codebuddy/skills/` 下 `changelog-updater`、`streamlit-docs`、`rag-eval-workflow`（均已纳入 Git）。更新 CHANGELOG 必须先读 `changelog-updater/SKILL.md` 并按流程算版本，不得手工编造；RAG 评测按 `rag-eval-workflow/SKILL.md`。
@@ -26,6 +26,8 @@
 - 填空/简答判卷由 `commFunc.answers_equal()` 按题库标准答案规范化匹配，不用大模型；详见 `mem:crypto`。
 - 本地大模型仅练习解析 + 企业知识库问答可选，不进正式流程；详见 `mem:local_llm`。
 - 菜单：考试模式一级目录「考试」；练习模式一级目录「练习与培训」（含生成题库、题库练习、规章学习、职鉴理论学习、职鉴实操模拟、企业知识库）；不新增 Demo 菜单；旧「密码加密」入口已删除。
+- 会话空闲超时：`app/config.py` 的 `SESSION_IDLE_TIMEOUT = 180*60`（3 小时，2026-12-22 用户定）；`K.last_activity` 记录最后活动时间，`check_session_timeout()` 在主脚本登录态恢复后检查、超时调 `logout(timeout=True)`；答题经 `recordAnswer()` 内 `touch_session()` 刷新活动时间，避免持续答题误判。等保二级身份鉴别要求，审计记「会话超时自动登出」。
+- 审计补缺（2026-12-22 等保）：登录失败（密码/人脸/别处登录）、登出、题库增删改/移库、试卷导出、考试提交均已写 `keyactionlog`；缺口登记只在开 RAG 时（`etest.py` 的 `useRAG and` 保护），关 RAG 时逐项解析文案不再谎称已登记（`render_option_analysis_markdown(..., use_rag=useRAG)`）。上线前安全性测试报告在 `Documents/上线前安全性测试报告.md`。
 
 ## 其他记忆
 - 权威详细项目结构：`mem:project-overview`

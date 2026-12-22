@@ -50,6 +50,7 @@ def examResulttoExcel():
 
         # 如果点击了导出按钮且选择了考试场次
         if searchButton and searchExamName:
+            updateKeyAction(f"导出考试成绩({searchExamName})")
             # 如果选择了查询类型
             if options:
                 # 构造SQL查询语句
@@ -194,6 +195,7 @@ def questoWord():
     if quesTable and quesType:
         buttonSubmit = st.button("导出为Word文件", type="primary")
         if buttonSubmit:
+            updateKeyAction(f"导出题库/试卷为Word({quesTable})")
             if quesTable == "站室题库":
                 tablename = "questions"
             elif quesTable == "公共题库":
