@@ -86,6 +86,11 @@ EMBEDDING_MODEL = "text-embedding-v4"
 CHAT_MODEL = "qwen-max"
 BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 KEY_NAME = "tyqw"
+# 知识库+Hy4-Flash / 知识库+DeepSeek：TokenHub OpenAI 兼容接口
+HY4_MODEL = "hy4-flash"
+DS_MODEL = "deepseek/deepseek-flash"
+TOKENHUB_BASE_URL = "https://tokenhub.tencentmaas.com/v1"
+TOKENHUB_KEY_NAME = "tencent_tokenhub"
 
 CHUNK_SIZE = 700
 CHUNK_OVERLAP = 100
@@ -285,7 +290,10 @@ def collect_chunks():
     return uniqueChunks
 
 
-def _get_client():
+def _get_client(client_type="qwen"):
+    if client_type in ("hy4", "deepseek"):
+        apiKey = commFunc.getEncryptKeys(TOKENHUB_KEY_NAME)
+        return make_openai_client(api_key=apiKey, base_url=TOKENHUB_BASE_URL)
     apiKey = commFunc.getEncryptKeys(KEY_NAME)
     return make_openai_client(api_key=apiKey, base_url=BASE_URL)
 
@@ -644,12 +652,13 @@ def _local_rag_context(question, topK=8, queries=None, refine=False,
     return f"用户问题：{question}\n{deviceLine}\n本地知识库条款：\n" + "\n\n".join(contextLines), references, None
 
 
-def local_rag_answer(question, topK=10, model=CHAT_MODEL, station=""):
-    """知识库+Qwen：从本地 RAG 检索条款，再用 Qwen 生成带引用的答案。"""
+def local_rag_answer(question, topK=10, model=CHAT_MODEL, station="",
+                     client_type="qwen", thinking=True):
+    """知识库+Qwen / 知识库+Hy4-Flash：从本地 RAG 检索条款，再用在线模型生成带引用的答案。"""
     try:
         from app.services.ai_mode import is_local_mode
         if is_local_mode():
-            return {"answer": "当前为本地模式，在线 Qwen 问答已停用。请切换在线模式或使用「知识库+本地大模型」。",
+            return {"answer": "当前为本地模式，在线问答已停用。请切换在线模式或使用「知识库+本地大模型」。",
                     "references": [], "queries": [], "error": True}
     except ImportError:
         pass
@@ -670,15 +679,20 @@ def local_rag_answer(question, topK=10, model=CHAT_MODEL, station=""):
 
     client = None
     try:
-        client = _get_client()
+        client = _get_client(client_type)
+        use_model = {"hy4": HY4_MODEL, "deepseek": DS_MODEL}.get(client_type, model)
+        extra = {}
+        if client_type in ("hy4", "deepseek"):
+            extra["extra_body"] = {"thinking": {"type": "enabled" if thinking else "disabled"}}
         response = _retry_call(
             lambda: client.chat.completions.create(
-                model=model,
+                model=use_model,
                 messages=[
                     {"role": "system", "content": QWEN_RAG_SYSTEM_PROMPT},
                     {"role": "user", "content": userContent},
                 ],
                 temperature=0.1,
+                **extra,
             )
         )
         answer = response.choices[0].message.content or ""

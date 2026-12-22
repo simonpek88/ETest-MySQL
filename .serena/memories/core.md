@@ -9,7 +9,7 @@
 - `etest.py`（1569 行）：登录门禁 → 侧边栏 `sac.menu` → `ROUTES` 映射页面；答题簇与 7 个 `page_*` 落点仍在此文件。练习解析区已接入本地 RAG + 盲测存疑 + 本地大模型可选。
 - `app/config.py`：应用名/版本常量、评分 EMOJI、登录 token 键与 TTL。
 - `app/paths.py`：所有资源路径单一来源；新增 `FERNET_KEY_FILE = ROOT/.fernet.key`，写目录前 `ensure_dir()`。
-- `app/state.py`：`K` 类集中登记 `st.session_state` 键名（含 `local_llm_available`、`project_local_llm_messages`）。
+- `app/state.py`：`K` 类集中登记 `st.session_state` 键名（含 `local_llm_available`、`project_local_llm_messages`、`project_hy4_messages`、`project_ds_messages`）。
 - `app/db.py`：`session()` 返回 `(conn, cur)`；每会话一条连接跨 rerun 复用，游标每次新建；非 Streamlit 环境退化为新建连接（CLI 工具应直接用 `mysql_pool.get_connection()`，不经过此入口）。禁止模块级共享游标。
 - `app/audit.py`：`updateKeyAction()` 写 `keyactionlog`（依赖 session_state）；`logKeyAction(userName, userCName, stationCN, action)` 是底层函数，不依赖 session_state，供未登录场景（如登录失败）写审计。
 - `app/ui/`：12 个页面模块（含从 demo 拆出的 `knowledge_qa.py`、`knowledge_gaps.py`、`rag_settings.py`）；`app/services/`：`export.py`、`ai_judge.py`、`ai_local.py`、`ai_http.py`、`crypto.py`、`ability_profile.py`、`rag_client.py`、`ai_mode.py`、`auto_audit.py`、`knowledge_gap.py`、`qa_log.py`。

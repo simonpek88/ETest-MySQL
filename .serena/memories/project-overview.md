@@ -1,7 +1,7 @@
 # ETest-MySQL 项目概览
 
 > 本文件随代码一起版本化（`.serena/memories/`）。结构或约定变更后必须同步更新再 push，其他电脑 clone/pull 后即可获得最新项目认知。
-> 最近一次全面核对：2026-12-22（`Demo/` 重命名为 `Project_Overview/`，项目问答知识库内容更新并重建索引；`app/paths.py` 常量改为 `PROJECT_OVERVIEW`）。此前 12-21 核对：解析质量三步校验、知识缺口闭环、企业知识库问答留痕与依据治理、补充知识点生效、版本号 1.15.5252；12-19 核对：本地大模型、加密标准、企业知识库三模式、菜单命名（版本号 1.15.5202）；12-16 核对：本地 RAG 程序迁入项目 `local_rag/`，配置/模型/索引留本机；docs_root 相对路径；空壳标题块切片侧过滤；新增 `Test/rag_evals/`。
+> 最近一次全面核对：2026-12-22（企业知识库问答新增「知识库+Hy4-Flash」「知识库+DeepSeek」两个在线模式，经腾讯云 TokenHub OpenAI 兼容接口，密钥 `aikeys.tencent_tokenhub`；`Demo/` 重命名为 `Project_Overview/`，项目问答知识库内容更新并重建索引；`app/paths.py` 常量改为 `PROJECT_OVERVIEW`；会话空闲超时 3 小时）。此前 12-21 核对：解析质量三步校验、知识缺口闭环、企业知识库问答留痕与依据治理、补充知识点生效、版本号 1.15.5252；12-19 核对：本地大模型、加密标准、企业知识库三模式、菜单命名（版本号 1.15.5202）；12-16 核对：本地 RAG 程序迁入项目 `local_rag/`，配置/模型/索引留本机；docs_root 相对路径；空壳标题块切片侧过滤；新增 `Test/rag_evals/`。
 > 跨机路径口径：`D:/Local_RAG`、`D:/Local_LLM` 两台电脑目录一致（见 `mem:conventions`）。
 
 ## 用途
@@ -18,7 +18,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - 菜单：考试模式一级目录「考试」（选择考试/开始考试）；练习模式一级目录「练习与培训」（生成题库/题库练习/规章学习/职鉴理论学习/职鉴实操模拟/企业知识库）；管理端一级目录「系统维护」（参数设置/知识库检索设置/数据库备份/信息查询/用户状态/操作日志），原「查询」菜单取消并入。无 Demo 菜单；旧「密码加密」入口已删。
 - `app/config.py`（21 行）：应用名 `APPNAME_CN = 安全生产业务学习考试系统` / `APPNAME_EN = E-Test`、版本常量、评分 `EMOJI`、登录令牌 `LOGIN_TOKEN_KEY` / `LOGIN_TOKEN_TTL=8h`。改 token key 会使已登录浏览器失效。
 - `app/paths.py`（42 行）：资源路径单一来源；新增 `FERNET_KEY_FILE = ROOT/.fernet.key`；写目录前 `ensure_dir()`。
-- `app/state.py`（114 行）：所有 `st.session_state` 键名唯一来源，类 `K` 的属性名与键值一致；含 `local_llm_available`、`project_local_llm_messages`。
+- `app/state.py`：所有 `st.session_state` 键名唯一来源，类 `K` 的属性名与键值一致；含 `local_llm_available`、`project_local_llm_messages`、`project_hy4_messages`、`project_ds_messages`。
 - `app/db.py`（60 行）：`session()` 返回 `(conn, cur)`；连接挂会话跨 rerun 复用，游标每次新建；`_alive()` 节流 `ping(reconnect=True)`；CLI 环境退化为新建连接。`close_session()` 登出归还连接。
 - `app/audit.py`（22 行）：`updateKeyAction()` 写 `keyactionlog`。
 
@@ -29,7 +29,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 | `login.py` | 514 | token 恢复、登录/登出、人脸录入与比对（单独同意+PIA）、用户画像、密码校验、登录时本地模型探活、考试入口人脸门禁 |
 | `query.py` | 423 | 信息查询、用户状态管理、答题记录/成绩查询 |
 | `demo.py` | 80 | 仅 A.I. 填空/简答判题演示；企业知识库问答已迁出 |
-| `knowledge_qa.py` | 402 | 企业知识库问答（项目问答 / 知识库+Qwen / 知识库+本地大模型），问答留痕、参数题先分析后检索 |
+| `knowledge_qa.py` | ~450 | 企业知识库问答（项目问答 / 知识库+Qwen / 知识库+Hy4-Flash / 知识库+DeepSeek / 知识库+本地大模型），问答留痕、参数题先分析后检索；各在线模式独立对话历史 |
 | `knowledge_gaps.py` | 247 | 知识点补充管理页：缺口逐条审核 + 手工新增分区 |
 | `rag_settings.py` | 251 | 知识库检索设置页（权重、开关） |
 | `questions.py` | 805 | 题库录入（Word/AI）、试题修改与审核（含 doubtFlag 存疑复核）、章节权重 |
@@ -58,7 +58,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `commModules.py`（290 行）：`getVerInfo`、表清理/去重、题目规范化、站室列表、`get_update_content`。
 - `regFunc.py`（578 行）/ `regUI.py`（524 行）：规章学习模块，自动建表 `reg_category`/`regulations`/`reg_points`/`reg_questions`；通过参数接收 `conn, cur`，自身不建连接。
 - `face_login.py`（227 行）：摄像头/WebRTC 人脸比对登录与录入，照片 SHA256 去重，写 `users_face_data`。
-- `project_rag.py`（730 行）：三入口——`rag_answer()` 是旧项目文档在线 RAG（text-embedding-v4 + qwen-max，代码保留但 UI 已删）；`local_rag_answer()` 是企业知识库的「知识库+Qwen」；`local_model_rag_answer()` 是「知识库+本地大模型」（8765 检索 + 8766 生成）。含问答先分析后检索、参数口径展开、依据排序与补充知识点优先。
+- `project_rag.py`：三入口——`rag_answer()` 是旧项目文档在线 RAG（text-embedding-v4 + qwen-max，代码保留但 UI 已删）；`local_rag_answer()` 是企业知识库在线问答，经 `client_type`（`qwen`/`hy4`/`deepseek`）与 `thinking` 参数复用于「知识库+Qwen」(qwen-max)、「知识库+Hy4-Flash」(`hy4-flash`)、「知识库+DeepSeek」(`deepseek/deepseek-flash`)；后两者走腾讯云 TokenHub OpenAI 兼容接口 `https://tokenhub.tencentmaas.com/v1`，密钥 `aikeys.tencent_tokenhub`（`TOKENHUB_BASE_URL` / `TOKENHUB_KEY_NAME`），用 `extra_body={"thinking":{"type":"enabled"/"disabled"}}` 控推理；`local_model_rag_answer()` 是「知识库+本地大模型」（8765 检索 + 8766 生成）。含问答先分析后检索、参数口径展开、依据排序与补充知识点优先。三模型同题对比（2026-12-22）：qwen-max 6.4s 无推理、hy4-flash 29.4s、deepseek-flash 50.4s，deepseek 最准、qwen 最快；用户决定保留 DeepSeek 模式。
 - `mysql_pool.py`（24 行，已被 .gitignore 忽略但历史曾跟踪）：PooledDB 连接池，本机 MySQL 3001，库 `etest-mysql`；密码硬编码，勿提交。
 - `db_tool.py`（311 行）：备份/恢复 CLI，仅 `backup`/`restore`；mysqldump → gzip(6) → Fernet，文件头 `ETESTBK01`，输出 `DB/MySQL_Backup/*.sql.enc`。密钥来自 `.fernet.key` 派生的备份子密钥；无 `init`、无备份密码、无 `aikeys.bskey`。CLI 直接 `mysql_pool.get_connection()`，不经 `app.db.session()`。备份产物与同名 `.sha256` 纳入 Git 追踪。
 - `gen_badges.py`（98 行）：pybadges 生成 SVG 徽章到 `Images/badges/`，用 `package_info` 去重。
