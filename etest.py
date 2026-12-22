@@ -12,7 +12,7 @@ import profUI
 import regUI
 from app.audit import updateKeyAction
 from app.config import APP_VERSION, LOGIN_TOKEN_KEY
-from app.db import session
+from app.db import close_session, session
 from app.paths import COMPONENTS, IMAGES
 from app.services.ai_judge import (
     MANUAL_ANALYSIS_MARKER,
@@ -548,16 +548,31 @@ def exam(row):
             st.session_state[K.deleted_analysis_keys] = set()
         existingAnalysis = "" if analysisKey in st.session_state[K.deleted_analysis_keys] else row[5]
         ensureAIModelSubParams()
-        providerOptions = [
-            {"label": "千问", "family": "通义千问", "provider": "通义千问大模型", "subParam": "千问解析模式", "subs": [
+        # 内部模型规格: family 是 ai_judge._callAIModelJson 的键, 不随显示名变化;
+        # 显示名/写回键一律取 setup 表里的 paramName 去掉"大模型"
+        _modelSpecs = [
+            ("通义千问", ("Qwen", "通义千问"), "千问解析模式", [
                 {"label": "Max", "model": "qwen-max", "thinking": False, "value": 0},
                 {"label": "推理", "model": "qwen3.8-max", "thinking": True, "value": 1},
-            ]},
-            {"label": "DeepSeek", "family": "DeepSeek", "provider": "DeepSeek大模型", "subParam": "DeepSeek解析模式", "subs": [
+            ]),
+            ("DeepSeek", ("DeepSeek",), "DeepSeek解析模式", [
                 {"label": "Flash", "model": "deepseek-flash", "thinking": False, "value": 0},
                 {"label": "Pro", "model": "deepseek-v4-pro", "thinking": True, "value": 1},
-            ]},
+            ]),
+            ("Hy4-Flash", ("Hy4-Flash",), "Hy4-Flash解析模式", [
+                {"label": "推理", "model": "hy4-flash", "thinking": True, "value": 0},
+                {"label": "快速", "model": "hy4-flash", "thinking": False, "value": 1},
+            ]),
         ]
+        providerOptions = []
+        for paramName in AIOption:
+            spec = next((s for s in _modelSpecs if any(k in paramName for k in s[1])), None)
+            if spec:
+                providerOptions.append({
+                    "label": paramName.replace("大模型", ""),
+                    "family": spec[0], "provider": paramName,
+                    "subParam": spec[2], "subs": spec[3],
+                })
         # 可用性在登录时探活一次并存会话, 这里不重复请求端口
         localAvailable = bool(st.session_state.get(K.local_llm_available, False))
         localMode = is_local_mode()
@@ -577,8 +592,7 @@ def exam(row):
                 ],
             })
 
-        savedProvider = AIOption[AIOptionIndex] if AIOption else "通义千问大模型"
-        savedProviderIndex = {"通义千问大模型": 0, "DeepSeek大模型": 1}.get(savedProvider, 0)
+        savedProviderIndex = AIOptionIndex if AIOptionIndex < len(providerOptions) else 0
 
         # 用原生 st.segmented_control: sac.segmented 是 iframe 组件, 切换时整块重挂会闪一下
         providerLabels = [item["label"] for item in providerOptions]
@@ -673,7 +687,9 @@ def exam(row):
         with col2:
             if canManageAnalysis:
                 with st.container(horizontal=True):
-                    with st.popover("删除解析", icon=":material/delete:", width="content"):
+                    popSeq = st.session_state.get(K.del_analysis_popover_seq, 0)
+                    with st.popover("删除解析", icon=":material/delete:", width="content",
+                                    key=f"del_popover_{popSeq}"):
                         st.caption("删除后不可恢复。")
                         buttonDelAnalysis = st.button("确认删除", type="primary", key="kg_del_analysis")
                     buttonEditAnalysis = (
@@ -1036,6 +1052,8 @@ def delAnalysis(row):
         lastAnalysis = st.session_state.get(K.last_ai_analysis)
         if lastAnalysis and str(lastAnalysis.get("qid", "")) == str(row[0]):
             st.session_state.pop(K.last_ai_analysis, None)
+        # 换 popover key 强制收起删除确认框
+        st.session_state[K.del_analysis_popover_seq] = st.session_state.get(K.del_analysis_popover_seq, 0) + 1
         st.info("本题解析已删除")
 
 
@@ -1282,9 +1300,19 @@ def renderExamArea():
             st.rerun(scope="app")
 
 
-_audit_conn, _audit_cur = session()
-_ensure_question_audit_column(_audit_conn, _audit_cur)
-_ensure_question_manual_verified_column(_audit_conn, _audit_cur)
+def _ensure_audit_schema():
+    """题库表幂等建列：连接可能因 maxusage 退役, 失败时重取连接重试一次。"""
+    for attempt in range(2):
+        try:
+            conn, cur = session()
+            _ensure_question_audit_column(conn, cur)
+            _ensure_question_manual_verified_column(conn, cur)
+            return
+        except Exception:
+            if attempt == 1:
+                raise
+            close_session()
+_ensure_audit_schema()
 
 if st.session_state.get(K.pending_login_token):
     ls_set(LOGIN_TOKEN_KEY, st.session_state.pop(K.pending_login_token))

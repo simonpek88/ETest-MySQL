@@ -593,7 +593,7 @@ def ensureAIModelSubParams():
     if st.session_state.get(K.aiSubParamsReady):
         return
     tableName = quote_identifier(f"setup_{st.session_state[K.StationCN]}")
-    for paramName in ("千问解析模式", "DeepSeek解析模式"):
+    for paramName in ("千问解析模式", "DeepSeek解析模式", "Hy4-Flash解析模式"):
         if not execute_sql(cur, f"SELECT ID FROM {tableName} WHERE paramName = %s", (paramName,)):
             execute_sql_and_commit(
                 conn, cur,
@@ -739,7 +739,9 @@ def page_settings():
             AIModel.append(value[0])
             if value[1] == 1:
                 AIModelIndex = index
-        st.radio("选择LLM大模型", options=AIModel, index=AIModelIndex, key="AIModel", horizontal=True, on_change=updateAIModel, help="DeepSeek擅长数理逻辑推理拆解；通义千问综合均衡、多模态与业务解析能力突出。")
+        st.radio("选择LLM大模型", options=AIModel, index=AIModelIndex, key="AIModel", horizontal=True,
+                 format_func=lambda name: str(name).replace("大模型", ""),
+                 on_change=updateAIModel, help="DeepSeek擅长数理逻辑推理拆解；通义千问综合均衡、多模态与业务解析能力突出。")
     st.divider()
     buttonReset = st.button("重置所有设置", type="primary")
     if buttonReset:

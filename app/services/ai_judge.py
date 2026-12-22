@@ -1089,6 +1089,7 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
     modelConf = {
         "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
         "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
+        "Hy4-Flash": {"key": "tencent_tokenhub", "base_url": "https://tokenhub.tencentmaas.com/v1", "model": "hy4-flash"},
     }
     providerName = AIModelName
     # 本地模式总开关兜底：本地模式下禁止发起任何在线 A.I. 调用
@@ -1141,6 +1142,9 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
                 "thinking": {"type": "enabled" if thinking else "disabled"},
                 "reasoning_effort": "high" if thinking else "none",
             }
+        if providerName == "Hy4-Flash":
+            requestArgs["response_format"] = {"type": "json_object"}
+            requestArgs["extra_body"] = {"thinking": {"type": "enabled" if thinking else "disabled"}}
 
         lastError = None
         for attempt in range(1 if providerName == "本地大模型" else 2):

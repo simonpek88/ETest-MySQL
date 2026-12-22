@@ -92,6 +92,7 @@ class K:
     favCache = "favCache"
     lastStudyQid = "lastStudyQid"
     last_ai_analysis = "last_ai_analysis"
+    del_analysis_popover_seq = "del_analysis_popover_seq"
     analysis_editor = "analysis_editor"
     sac_Analysis = "sac_Analysis"
     sac_recheck = "sac_recheck"

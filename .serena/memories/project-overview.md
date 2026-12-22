@@ -1,12 +1,12 @@
 # ETest-MySQL 项目概览
 
 > 本文件随代码一起版本化（`.serena/memories/`）。结构或约定变更后必须同步更新再 push，其他电脑 clone/pull 后即可获得最新项目认知。
-> 最近一次全面核对：2026-12-22（企业知识库问答新增「知识库+Hy4-Flash」「知识库+DeepSeek」两个在线模式，经腾讯云 TokenHub OpenAI 兼容接口，密钥 `aikeys.tencent_tokenhub`；`Demo/` 重命名为 `Project_Overview/`，项目问答知识库内容更新并重建索引；`app/paths.py` 常量改为 `PROJECT_OVERVIEW`；会话空闲超时 3 小时）。此前 12-21 核对：解析质量三步校验、知识缺口闭环、企业知识库问答留痕与依据治理、补充知识点生效、版本号 1.15.5252；12-19 核对：本地大模型、加密标准、企业知识库三模式、菜单命名（版本号 1.15.5202）；12-16 核对：本地 RAG 程序迁入项目 `local_rag/`，配置/模型/索引留本机；docs_root 相对路径；空壳标题块切片侧过滤；新增 `Test/rag_evals/`。
+> 最近一次全面核对：2026-12-22（练习解析 A.I. 模型新增「Hy4-Flash」在线选项并写入全部 `setup_*` 表，沿用 `aikeys.tencent_tokenhub`；显示名一律由 `setup_*` 的 paramName 去掉"大模型"派生，各站室统一 `Qwen大模型`/`DeepSeek大模型`/`Hy4-Flash大模型`；企业知识库问答新增「知识库+Hy4-Flash」「知识库+DeepSeek」两个在线模式，经腾讯云 TokenHub OpenAI 兼容接口；顶层建列 `_ensure_audit_schema` 连接失败重试、删除解析 popover 动态 key 收起；`Demo/` 重命名为 `Project_Overview/`，项目问答知识库内容更新并重建索引；`app/paths.py` 常量改为 `PROJECT_OVERVIEW`；会话空闲超时 3 小时）。此前 12-21 核对：解析质量三步校验、知识缺口闭环、企业知识库问答留痕与依据治理、补充知识点生效、版本号 1.15.5252；12-19 核对：本地大模型、加密标准、企业知识库三模式、菜单命名（版本号 1.15.5202）；12-16 核对：本地 RAG 程序迁入项目 `local_rag/`，配置/模型/索引留本机；docs_root 相对路径；空壳标题块切片侧过滤；新增 `Test/rag_evals/`。
 > 跨机路径口径：`D:/Local_RAG`、`D:/Local_LLM` 两台电脑目录一致（见 `mem:conventions`）。
 
 ## 用途
 安全生产业务学习考试系统（E-Test）。Streamlit Web 应用，提供账号/人脸登录、考试、普通与智能练习、题库管理与审核、错题/关注题集、规章学习、职鉴学习/实操、企业知识库问答、A.I. 出题与解析、学习画像、排行/证书徽章、培训看板、系统管理、数据库备份。系统名已去掉「调控中心」，使用手册仍暂未同步改名。
-- `etest.py`（1569 行）：入口（ROUTES 映射页面）+ 答题簇 + 7 个 `page_*` 路由目标；练习解析区支持本地 RAG 盲测、三步校验存疑入库与本地大模型可选。
+- `etest.py`：入口（ROUTES 映射页面）+ 答题簇 + 7 个 `page_*` 路由目标；练习解析区支持本地 RAG 盲测、三步校验存疑入库与本地大模型可选。练习解析模型选项由 `setup_*` 的 `%大模型` paramName 动态生成（显示名=paramName 去"大模型"，`family` 内部键仍为"通义千问"/"DeepSeek"/"Hy4-Flash" 供 `_callAIModelJson` 查表）；`xxx解析模式` 行只写不读（每会话默认回到首个便宜子模式省 token）；顶层 `_ensure_audit_schema()` 对连接失效重试一次。
 - `README.md`：对外说明；`Handoff.md`：本地知识库改造及各阶段工作交接文档，勿当空文件忽略。
 
 ## 技术栈
@@ -18,7 +18,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - 菜单：考试模式一级目录「考试」（选择考试/开始考试）；练习模式一级目录「练习与培训」（生成题库/题库练习/规章学习/职鉴理论学习/职鉴实操模拟/企业知识库）；管理端一级目录「系统维护」（参数设置/知识库检索设置/数据库备份/信息查询/用户状态/操作日志），原「查询」菜单取消并入。无 Demo 菜单；旧「密码加密」入口已删。
 - `app/config.py`（21 行）：应用名 `APPNAME_CN = 安全生产业务学习考试系统` / `APPNAME_EN = E-Test`、版本常量、评分 `EMOJI`、登录令牌 `LOGIN_TOKEN_KEY` / `LOGIN_TOKEN_TTL=8h`。改 token key 会使已登录浏览器失效。
 - `app/paths.py`（42 行）：资源路径单一来源；新增 `FERNET_KEY_FILE = ROOT/.fernet.key`；写目录前 `ensure_dir()`。
-- `app/state.py`：所有 `st.session_state` 键名唯一来源，类 `K` 的属性名与键值一致；含 `local_llm_available`、`project_local_llm_messages`、`project_hy4_messages`、`project_ds_messages`。
+- `app/state.py`：所有 `st.session_state` 键名唯一来源，类 `K` 的属性名与键值一致；含 `local_llm_available`、`project_local_llm_messages`、`project_hy4_messages`、`project_ds_messages`、`del_analysis_popover_seq`。
 - `app/db.py`（60 行）：`session()` 返回 `(conn, cur)`；连接挂会话跨 rerun 复用，游标每次新建；`_alive()` 节流 `ping(reconnect=True)`；CLI 环境退化为新建连接。`close_session()` 登出归还连接。
 - `app/audit.py`（22 行）：`updateKeyAction()` 写 `keyactionlog`。
 
@@ -42,7 +42,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 
 ### app/services/
 - `export.py`（357 行）：考试成绩 Excel、题库 Word、答题记录 Excel 导出。
-- `ai_judge.py`（1173 行）：A.I. JSON 判分/解析簇，对外 `*_Json_AI`、`is_answer_consistent`、`save_question_analysis`/`save_doubt_analysis`、解析持久化；含盲测 prompt、本地专用短提示词、本地原始返回落盘；三步校验 `verify_basis_quotes`/`verify_numbers`/`verify_option_analysis` + 逐项渲染 `render_option_analysis_markdown`。详见 `mem:local_rag`。
+- `ai_judge.py`：A.I. JSON 判分/解析簇，对外 `*_Json_AI`、`is_answer_consistent`、`save_question_analysis`/`save_doubt_analysis`、解析持久化；含盲测 prompt、本地专用短提示词、本地原始返回落盘；三步校验 `verify_basis_quotes`/`verify_numbers`/`verify_option_analysis` + 逐项渲染 `render_option_analysis_markdown`。`_callAIModelJson` 的 `modelConf` 支持「通义千问」(qwen-max)、「DeepSeek」(deepseek-flash)、「Hy4-Flash」(`hy4-flash`，走 TokenHub `tencent_tokenhub` 密钥，`response_format=json_object` + `thinking` 开关)，全部 5 个 `*_Json_AI` 入口共用。详见 `mem:local_rag`。
 - `ai_local.py`（45 行）：本地模型地址/别名配置、socket 探活、思考块清理。
 - `ai_http.py`（25 行）：OpenAI 兼容客户端构造与缓存客户端。
 - `crypto.py`（73 行）：Fernet 配置加解密、Argon2id 密码哈希、备份专用 HKDF 子密钥。
