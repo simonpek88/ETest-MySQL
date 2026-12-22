@@ -1,5 +1,11 @@
 # 技术栈
 
+## 本机服务端口（2026-12-22 确认，跨机一致）
+- **8501**：Streamlit 主应用（`streamlit run etest.py --server.port=8501`，`.streamlit/config.toml` 也设 port=8501）。
+- **8765**：本地知识库 RAG 检索服务（FastAPI，`uvicorn local_rag.app.main:app --host 127.0.0.1 --port 8765`）。
+- **8766**：本地大模型 llama-server（`D:\Local_LLM\start_local_llm.bat`，OpenAI 兼容接口）。
+- 三端口用途不同、互不冲突；DAST/排障时勿把 8766 误当 RAG 服务占用，也勿停止用户已在跑的服务。
+
 - Python 3.11–3.15（README 标注；开发机实际 3.11，`Python 安装目录`）。
 - Streamlit 1.68.0（主框架）；MySQL 8.4.9；PyMySQL 1.2.4；dbutils 3.2.0（PooledDB 连接池）。
 - 人脸识别：dlib 20.0.0、face_recognition 1.3.0、opencv-python 4.11.0.86。

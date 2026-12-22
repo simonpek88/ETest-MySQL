@@ -8,9 +8,10 @@
     curl -X POST http://127.0.0.1:8765/v1/reindex
 """
 import logging
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from .config import SETTINGS, data_path
 from .search import build_index, get_index, reload_index
@@ -35,11 +36,11 @@ def warmup():
 
 
 class SearchRequest(BaseModel):
-    question: str = Field(..., description="题干")
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] = Field(..., description="题干")
     chapter: str = Field("", description="章节名，可选")
     top_k: int = Field(0, ge=0, le=100, description="返回条数，0 表示用配置默认值")
     source: str = Field("", description="站室名或来源代码；filter 模式为代码，rank 模式为站室名")
-    mode: str = Field("filter", description="filter=按来源过滤，rank=按来源加权排序，空=不限制")
+    mode: Literal["", "filter", "rank"] = Field("filter", description="filter=按来源过滤，rank=按来源加权排序，空=不限制")
     sources: list[str] | None = Field(None, description="来源白名单（硬过滤，优先于 source）；显式传 [] 表示无可用来源")
     weights: dict[str, float] | None = Field(
         None,
