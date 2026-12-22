@@ -150,6 +150,7 @@ retroclockbox
 rgba
 root
 rowid
+schemathesis
 scol
 scriptrunner
 selectbox
