@@ -1,7 +1,7 @@
 # ETest-MySQL 项目概览
 
 > 本文件随代码一起版本化（`.serena/memories/`）。结构或约定变更后必须同步更新再 push，其他电脑 clone/pull 后即可获得最新项目认知。
-> 最近一次全面核对：2026-12-22（练习解析 A.I. 模型新增「Hy4-Flash」在线选项并写入全部 `setup_*` 表，沿用 `aikeys.tencent_tokenhub`；显示名一律由 `setup_*` 的 paramName 去掉"大模型"派生，各站室统一 `Qwen大模型`/`DeepSeek大模型`/`Hy4-Flash大模型`；企业知识库问答新增「知识库+Hy4-Flash」「知识库+DeepSeek」两个在线模式，经腾讯云 TokenHub OpenAI 兼容接口；顶层建列 `_ensure_audit_schema` 连接失败重试、删除解析 popover 动态 key 收起；`Demo/` 重命名为 `Project_Overview/`，项目问答知识库内容更新并重建索引；`app/paths.py` 常量改为 `PROJECT_OVERVIEW`；会话空闲超时 3 小时）。此前 12-21 核对：解析质量三步校验、知识缺口闭环、企业知识库问答留痕与依据治理、补充知识点生效、版本号 1.15.5252；12-19 核对：本地大模型、加密标准、企业知识库三模式、菜单命名（版本号 1.15.5202）；12-16 核对：本地 RAG 程序迁入项目 `local_rag/`，配置/模型/索引留本机；docs_root 相对路径；空壳标题块切片侧过滤；新增 `Test/rag_evals/`。
+> 最近一次全面核对：2026-12-22（练习解析 A.I. 模型新增「Hy4-Flash」在线选项并写入全部 `setup_*` 表，沿用 `aikeys.tencent_tokenhub`；显示名一律由 `setup_*` 的 paramName 去掉"大模型"派生，各站室统一 `Qwen大模型`/`DeepSeek大模型`/`Hy4-Flash大模型`；AI 出题接入 `hy4_AI_GenerQues`（no-thinking），出题页模型选项从 `setup_*` 读、Word 文件名与目标章节大致匹配不一致时二次确认防传错；企业知识库问答新增「知识库+Hy4-Flash」「知识库+DeepSeek」两个在线模式，经腾讯云 TokenHub OpenAI 兼容接口；顶层建列 `_ensure_audit_schema` 连接失败重试、删除解析 popover 动态 key 收起；`Demo/` 重命名为 `Project_Overview/`，项目问答知识库内容更新并重建索引；`app/paths.py` 常量改为 `PROJECT_OVERVIEW`；会话空闲超时 3 小时）。此前 12-21 核对：解析质量三步校验、知识缺口闭环、企业知识库问答留痕与依据治理、补充知识点生效、版本号 1.15.5252；12-19 核对：本地大模型、加密标准、企业知识库三模式、菜单命名（版本号 1.15.5202）；12-16 核对：本地 RAG 程序迁入项目 `local_rag/`，配置/模型/索引留本机；docs_root 相对路径；空壳标题块切片侧过滤；新增 `Test/rag_evals/`。
 > 跨机路径口径：`D:/Local_RAG`、`D:/Local_LLM` 两台电脑目录一致（见 `mem:conventions`）。
 
 ## 用途
@@ -18,7 +18,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - 菜单：考试模式一级目录「考试」（选择考试/开始考试）；练习模式一级目录「练习与培训」（生成题库/题库练习/规章学习/职鉴理论学习/职鉴实操模拟/企业知识库）；管理端一级目录「系统维护」（参数设置/知识库检索设置/数据库备份/信息查询/用户状态/操作日志），原「查询」菜单取消并入。无 Demo 菜单；旧「密码加密」入口已删。
 - `app/config.py`（21 行）：应用名 `APPNAME_CN = 安全生产业务学习考试系统` / `APPNAME_EN = E-Test`、版本常量、评分 `EMOJI`、登录令牌 `LOGIN_TOKEN_KEY` / `LOGIN_TOKEN_TTL=8h`。改 token key 会使已登录浏览器失效。
 - `app/paths.py`（42 行）：资源路径单一来源；新增 `FERNET_KEY_FILE = ROOT/.fernet.key`；写目录前 `ensure_dir()`。
-- `app/state.py`：所有 `st.session_state` 键名唯一来源，类 `K` 的属性名与键值一致；含 `local_llm_available`、`project_local_llm_messages`、`project_hy4_messages`、`project_ds_messages`、`del_analysis_popover_seq`。
+- `app/state.py`：所有 `st.session_state` 键名唯一来源，类 `K` 的属性名与键值一致；含 `local_llm_available`、`project_local_llm_messages`、`project_hy4_messages`、`project_ds_messages`、`del_analysis_popover_seq`、`ai_gener_confirm`。
 - `app/db.py`（60 行）：`session()` 返回 `(conn, cur)`；连接挂会话跨 rerun 复用，游标每次新建；`_alive()` 节流 `ping(reconnect=True)`；CLI 环境退化为新建连接。`close_session()` 登出归还连接。
 - `app/audit.py`（22 行）：`updateKeyAction()` 写 `keyactionlog`。
 
@@ -32,7 +32,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 | `knowledge_qa.py` | ~450 | 企业知识库问答（项目问答 / 知识库+Qwen / 知识库+Hy4-Flash / 知识库+DeepSeek / 知识库+本地大模型），问答留痕、参数题先分析后检索；各在线模式独立对话历史 |
 | `knowledge_gaps.py` | 247 | 知识点补充管理页：缺口逐条审核 + 手工新增分区 |
 | `rag_settings.py` | 251 | 知识库检索设置页（权重、开关） |
-| `questions.py` | 805 | 题库录入（Word/AI）、试题修改与审核（含 doubtFlag 存疑复核）、章节权重 |
+| `questions.py` | ~890 | 题库录入（Word/AI）、试题修改与审核（含 doubtFlag 存疑复核）、章节权重；AI 出题模型选项从当前站室 `setup_*` 的 `%大模型` 行读取（显示名=去"大模型"），分派 DeepSeek/Qwen/Hy4-Flash 三出题函数；点生成时用 `_rough_chapter_match` 比对 Word 文件名与目标章节（下拉/新输入都算），不一致弹二次确认（`ai_gener_confirm`）防传错 |
 | `account.py` | 232 | 用户编码查询、改密、重置密码；旧密码加密页已删 |
 | `settings.py` | 840 | 参数设置、数据录入、站室/用户新增、AI 模型配置、数据库运维与备份 |
 | `study.py` | 642 | 学习信息、排行、证书、徽章、错题集、画像展示 |
@@ -54,7 +54,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `qa_log.py`（195 行）：企业知识库问答留痕 `qa_log` 表。
 
 ### 根目录模块
-- `commFunc.py`（748 行）：Fernet 密钥读取 `getEncryptKeys()`、规范化答案比对 `answers_equal()`、A.I. 出题调用、组卷/自适应组卷、动态考试表 `CreateExamTable`、SQL helper、共享 helper。旧 AES `encrypt/decrypt` 仅迁移工具使用，业务不要再引。
+- `commFunc.py`：Fernet 密钥读取 `getEncryptKeys()`、规范化答案比对 `answers_equal()`、A.I. 出题三函数 `deepseek_AI_GenerQues`/`tongyi_AI_GenerQues`/`hy4_AI_GenerQues`（共用 `build_gener_prompt`，Hy4 走 TokenHub `tencent_tokenhub` 且默认 no-thinking）、组卷/自适应组卷、动态考试表 `CreateExamTable`、SQL helper、共享 helper。旧 AES `encrypt/decrypt` 仅迁移工具使用，业务不要再引。
 - `commModules.py`（290 行）：`getVerInfo`、表清理/去重、题目规范化、站室列表、`get_update_content`。
 - `regFunc.py`（578 行）/ `regUI.py`（524 行）：规章学习模块，自动建表 `reg_category`/`regulations`/`reg_points`/`reg_questions`；通过参数接收 `conn, cur`，自身不建连接。
 - `face_login.py`（227 行）：摄像头/WebRTC 人脸比对登录与录入，照片 SHA256 去重，写 `users_face_data`。

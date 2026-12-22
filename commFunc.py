@@ -138,6 +138,34 @@ def tongyi_AI_GenerQues(reference, quesType, quesCount, useModel='qwen-max', thi
         return ""
 
 
+def hy4_AI_GenerQues(reference, quesType, quesCount, useModel='hy4-flash', thinking=False):
+    # 腾讯混元 Hy4-Flash 出题模块（TokenHub OpenAI 兼容接口）
+    # 出题默认关闭思考(no-thinking): 批量生成时延迟与 token 消耗可控
+    try:
+        aikey = getEncryptKeys("tencent_tokenhub")
+        prompt = build_gener_prompt(quesType, quesCount)
+        client = make_openai_client(api_key=aikey, base_url="https://tokenhub.tencentmaas.com/v1")
+        response = client.chat.completions.create(
+            model=useModel,
+            messages=[
+                {
+                    "role": "system",
+                    "content": prompt
+                },
+                {
+                    "role": "user",
+                    "content": reference
+                },
+            ],
+            stream=False,
+            extra_body={"thinking": {"type": "enabled" if thinking else "disabled"}}
+        )
+        return response.choices[0].message.content
+    except Exception as e:
+        logging.error(f"An error occurred while generating questions with Hy4-Flash AI: {e}")
+        return ""
+
+
 def _toText(value, default=""):
     if value is None:
         return default

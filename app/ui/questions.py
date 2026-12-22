@@ -32,6 +32,8 @@ from commFunc import (
     deepseek_AI_GenerQues,
     execute_sql,
     execute_sql_and_commit,
+    hy4_AI_GenerQues,
+    quote_identifier,
     tongyi_AI_GenerQues,
     updateActionUser,
 )
@@ -142,6 +144,33 @@ def inputWord():
     updateKeyAction("导入试题")
 
 
+def _norm_chapter_label(text):
+    """章节/文件名规范化：去扩展名、版本号、修订字样与标点空格。"""
+    s = str(text or "").strip()
+    s = re.sub(r"\.docx?$", "", s, flags=re.I)
+    s = re.sub(r"[（(]\s*\d+\s*[）)]", "", s)
+    s = re.sub(r"v\d+(?:\.\d+)*", "", s, flags=re.I)
+    s = re.sub(r"修订版|最终版|定稿|第\d+版", "", s)
+    s = re.sub(r"[\s_\-—·、,，。:：]+", "", s)
+    return s.lower()
+
+
+def _rough_chapter_match(name, chapter):
+    """Word 文件名与目标章节的大致匹配（非逐字）：包含 / 短串覆盖率 / bigram Jaccard。"""
+    a, b = _norm_chapter_label(name), _norm_chapter_label(chapter)
+    if not a or not b:
+        return True
+    if a in b or b in a:
+        return True
+    ba = {a[i:i + 2] for i in range(len(a) - 1)} or {a}
+    bb = {b[i:i + 2] for i in range(len(b) - 1)} or {b}
+    # 短串（如"倒油规程"）的 bigram 大部分落在长串里即视为大致一致
+    short, long = (ba, bb) if len(a) <= len(b) else (bb, ba)
+    if len(short & long) / len(short) >= 0.65:
+        return True
+    return len(ba & bb) / len(ba | bb) >= 0.45
+
+
 def AIGenerQues():
     if is_local_mode():
         st.info("当前为本地模式，A.I. 出题已停用（本地模型不适合生成考题）。请到「知识库检索设置」切换回在线模式后再出题。")
@@ -214,9 +243,18 @@ def AIGenerQues():
             chunks = st.session_state[K.ai_word_chunks]
             st.caption(f"提取正文 {len(wordText)} 字")
             st.caption(f"分为 {len(chunks)} 片处理")
+    # 模型选项从当前站室 setup_* 表读取，显示名 = paramName 去掉"大模型"
+    setupTable = quote_identifier(f"setup_{st.session_state[K.StationCN]}")
+    modelRows = execute_sql(cur,
+        f"SELECT paramName FROM {setupTable} WHERE paramType='others' AND paramName LIKE '%大模型' ORDER BY ID") or []
+    aiModelLabels = [str(r[0]).replace("大模型", "") for r in modelRows]
+    if not aiModelLabels:
+        aiModelLabels = ["Qwen", "DeepSeek", "Hy4-Flash"]
+    if st.session_state.get("ai_gener_model") == "通义千问":
+        st.session_state["ai_gener_model"] = "Qwen" if "Qwen" in aiModelLabels else aiModelLabels[0]
     AIModelNamePack = [st.selectbox(
         "AI模型",
-        ["DeepSeek", "通义千问"],
+        aiModelLabels,
         key="ai_gener_model",
     )]
     quesTypePack = st.multiselect(
@@ -229,8 +267,37 @@ def AIGenerQues():
     else:
         quesCount = st.number_input("请输入要生成的题目数量", min_value=1, max_value=20, value=10, step=1, key="ai_ques_count_text")
     if table is not None and chunks and AIModelNamePack != [] and quesTypePack != []:
-        buttonGener = st.button("生成试题")
+        # 二次确认状态机：Word 文件名与目标章节不一致时先确认，避免传错文件
+        confirm = st.session_state.get(K.ai_gener_confirm)
+        skipMatch = bool(confirm and confirm.get("approved"))
+        if skipMatch:
+            st.session_state.pop(K.ai_gener_confirm, None)
+            buttonGener = True
+        else:
+            buttonGener = st.button("生成试题")
+
+        if confirm and not confirm.get("approved"):
+            with st.container(border=True):
+                st.warning(
+                    f"上传的 Word 文件「{confirm.get('word', '')}」与目标章节"
+                    f"「{confirm.get('chapter', '')}」差异较大，可能上传错了文件。是否仍要生成试题？"
+                )
+                cYes, cNo = st.columns(2)
+                if cYes.button("确认继续生成", type="primary", key="ai_gener_confirm_yes"):
+                    st.session_state[K.ai_gener_confirm] = {"approved": True}
+                    st.rerun()
+                if cNo.button("取消", key="ai_gener_confirm_no"):
+                    st.session_state.pop(K.ai_gener_confirm, None)
+                    st.rerun()
+            return
+
         if buttonGener:
+            # 上传 Word 时，用文件名与目标章节（新章节或已选章节）做大致匹配
+            targetChapter = textChapter or chapter or ""
+            wordName = uploaded.name if (refSource == "上传Word文档" and uploaded is not None) else ""
+            if not skipMatch and wordName and targetChapter and not _rough_chapter_match(wordName, targetChapter):
+                st.session_state[K.ai_gener_confirm] = {"word": wordName, "chapter": targetChapter}
+                st.rerun()
             if chapter is None and textChapter != "":
                 sql = "SELECT ID from questionaff where chapterName = %s and StationCN = %s"
                 if not execute_sql(cur, sql, (textChapter, chosenStationCN)):
@@ -246,7 +313,7 @@ def AIGenerQues():
                     gqc = 0
                     for AIModelName in AIModelNamePack:
                         with infoArea.container(border=True):
-                            st.info(f"正在使用 :red[{AIModelName}大模型] 进行:blue[{quesType}] 试题生成, 请稍等...")
+                            st.info(f"正在使用 :red[{AIModelName}] 进行:blue[{quesType}] 试题生成, 请稍等...")
                         raw_texts = []
                         requested = 0
                         chunk_base, chunk_remainder = divmod(quesCount, len(chunks))
@@ -264,8 +331,10 @@ def AIGenerQues():
                                 batch = min(8, remaining, quesCount - requested)
                                 if AIModelName == "DeepSeek":
                                     raw = deepseek_AI_GenerQues(chunk, quesType, batch)
-                                elif AIModelName == "通义千问":
+                                elif AIModelName == "Qwen":
                                     raw = tongyi_AI_GenerQues(chunk, quesType, batch)
+                                elif AIModelName == "Hy4-Flash":
+                                    raw = hy4_AI_GenerQues(chunk, quesType, batch)
                                 else:
                                     raw = ""
                                 if raw:
@@ -305,7 +374,7 @@ def AIGenerQues():
                                                     for each3 in chars:
                                                         each2 = each2.replace(f"{each3}.", "").strip()
                                                     qOption = qOption + each2 + ";"
-                                                if AIModelName == "通义千问" and len(Option) == 1:
+                                                if AIModelName == "Qwen" and len(Option) == 1:
                                                     qOption = qOption[:-1]
                                                     qOption = qOption.replace("  ", ";")
                                                     revDisplayOption = str(displayOption)

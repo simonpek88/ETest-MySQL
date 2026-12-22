@@ -38,6 +38,7 @@ class K:
     ai_word_path = "ai_word_path"
     ai_word_signature = "ai_word_signature"
     ai_word_text = "ai_word_text"
+    ai_gener_confirm = "ai_gener_confirm"
     # 作答
     answer = "answer"
     calcScore = "calcScore"
