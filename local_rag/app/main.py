@@ -49,6 +49,10 @@ class SearchRequest(BaseModel):
     order: list[str] | None = Field(None, description="rank 模式的来源顺序（权重按位置递减）；缺省用 source_rank")
     evidence_only: bool = Field(False, description="只返回带真实条款号的依据层原文块")
     max_supplement: int | None = Field(None, ge=0, le=100, description="讲解层切片最多保留条数")
+    chapter_hint: str = Field("", description="章节软提示：匹配章节的候选加权/重排偏置，不做硬过滤")
+    chapter_weight: float | None = Field(None, ge=0, le=5, description="章节软加权系数（RRF 加权乘 1+w）")
+    chapter_bonus: float | None = Field(None, ge=0, le=10, description="章节命中候选的重排分数偏置")
+    expand_table_parents: bool | None = Field(None, description="表格行命中时补全父表上下文（表头+相关行），默认按服务端配置")
     debug: bool = Field(False, description="为 true 时返回各阶段候选与分数，便于排查")
 
 
@@ -159,6 +163,9 @@ def search(req: SearchRequest):
             sources=req.sources, order=req.order, weights=req.weights,
             include_debug=req.debug, chapter=req.chapter,
             evidence_only=req.evidence_only, max_supplement=req.max_supplement,
+            chapter_hint=req.chapter_hint, chapter_weight=req.chapter_weight,
+            chapter_bonus=req.chapter_bonus,
+            expand_table_parents=req.expand_table_parents,
         )
     except FileNotFoundError as e:
         raise HTTPException(status_code=503, detail=str(e)) from e

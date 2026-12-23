@@ -205,7 +205,7 @@ def ai_extract_points(reference, ai_model="DeepSeek"):
         elif ai_model == "通义千问":
             aikey = getEncryptKeys("tyqw")
             client = make_openai_client(api_key=aikey, base_url="https://dashscope.aliyuncs.com/compatible-mode/v1")
-            model = "qwen-max"
+            model = "qwen3.8-flash"
             extra = {"enable_thinking": False}
         else:  # 未知模型回退到 DeepSeek
             aikey = getEncryptKeys("deepseek")
@@ -602,7 +602,7 @@ def get_audit_stats(conn, cur):
 
 ANALYSIS_MODELS = {
     "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
-    "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
+    "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen3.8-flash"},
 }
 
 
@@ -674,14 +674,18 @@ def generate_reg_analysis(cur, qid, question, q_option, q_answer, q_type, q_cont
     try:
         aikey = getEncryptKeys(conf["key"])
         client = make_openai_client(api_key=aikey, base_url=conf["base_url"])
-        response = client.chat.completions.create(
-            model=conf["model"],
-            messages=[
+        requestArgs = {
+            "model": conf["model"],
+            "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_content},
             ],
-            stream=False,
-        )
+            "stream": False,
+        }
+        if conf.get("key") == "tyqw":
+            # qwen3.8-flash 是混合思考模型，默认开启思考；解析类调用显式关思考
+            requestArgs["extra_body"] = {"enable_thinking": False}
+        response = client.chat.completions.create(**requestArgs)
         analysis = (response.choices[0].message.content or "").strip()
         if not analysis:
             return {"analysis": "", "doubt_text": "", "error": "AI未返回解析内容"}

@@ -1087,7 +1087,7 @@ def wrongBookProfileEvaluateJson_AI(analysisText, AIModelName="通义千问"):
 
 def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel="", thinking=False):
     modelConf = {
-        "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max"},
+        "通义千问": {"key": "tyqw", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen3.8-flash"},
         "DeepSeek": {"key": "deepseek", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"},
         "Hy4-Flash": {"key": "tencent_tokenhub", "base_url": "https://tokenhub.tencentmaas.com/v1", "model": "hy4-flash"},
     }
@@ -1135,8 +1135,9 @@ def _callAIModelJson(AIModelName, systemPrompt, content, errorLabel, useModel=""
             requestArgs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
         if providerName == "通义千问":
             requestArgs["response_format"] = {"type": "json_object"}
-            if thinking:
-                requestArgs["extra_body"] = {"enable_thinking": True}
+            # qwen3.8-flash 是混合思考模型，官方默认开启思考；no-thinking 必须显式传 False，
+            # 否则默认走思考模式变慢变贵
+            requestArgs["extra_body"] = {"enable_thinking": bool(thinking)}
         if providerName == "DeepSeek":
             requestArgs["extra_body"] = {
                 "thinking": {"type": "enabled" if thinking else "disabled"},

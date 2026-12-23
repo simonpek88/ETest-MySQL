@@ -20,6 +20,11 @@ from app.services.ai_judge import (
 )
 from app.services.ai_mode import is_local_mode
 from app.services.auto_audit import scan_and_approve
+from app.services.qwen_bailian import (
+    ask_qwen_rag,
+    build_prompt,
+    station_has_qwen_rag,
+)
 from app.state import K
 from app.ui.rag_settings import get_practice_weights
 from app.ui.settings import (
@@ -634,6 +639,8 @@ def quesModify():
         "<style>"
         "div[data-testid='stMarkdownContainer'] p,"
         "div[data-testid='stMarkdownContainer'] li,"
+        "div[data-testid='stCaptionContainer'] p,"
+        "div[data-testid='stCaptionContainer'] span,"
         "label, input, textarea, button{font-size:18px!important;line-height:1.6!important}"
         "</style>", unsafe_allow_html=True)
     _auto_audit_panel(conn, cur, st.session_state.get(K.StationCN, ""))
@@ -756,12 +763,29 @@ def quesModify():
         q_answer_new = str(row[3] or "")
 
     analysis_key = f"{key}_an"
+    qwen_pending_key = f"{key}_qwen_pending"
+    # Qwen 结果先存 pending，在 text_area 实例化前写入 analysis_key（widget 已创建后不能再改它的 session_state）
+    if qwen_pending_key in st.session_state:
+        st.session_state[analysis_key] = st.session_state.pop(qwen_pending_key)
     if analysis_key not in st.session_state:
         st.session_state[analysis_key] = editable_analysis_text(row[5])
     st.text_area("答案解析(可编辑，保存后标记为人工解析)", key=analysis_key, height=300)
     st.caption("若填写了解析，请点「保存并审核」写入；点「通过」仅改审核状态并清理 AI 解析块（无人工解析时 AI 转正），会放弃本次解析编辑、不改动原人工解析。")
 
-    c1, c2, c3, c4 = st.columns(4)
+    # 仅站室题库、且该站室已配置百炼问答服务时显示「Qwen 加强解析」；公共题库不显示
+    qwen_enabled = tablename == "questions" and station_has_qwen_rag(station)
+    if qwen_enabled and st.button("Qwen 加强解析", key=f"{key}_qwen", width="content"):
+        with st.spinner("Qwen 正在检索知识库生成解析..."):
+            qwen_text, qwen_err = ask_qwen_rag(
+                build_prompt(row[7] or "", row[1] or "", q_type), station
+            )
+        if qwen_err:
+            st.error(f"Qwen 加强解析失败：{qwen_err}（解析内容未改动）")
+        else:
+            st.session_state[qwen_pending_key] = qwen_text
+            st.rerun()
+
+    c1, c2, c3 = st.columns(3)
     if c1.button("通过", key=f"{key}_pass"):
         finalAnalysis = finalize_analysis_for_review(get_question_analysis(tablename, qid))
         execute_sql_and_commit(conn, cur,
@@ -790,16 +814,6 @@ def quesModify():
     if c3.button("删除试题", key=f"{key}_del"):
         execute_sql_and_commit(conn, cur, f"DELETE FROM {tablename} WHERE ID=%s", (qid,))
         updateKeyAction(f"删除试题(ID={qid}, 题库={tablename})")
-        clearModifyQues(qid, tablename, row[1:5])
-        _advance_ques_review(len(rows) - 1)
-        st.rerun()
-    if tablename == "questions" and c4.button("移至公共题库", key=f"{key}_move"):
-        execute_sql_and_commit(conn, cur, "DELETE FROM questions WHERE ID=%s", (qid,))
-        execute_sql_and_commit(conn, cur,
-            "INSERT INTO commquestions(Question, qOption, qAnswer, qType, qAnalysis, SourceType, auditStatus, manualVerified) "
-            "VALUES(%s,%s,%s,%s,'',%s,'未审核',0)",
-            (row[1], row[2], row[3], row[4], row[8]))
-        updateKeyAction(f"试题移至公共题库(ID={qid})")
         clearModifyQues(qid, tablename, row[1:5])
         _advance_ques_review(len(rows) - 1)
         st.rerun()

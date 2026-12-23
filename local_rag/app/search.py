@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -14,7 +15,7 @@ import numpy as np
 from rank_bm25 import BM25Okapi
 
 from .config import CONFIG_DIR, SETTINGS, data_path
-from .ingest import build_chunks_with_parents, save_table_parents
+from .ingest import build_chunks_with_parents, load_table_parents, save_table_parents
 from .models import get_models
 
 logger = logging.getLogger(__name__)
@@ -338,6 +339,14 @@ class Index:
             (_is_title_only_chunk(c) for c in self.chunks),
             dtype=bool, count=len(self.chunks),
         )
+        self._chapter_mask_cache = {}
+        # 表格父块：parent_id -> 父表信息（来自 table_parents.json），供命中表格行时补全上下文
+        self.parents = {str(p.get("parent_id")): p for p in load_table_parents() if p.get("parent_id")}
+        self.parent_rows = {}
+        for c in self.chunks:
+            pid = c.get("parent_id")
+            if pid:
+                self.parent_rows.setdefault(str(pid), []).append(c)
 
     def info(self):
         return {"chunks": len(self.chunks), "dimension": int(self.vectors.shape[1]),
@@ -396,10 +405,19 @@ class Index:
         return top, {i: float(scores[i]) for i in top}
 
     def _chapter_mask(self, chapter):
-        """按章节名做尽力过滤；索引里没有独立 chapter 字段，用文件/章节/标题路径匹配。"""
+        """按章节名匹配切片：优先 chapter 字段，回退文件/章节/标题路径（归一化子串）。
+
+        结果按归一化章节名缓存在 Index 实例上（索引只读，章节种类有限）。
+        """
         needle = _norm_title(chapter)
         if not needle:
             return None
+        cache = getattr(self, "_chapter_mask_cache", None)
+        if cache is None:
+            cache = {}
+            self._chapter_mask_cache = cache
+        if needle in cache:
+            return cache[needle]
         mask = np.zeros(len(self.chunks), dtype=bool)
         for i, chunk in enumerate(self.chunks):
             parts = [chunk.get("chapter", ""), chunk.get("file", ""),
@@ -407,17 +425,68 @@ class Index:
                      " ".join(chunk.get("heading_path") or [])]
             if needle in _norm_title(" ".join(str(p) for p in parts)):
                 mask[i] = True
-        return mask if mask.any() else None
+        result = mask if mask.any() else None
+        cache[needle] = result
+        return result
+
+    def _parent_table_text(self, chunk, max_rows=80, max_chars=1600):
+        """把表格行切片补全为父表上下文：表头 + 表标题 + 命中行 + 相邻行。
+
+        父表段落直接追加在行文本后，供重排与 A.I. 上下文使用；超出长度预算时优先保留
+        命中行前后相邻的行，避免长父表把重排窗口撑爆。
+        """
+        pid = str(chunk.get("parent_id") or "")
+        parent = self.parents.get(pid)
+        rows = self.parent_rows.get(pid) or []
+        if not parent or len(rows) <= 1:
+            return ""
+        rows = sorted(rows, key=lambda r: (int(r.get("row") or 0), str(r.get("id") or "")))
+        texts = [chunk_display_text(r) for r in rows]
+        row_no = chunk.get("row")
+        focus = None
+        if row_no is not None:
+            for i, r in enumerate(rows):
+                if r.get("row") == row_no and r.get("id") == chunk.get("id"):
+                    focus = i
+                    break
+        if focus is None:
+            focus = 0
+        order = [focus]
+        for gap in range(1, max_rows):
+            for pos in (focus - gap, focus + gap):
+                if 0 <= pos < len(texts):
+                    order.append(pos)
+            if len(order) >= len(texts):
+                break
+        header_lines = []
+        if parent.get("table_title"):
+            header_lines.append(str(parent.get("table_title")).strip())
+        headers = parent.get("headers") or []
+        if headers:
+            header_lines.append(" | ".join(str(h) for h in headers if str(h).strip()))
+        chosen = []
+        used = sum(len(h) for h in header_lines)
+        for pos in order:
+            line = texts[pos]
+            if used + len(line) > max_chars and chosen:
+                break
+            chosen.append(pos)
+            used += len(line)
+        chosen.sort()
+        return "\n".join(header_lines + [texts[pos] for pos in chosen])
 
     def retrieve(self, query, top_k=None, source="", mode="filter", sources=None, order=None,
                  weights=None, use_dense=True, use_bm25=True, use_source_weight=True,
                  use_dedup=True, use_reranker=None, query_vec=None, include_debug=False,
-                 chapter="", evidence_only=False, max_supplement=None):
+                 chapter="", evidence_only=False, max_supplement=None,
+                 chapter_hint="", chapter_weight=None, chapter_bonus=None,
+                 expand_table_parents=None):
         conf = SETTINGS["retrieval"]
         top_k = conf["final_top_k"] if top_k is None else int(top_k)
         if top_k < 0:
             raise ValueError("top_k 不能为负")
         rerank_on = conf.get("use_reranker", False) if use_reranker is None else bool(use_reranker)
+        expand_parents = bool(conf.get("expand_table_parents", True)) if expand_table_parents is None else bool(expand_table_parents)
         models = get_models()
         allowed = self._allowed_mask(mode, source, sources, weights=weights)
         chapter_filtered = 0
@@ -425,6 +494,11 @@ class Index:
         if chapter_mask is not None:
             chapter_filtered = int((allowed & ~chapter_mask).sum())
             allowed = allowed & chapter_mask
+        # 章节软提示：不硬过滤，仅给匹配章节的候选加权重排偏置（默认关闭，可按请求覆盖）
+        chapter_hint = str(chapter_hint or "").strip()
+        chapter_weight = float(conf.get("chapter_weight", 0.0) if chapter_weight is None else chapter_weight)
+        chapter_bonus = float(conf.get("chapter_bonus", 0.0) if chapter_bonus is None else chapter_bonus)
+        hint_mask = self._chapter_mask(chapter_hint) if chapter_hint else None
         if evidence_only:
             evidence_mask = np.array(
                 [_is_evidence_chunk(chunk) for chunk in self.chunks], dtype=bool
@@ -477,6 +551,7 @@ class Index:
                 source_weights[code] = 1.0 / (1.0 + pos * 0.5)
 
         seen, deduped, removed = set(), [], []
+        weight_of = {}
         for i in sorted(rrf, key=lambda i: (-rrf[i], i)):
             if not allowed[i]:
                 continue
@@ -489,25 +564,75 @@ class Index:
                 seen.add(key)
             default_w = 0.0 if explicit_weights else 0.3
             w = source_weights.get(c.get("source", ""), default_w) if apply_weight else 1.0
-            deduped.append((i, rrf[i] * w))
+            weight_of[i] = w
+            chapter_boost = 1.0 + chapter_weight if (hint_mask is not None and hint_mask[i]) else 1.0
+            deduped.append((i, rrf[i] * w * chapter_boost))
         deduped.sort(key=lambda p: (-p[1], p[0]))
+        if use_dedup and deduped:
+            # 跨条款/跨文件的完全相同正文只保留加权排名最高的一条，其余记入 debug 别名，
+            # 避免同一段文字占多个候选位（去重键带条款号，原逻辑拦不住这类重复）。
+            seen_text, text_deduped = {}, []
+            for i, weighted_score in deduped:
+                text_key = self.text_keys[i]
+                kept = seen_text.get(text_key)
+                if kept is not None:
+                    removed.append({
+                        "idx": int(i),
+                        "evidence_id": self.chunks[i].get("id", ""),
+                        "reason": "duplicate_text",
+                        "kept": self.chunks[kept].get("id", ""),
+                    })
+                    continue
+                seen_text[text_key] = i
+                text_deduped.append((i, weighted_score))
+            deduped = text_deduped
 
+        rerank_pool = []
+        dense_protected = []
+        rerank_all = []
         if rerank_on and deduped and top_k > 0:
             pool = [i for i, _ in deduped]
-            cand = pool[:conf["rerank_candidates"]]
-            # 多路召回保护：BM25 权重较高时 dense 独有的高相似块会被压出候选池，
-            # 保留 dense 前若干名直通 rerank 由重排模型裁决。
+            max_cand = conf["rerank_candidates"]
             dense_keep = int(conf.get("rerank_dense_keep", 10) or 0)
+            protected = []
             if dense_keep > 0 and dense_idx:
-                chosen = set(cand)
-                protected = set(dense_idx[:dense_keep])
-                cand.extend(i for i in pool if i in protected and i not in chosen)
+                chosen = set(pool[:max_cand])
+                dense_top = set(dense_idx[:dense_keep])
+                protected = [i for i in pool if i in dense_top and i not in chosen]
+            # 多路召回保护：BM25 权重较高时 dense 独有的高相似块会被压出候选池，
+            # 保留 dense 前若干名直通 rerank 由重排模型裁决。保护项占候选池名额并置于前部，
+            # 避免追加到末尾后又被 [:rerank_candidates] 截掉。
+            cand = (protected + pool)[:max_cand]
             # 依据层保底要在 rerank 前完成，避免讲解层占满候选池。
-            cand = _limit_supplement(cand, self.chunks, max_supplement)[:conf["rerank_candidates"]]
-            rr = models.rerank(retrieval_query, [chunk_index_text(self.chunks[i]) for i in cand])
-            ranked = sorted(zip(cand, rr, strict=True), key=lambda p: (-p[1], p[0]))[:top_k]
-            final = [i for i, _ in ranked]
-            score_of = {i: float(s) for i, s in ranked}
+            cand = _limit_supplement(cand, self.chunks, max_supplement)[:max_cand]
+            rerank_pool, dense_protected = cand, protected
+            rerank_texts = []
+            for i in cand:
+                chunk = self.chunks[i]
+                text = chunk_index_text(chunk)
+                if expand_parents and chunk.get("parent_id"):
+                    parent_text = self._parent_table_text(chunk)
+                    if parent_text:
+                        text = f"{text}\n{parent_text}" if text else parent_text
+                rerank_texts.append(text)
+            rr = models.rerank(retrieval_query, rerank_texts)
+            # 来源权重残差偏置：CrossEncoder 分数相近时让高权重来源靠前，避免重排把
+            # 来源优先级完全反转；w=1 无偏置，w 越小扣得越多（rerank_source_weight=0 关闭）。
+            rerank_strength = float(conf.get("rerank_source_weight", 1.0) or 0.0)
+            rerank_pairs = []
+            for i, score in zip(cand, rr, strict=True):
+                adjusted = float(score)
+                if rerank_strength > 0 and apply_weight:
+                    w = weight_of.get(i, 1.0)
+                    if w > 0:
+                        adjusted += rerank_strength * math.log(w)
+                if chapter_bonus > 0 and hint_mask is not None and hint_mask[i]:
+                    adjusted += chapter_bonus
+                rerank_pairs.append((i, float(score), adjusted))
+            rerank_all = sorted(rerank_pairs, key=lambda p: (-p[2], p[0]))
+            ranked = rerank_all[:top_k]
+            final = [i for i, _, _ in ranked]
+            score_of = {i: adjusted for i, _, adjusted in ranked}
         else:
             final = [i for i, _ in deduped]
             score_of = {i: float(s) for i, s in deduped}
@@ -535,6 +660,11 @@ class Index:
                 item["row"] = c["row"]
             if c.get("parent_id"):
                 item["parent_id"] = c["parent_id"]
+                if expand_parents:
+                    parent_text = self._parent_table_text(c)
+                    if parent_text:
+                        item["text"] = f"{item['text']}\n{parent_text}"
+                        item["parent_expanded"] = True
             if c.get("heading_path"):
                 item["heading_path"] = c["heading_path"]
             if c.get("table_title"):
@@ -542,6 +672,7 @@ class Index:
             results.append(item)
         if not include_debug:
             return results, None
+        dense_protected_set = set(dense_protected)
         debug = {
             "allowed_count": int(allowed.sum()),
             "chapter_filtered": chapter_filtered,
@@ -555,8 +686,29 @@ class Index:
                       "score": bm25_scores[i]} for r, i in enumerate(bm25_idx, 1)],
             "rrf": [{"idx": int(i), "evidence_id": self.chunks[i]["id"], "rrf": rrf[i]}
                     for i in sorted(rrf, key=lambda i: (-rrf[i], i))],
+            "weighted": [{"idx": int(i), "evidence_id": self.chunks[i]["id"], "rank": r,
+                          "score": float(s),
+                          "source": self.chunks[i].get("source", ""),
+                          "source_weight": float(weight_of.get(i, 1.0)),
+                          "chapter_matched": bool(hint_mask is not None and hint_mask[i])}
+                         for r, (i, s) in enumerate(deduped, 1)],
             "dedup_removed": removed,
             "source_weights": source_weights,
+            "chapter_hint": chapter_hint,
+            "chapter_match_count": int(hint_mask.sum()) if hint_mask is not None else 0,
+            "chapter_weight": chapter_weight,
+            "chapter_bonus": chapter_bonus,
+            "rerank_enabled": bool(rerank_on),
+            "rerank_candidate_pool": [
+                {"idx": int(i), "evidence_id": self.chunks[i]["id"],
+                 "protected": i in dense_protected_set}
+                for i in rerank_pool
+            ],
+            "rerank_scores": [
+                {"idx": int(i), "evidence_id": self.chunks[i]["id"], "rank": r,
+                 "score": raw_score, "adjusted": adjusted}
+                for r, (i, raw_score, adjusted) in enumerate(rerank_all, 1)
+            ],
             "final": [{"idx": int(i), "evidence_id": self.chunks[i]["id"], "rank": r,
                        "score": score_of[i]} for r, i in enumerate(final, 1)],
         }

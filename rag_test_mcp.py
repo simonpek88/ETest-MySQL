@@ -108,11 +108,25 @@ def _post(path: str, payload: dict) -> dict:
     return resp.json()
 
 
-def _search(question: str, top_k: int, weights, debug: bool = False) -> dict:
+def _search(question: str, top_k: int, weights, debug: bool = False,
+            chapter_hint: str = "", chapter_weight: Optional[float] = None,
+            chapter_bonus: Optional[float] = None,
+            max_supplement: Optional[int] = None,
+            expand_table_parents: Optional[bool] = None) -> dict:
     payload = {
         "question": question, "top_k": top_k, "source": "", "mode": "",
         "weights": weights or None, "debug": debug,
     }
+    if chapter_hint:
+        payload["chapter_hint"] = chapter_hint
+    if chapter_weight is not None:
+        payload["chapter_weight"] = chapter_weight
+    if chapter_bonus is not None:
+        payload["chapter_bonus"] = chapter_bonus
+    if max_supplement is not None:
+        payload["max_supplement"] = max_supplement
+    if expand_table_parents is not None:
+        payload["expand_table_parents"] = bool(expand_table_parents)
     return _post("/v1/search", payload)
 
 

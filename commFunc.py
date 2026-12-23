@@ -109,9 +109,10 @@ def deepseek_AI_GenerQues(reference, quesType, quesCount, useModel='deepseek-fla
         return ""
 
 
-def tongyi_AI_GenerQues(reference, quesType, quesCount, useModel='qwen-max', thinking=False):
+def tongyi_AI_GenerQues(reference, quesType, quesCount, useModel='qwen3.8-flash', thinking=False):
     # 通义千问 AI 出题模块
-    # 可选模型: qwen-max(默认)、qwen-turbo 等; thinking=True 启用思考模式(如 qwen3 系列)
+    # 可选模型: qwen3.8-flash(默认)、qwen3.8-max、qwen-max 等；thinking=True 启用思考模式
+    # qwen3.8-flash 是混合思考模型，官方默认开启思考，需显式传 enable_thinking
     try:
         aikey = getEncryptKeys("tyqw")
         prompt = build_gener_prompt(quesType, quesCount)

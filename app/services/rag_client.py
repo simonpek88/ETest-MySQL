@@ -86,6 +86,33 @@ def _is_supplement_result(item):
 is_supplement_result = _is_supplement_result
 
 
+def format_context(results):
+    """把检索结果拼成 A.I. 背景材料文本（练习解析与评测脚本共用，保证证据一致）。"""
+    if not results:
+        return ""
+    lines = []
+    used = 0
+    for i, item in enumerate(results, 1):
+        src = displaySource(item.get("source", "未知来源"))
+        version = item.get("version", "")
+        clause = item.get("clause", "")
+        ref_id = item.get("evidence_id", "")
+        text = item.get("text", "")
+        header = f"[{i}] {src}"
+        if version:
+            header += f" v{version}"
+        if clause:
+            header += f" §{clause}"
+        if _is_supplement_result(item):
+            header += "【讲解层，仅供理解，不作为条款依据】"
+        block = f"{header}（引用号 {ref_id}）\n{text}"
+        if used + len(block) > MAX_CONTEXT_CHARS:
+            break
+        lines.append(block)
+        used += len(block)
+    return "\n\n".join(lines)
+
+
 def _available():
     try:
         resp = httpx.get(f"{RAG_URL}/health", timeout=1.5, trust_env=False)
@@ -112,7 +139,9 @@ def index_status():
 
 def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
                      sources=None, order=None, weights=None,
-                     evidence_only=False, max_supplement=None):
+                     evidence_only=False, max_supplement=None,
+                     chapter_hint="", chapter_weight=None, chapter_bonus=None,
+                     expand_table_parents=None):
     """检索与题干相关的规章条款，返回 (context_text, references)。
 
     source: 站室名（rank 模式）或来源代码（filter 模式）。
@@ -121,15 +150,21 @@ def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
     order: rank 模式的来源顺序（权重按位置递减），缺省用服务端默认值。
     weights: 显式来源权重 {来源代码: 权重}，权重 <= 0 的来源不参与、> 0 的加权；
              传 None 或 {} 表示不启用（走原有 mode/order 逻辑）。
+    chapter_hint: 章节软提示（匹配章节的候选加权/偏置，不做硬过滤）。
     服务不可用或无结果时返回 ("", [])，不抛异常。
     """
     try:
+        payload = {"question": question, "chapter": chapter, "top_k": top_k,
+                   "source": source, "mode": mode, "sources": sources, "order": order,
+                   "weights": weights, "evidence_only": evidence_only,
+                   "max_supplement": max_supplement,
+                   "chapter_hint": chapter_hint, "chapter_weight": chapter_weight,
+                   "chapter_bonus": chapter_bonus}
+        if expand_table_parents is not None:
+            payload["expand_table_parents"] = bool(expand_table_parents)
         resp = httpx.post(
             f"{RAG_URL}/v1/search",
-            json={"question": question, "chapter": chapter, "top_k": top_k,
-                  "source": source, "mode": mode, "sources": sources, "order": order,
-                  "weights": weights, "evidence_only": evidence_only,
-                  "max_supplement": max_supplement},
+            json=payload,
             timeout=TIMEOUT,
             trust_env=False,
         )
@@ -141,31 +176,7 @@ def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
         logger.warning("RAG 服务不可用: %s", e)
         return "", []
 
-    if not results:
-        return "", []
-
-    lines = []
-    used = 0
-    for i, item in enumerate(results, 1):
-        source = displaySource(item.get("source", "未知来源"))
-        version = item.get("version", "")
-        clause = item.get("clause", "")
-        ref_id = item.get("evidence_id", "")
-        text = item.get("text", "")
-        header = f"[{i}] {source}"
-        if version:
-            header += f" v{version}"
-        if clause:
-            header += f" §{clause}"
-        if _is_supplement_result(item):
-            header += "【讲解层，仅供理解，不作为条款依据】"
-        block = f"{header}（引用号 {ref_id}）\n{text}"
-        if used + len(block) > MAX_CONTEXT_CHARS:
-            break
-        lines.append(block)
-        used += len(block)
-
-    return "\n\n".join(lines), results
+    return format_context(results), results
 
 
 def retrieve_open(question, chapter="", top_k=8, weights=None):
@@ -180,15 +191,22 @@ def retrieve_open(question, chapter="", top_k=8, weights=None):
                             max_supplement=None)
 
 
-def retrieve_for_practice(question, station, chapter="", top_k=8):
+def retrieve_for_practice(question, station, chapter="", top_k=8, chapter_hint="",
+                          chapter_weight=None, chapter_bonus=None,
+                          expand_table_parents=None):
     """练习 A.I. 解析专用检索：按当前站室配置的来源权重检索。
 
     权重读取该站室在 rag_config 中保存的值（未保存回退默认行/内置默认），
     展开成完整来源权重后只传 weights，不传白名单/来源顺序/来源代码。
+    chapter_hint 传题库章节名做软加权（不为空时按服务端检索配置的章节权重生效）。
+    expand_table_parents 表格父块上下文补全开关（None 走服务端配置）。
     """
     from app.ui.rag_settings import get_practice_weights
 
     weights = get_practice_weights(station)
     return retrieve_context(question, chapter=chapter, top_k=top_k,
                             source="", mode="", sources=None, order=None,
-                            weights=weights, max_supplement=1)
+                            weights=weights, max_supplement=1,
+                            chapter_hint=chapter_hint, chapter_weight=chapter_weight,
+                            chapter_bonus=chapter_bonus,
+                            expand_table_parents=expand_table_parents)

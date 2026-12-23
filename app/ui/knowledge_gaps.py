@@ -24,6 +24,7 @@ from app.services.qa_log import (
     list_qa_gap_candidates,
     mark_qa_gap,
 )
+from app.services.qwen_bailian import ask_qwen_rag, station_has_qwen_rag
 from commFunc import execute_sql
 
 _KG_STATE_KEY = "kg_view_state"
@@ -213,10 +214,28 @@ def page_knowledge_gaps():
             "章节（选填，留空自动归入「未分类」，可修改检索依据带出的章节）",
             value=chapter or "", key=f"kg_chapter_{gap_id}",
         )
+        content_key = f"kg_content_{gap_id}"
+        content_pending_key = f"kg_content_pending_{gap_id}"
+        if content_pending_key in st.session_state:
+            st.session_state[content_key] = st.session_state.pop(content_pending_key)
         text = st.text_area(
             "补充知识点正文（将成为知识库原文，请核对准确性）",
-            value=content or "", height=240, key=f"kg_content_{gap_id}",
+            value=content or "", height=240, key=content_key,
         )
+        if station_has_qwen_rag(st_name) and st.button("Qwen 加强解析", key=f"kg_qwen_{gap_id}"):
+            with st.spinner("Qwen 正在检索知识库生成补充知识点..."):
+                gap_head = f"{st_name}，{chapter}，{point}" if chapter else f"{st_name}，{point}"
+                qwen_text, qwen_err = ask_qwen_rag(
+                    f"{gap_head}\n请用纯文本直接写出该知识点的补充说明，不要写「结论」「依据」"
+                    "「边界」「出处」这类标题，不要使用 Markdown 格式（如 #、**、-、编号列表），"
+                    "控制在 200-500 字。",
+                    st_name,
+                )
+            if qwen_err:
+                st.error(f"Qwen 加强解析失败：{qwen_err}（正文未改动）")
+            else:
+                st.session_state[content_pending_key] = qwen_text
+                st.rerun()
         if st.button("保存补充", type="primary", key="kg_save_" + str(gap_id)):
             ok, msg = save_gap_chapter(gap_id, editChapter)
             if not ok:

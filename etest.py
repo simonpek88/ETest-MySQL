@@ -372,6 +372,28 @@ def updateMOptionAnswer(row):
     recordAnswer(row[0], ";".join(str(each) for each in mpAnswerPack))
 
 
+def getQuestionChapter(row):
+    """取题目章节名（仅 questions 题源有 chapterName），供知识库章节软提示。"""
+    try:
+        sourceTable = str(row[9]).strip() if len(row) > 9 else ""
+        sourceID = row[10] if len(row) > 10 else 0
+        _, cur = session()
+        if sourceTable == "questions" and sourceID:
+            rows = execute_sql(cur, "SELECT chapterName FROM questions WHERE ID = %s", (sourceID,))
+            if rows and rows[0][0]:
+                return str(rows[0][0]).strip()
+        rows = execute_sql(
+            cur,
+            "SELECT chapterName FROM questions WHERE Question = %s AND qType = %s AND StationCN = %s",
+            (row[1], row[4], st.session_state[K.StationCN]),
+        )
+        if rows and rows[0][0]:
+            return str(rows[0][0]).strip()
+    except Exception:
+        return ""
+    return ""
+
+
 def updateStudyInfo(studyRow):
     # 遍历题目和公共题目
     conn, cur = session()
@@ -552,8 +574,8 @@ def exam(row):
         # 显示名/写回键一律取 setup 表里的 paramName 去掉"大模型"
         _modelSpecs = [
             ("通义千问", ("Qwen", "通义千问"), "千问解析模式", [
-                {"label": "Max", "model": "qwen-max", "thinking": False, "value": 0},
-                {"label": "推理", "model": "qwen3.8-max", "thinking": True, "value": 1},
+                {"label": "Flash", "model": "qwen3.8-flash", "thinking": False, "value": 0},
+                {"label": "推理", "model": "qwen3.8-flash", "thinking": True, "value": 1},
             ]),
             ("DeepSeek", ("DeepSeek",), "DeepSeek解析模式", [
                 {"label": "Flash", "model": "deepseek-flash", "thinking": False, "value": 0},
@@ -847,10 +869,12 @@ def exam(row):
         elif buttonAnalysis and AIModelFamily:
             useRAG = bool(st.session_state.get(K.analysis_rag, False))
             ragContext, ragRefs = "", []
+            chapterHint = getQuestionChapter(row)
             if useRAG:
                 with st.spinner("正在检索本地知识库..."):
                     ragContext, ragRefs = retrieve_for_practice(
-                        row[1], station=st.session_state[K.StationCN], chapter="",
+                        row[1], station=st.session_state[K.StationCN],
+                        chapter_hint=chapterHint,
                     )
                 if ragRefs:
                     st.caption(f":blue[知识库检索已启用 · 盲测] 本次检索到 {len(ragRefs)} 条本地知识库条款，A.I. 将依据材料独立判断，不提供题库答案。")
@@ -861,7 +885,7 @@ def exam(row):
             with st.spinner(f"正在使用 {AIModelLabel} 生成解析..."):
                 analysisResult = aiAnalysisJson_AI(
                     row[1], option, row[4], standardAnswer,
-                    qid=row[0], existingAnalysis=existingAnalysis,
+                    qid=row[0], chapter=chapterHint, existingAnalysis=existingAnalysis,
                     context=ragContext, blind=useRAG,
                     AIModelName=AIModelFamily, useModel=AIModelValue, thinking=AIModelThinking,
                     references=ragRefs if useRAG else None,
