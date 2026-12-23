@@ -198,6 +198,42 @@ def _parent_merge_final(ordered, chunks, top_k):
     return groups
 
 
+def _build_rerank_instruction(source="", chapter_hint="", sources=None, weights=None):
+    """构造重排专用指令：提示 CrossEncoder 优先站室/岗位/设备/操作条件/条款层级一致。
+
+    指令拼在 rerank query 前面，作为语义上下文而非硬过滤；无任何可提示信息时返回空串。
+    """
+    parts = ["请判断下面条款与题干的匹配程度，优先匹配："]
+    priorities = ["同一站室的岗位职责与操作要求", "相同设备与操作条件（工况、压力、液位等）",
+                  "条款层级与题干索问内容一致（依据层原文优先于讲解层）"]
+    station_name = _station_name_for(source, sources, weights)
+    if station_name:
+        parts.append(f"站室：{station_name}；")
+    if chapter_hint:
+        parts.append(f"章节：{chapter_hint}；")
+    parts.append("匹配要点：")
+    parts.append("；".join(priorities) + "。")
+    return " ".join(parts)
+
+
+def _station_name_for(source="", sources=None, weights=None):
+    """从检索请求的 source/sources/weights 推出中文站室名（仅用于指令提示）。"""
+    candidates = []
+    if source:
+        candidates.append(str(source))
+    if sources:
+        candidates.extend(str(s) for s in sources)
+    if isinstance(weights, dict):
+        candidates.extend(str(k) for k in weights)
+    names = SETTINGS.get("sources") or {}
+    result = []
+    for code in candidates:
+        name = names.get(code) or (code if not re.fullmatch(r"[A-Z]{2,6}", code) else "")
+        if name and name not in result:
+            result.append(name)
+    return "、".join(result[:3])
+
+
 def _read_synonym_groups(path):
     """读取业务同义词表；每组内任意词出现即以同组其它词扩展检索文本。"""
     if not path.exists():
@@ -700,6 +736,14 @@ class Index:
             if extra_rrf:
                 # 重排模型需要看到待判断的全部选项，避免只按宽泛题干重排。
                 rerank_query = f"{retrieval_query}\n待判断选项：{'；'.join(option_terms)}"
+        # Reranker 专用指令：在查询前加入匹配优先级提示，强化站室/岗位/设备/操作
+        # 条件/条款层级一致性，避免 CrossEncoder 仅按字面相似度排序（可按请求开关）。
+        if rerank_on and conf.get("rerank_instruction", False):
+            instruction = _build_rerank_instruction(
+                source=source, chapter_hint=chapter_hint, sources=sources, weights=weights,
+            )
+            if instruction:
+                rerank_query = f"{instruction}\n{rerank_query}"
 
         seen, deduped, removed = set(), [], []
         weight_of = {}
