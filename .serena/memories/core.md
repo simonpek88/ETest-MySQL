@@ -16,7 +16,7 @@
 - 根目录：`commFunc.py`（加密/AI 出题/组卷/SQL helper）、`commModules.py`（版本与题库维护）、`regFunc.py`/`regUI.py`（规章学习）、`face_login.py`、`project_rag.py`、`db_tool.py`、`gen_badges.py`、`mysql_pool.py`（本地配置，不入 git）。天气模块 `gd_weather.py` / `hf_weather.py` 与 `commFunc.gen_jwt()` 已于 2026-12-18 删除，不要恢复；一次性迁移脚本 `migrate_crypto.py` 已完成并删除。
 - 项目 Skill：`.codebuddy/skills/` 下 `changelog-updater`、`streamlit-docs`、`rag-eval-workflow`（均已纳入 Git）。更新 CHANGELOG 必须先读 `changelog-updater/SKILL.md` 并按流程算版本，不得手工编造；RAG 评测按 `rag-eval-workflow/SKILL.md`。
 - 项目规则：`.codebuddy/rules/项目约定.md`（手动 `@` 引用）、`.codebuddy/rules/push前更新记忆.md`（`alwaysApply: true` 自动生效，push 前更新 Serena 与 CodeBuddy 记忆）；`.gitignore` 已放行 `.codebuddy/rules/`。
-- `local_rag/`（2026-12-16 迁入）：本地知识库检索服务程序（app/ + tools/），随项目 Git 同步；配置/模型/索引留本机 `D:\Local_RAG\`。`Test/rag_evals/`：RAG 评测脚本。详见 `mem:local_rag`。
+- `local_rag/`（2026-12-16 迁入）：本地知识库检索服务程序（app/ + tools/），随项目 Git 同步；配置/模型/索引留本机 `D:\Local_RAG\`。`tools/set_aikey.py`：明文输入 keyname+API Key 加密写入 `aikeys`（`--list` 只列 keyname）。**重建/重载索引由用户自己执行**，助手不跑 `--rebuild`/`--reload`。`Test/rag_evals/`：RAG 评测脚本。详见 `mem:local_rag`。
 
 ## 不变量
 - 业务 DB 访问统一 `app.db.session()`；CLI 工具直接用 `mysql_pool.get_connection()`；值一律 `%s` 绑定；动态表名/列名先校验并反引号包裹。

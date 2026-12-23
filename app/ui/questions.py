@@ -684,7 +684,8 @@ def quesModify():
     else:
         sql = ("SELECT ID, Question, qOption, qAnswer, qType, qAnalysis, SourceType, doubtFlag "
                f"FROM commquestions WHERE {review_where}")
-    sql += " ORDER BY doubtFlag DESC, ID"
+    sql += (" ORDER BY chapterName, doubtFlag DESC, ID" if tablename == "questions"
+            else " ORDER BY doubtFlag DESC, ID")
     rows = execute_sql(cur, sql, tuple(list_params))
     if state["index"] >= len(rows):
         state["index"] = max(0, len(rows) - 1)

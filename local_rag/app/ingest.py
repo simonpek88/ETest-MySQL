@@ -143,6 +143,26 @@ def _is_bare_heading_chunk(chunk):
     return True
 
 
+_SUBHEADING_LINE_RE = re.compile(
+    r"^\s*(?:[（(]?\d+[）).、]|[一二三四五六七八九十]+[、）)]|[a-zA-Z][.、)])\s*\S.*$"
+)
+
+
+def _is_subheading_only_line(line):
+    """识别无正文的编号小标题行（如「2） 2号罐高液位报警作业流程」）。
+
+    这类行紧邻表格时原本会因 flush() 单独成片，稀释 Top8；应与下一段正文或表格绑定。
+    """
+    s = (line or "").strip()
+    if not s or len(s) > 60:
+        return False
+    if _BARE_HEADING_PUNCT_RE.search(s) or "：" in s or ":" in s:
+        return False
+    if _match_clause(s) or _table_caption(s, []):
+        return False
+    return bool(_SUBHEADING_LINE_RE.match(s))
+
+
 def _text_of_paragraph(p):
     return re.sub(r"\s+", " ", p.text).strip()
 
@@ -732,24 +752,71 @@ def _table_index_text(prefix, row_text):
     return f"{prefix}\n{row_text}".strip() if prefix else row_text
 
 
-def _parse_table(table, prev_line, clause, section, heading_path, parent_id):
+_TABLE_NOTE_RE = re.compile(r"(?:^|[：:；;])\s*注\s*\d+\s*[：:]")
+_TABLE_NOTE_SPLIT_RE = re.compile(r"注\s*(\d+)\s*[：:]")
+
+
+def _split_table_footnotes(data_rows):
+    """把整行合并的表注从数据行剥离，返回 (数据行, 表注行列表)。
+
+    表注行形如「项目：注 1：现场噪声超过 85dB 时应配。注 2：雨天应配」，
+    原本会单独成片，导致「耳塞○注1」与「注1=85dB」分属两个切片。
+    """
+    rows, notes = [], []
+    for row in data_rows:
+        (notes if _TABLE_NOTE_RE.search(row) else rows).append(row)
+    return rows, notes
+
+
+def _table_notes_for_row(row_text, notes):
+    """仅把行内引用的注号对应表注附到该行，避免给无关行增加噪声。"""
+    if not notes:
+        return ""
+    refs = re.findall(r"注\s*(\d+)", row_text)
+    if not refs:
+        return ""
+    note_map = {}
+    for note in notes:
+        parts = _TABLE_NOTE_SPLIT_RE.split(note)
+        for i in range(1, len(parts) - 1, 2):
+            key, value = parts[i], parts[i + 1].strip().rstrip("。；;")
+            if value:
+                note_map[key] = f"注{key}：{value}"
+    matched = []
+    for ref in dict.fromkeys(refs):
+        if ref in note_map and note_map[ref] not in matched:
+            matched.append(note_map[ref])
+    return "；".join(matched)
+
+
+def _parse_table(table, prev_line, clause, section, heading_path, parent_id,
+                 subheadings=None):
     spanning_titles, headers, data_rows, _ = _flatten_table_rows(table)
+    data_rows, table_notes = _split_table_footnotes(data_rows)
     table_title = _table_caption(prev_line, spanning_titles)
     prefix = _table_prefix_text(heading_path, table_title, headers)
+    subheadings = [x.strip() for x in (subheadings or []) if x.strip()]
+    if subheadings:
+        sub_prefix = _clip_by_tokens("\n".join(subheadings), 80, keep_tail=True)
+        prefix = f"{sub_prefix}\n{prefix}".strip()
+    sub_body = "\n".join(subheadings)
     body_budget = max(64, get_embed_token_limit() - EMBED_SAFE_MARGIN - _token_count(prefix))
     chunks = []
     for row_index, row_text in enumerate(data_rows, 1):
+        note_suffix = _table_notes_for_row(row_text, table_notes)
+        display_row = f"{row_text}；{note_suffix}" if note_suffix else row_text
         # 超长数据行按实际剩余 token 预算拆分，保证正文条件不被 embedding 窗口截断
-        parts = (split_long_text(row_text, threshold_tokens=body_budget,
+        parts = (split_long_text(display_row, threshold_tokens=body_budget,
                                  target_tokens=min(CLAUSE_TARGET_TOKENS, body_budget),
                                  token_count=_token_count)
-                 if _token_count(row_text) > body_budget else [row_text])
+                 if _token_count(display_row) > body_budget else [display_row])
         multiple = len(parts) > 1
         for part_index, part in enumerate(parts, 1):
+            body_text = f"{sub_body}\n{part}" if sub_body else part
             index_text = _table_index_text(prefix, part)
             chunk = {
-                "text": part,
-                "original_text": part,
+                "text": body_text,
+                "original_text": body_text,
                 "index_text": index_text,
                 "clause": clause,
                 "section": section,
@@ -775,7 +842,7 @@ def _parse_table(table, prev_line, clause, section, heading_path, parent_id):
         "table_title": table_title,
         "headers": list(headers),
         "row_count": len(data_rows),
-        "text": "\n".join(data_rows),
+        "text": "\n".join(data_rows + table_notes),
     }
     return chunks, parent
 
@@ -972,6 +1039,7 @@ def parse_docx_with_parents(path):
     parents = []
     section = ""
     buffer_lines = []
+    pending_headings = []
     current_clause = ""
     heading_stack = []
     current_heading_path = []
@@ -993,9 +1061,18 @@ def parse_docx_with_parents(path):
         return chunk_list
 
     def flush():
-        nonlocal buffer_lines
-        text = "\n".join(line for line in buffer_lines if line.strip()).strip()
+        nonlocal buffer_lines, pending_headings
+        lines = [line for line in buffer_lines if line.strip()]
+        if lines and all(_is_subheading_only_line(ln) for ln in lines):
+            # 纯小标题行不单独成片，暂存并随下一段正文或表格一起出现
+            pending_headings.extend(lines)
+            buffer_lines = []
+            return
+        text = "\n".join(lines).strip()
         if text:
+            if pending_headings:
+                text = "\n".join(pending_headings) + "\n" + text
+                pending_headings = []
             new_chunks = _make_clause_chunks(
                 text, current_clause, section, current_heading_path
             )
@@ -1023,12 +1100,15 @@ def parse_docx_with_parents(path):
                 table_chunks, parent = _parse_table(
                     block, last_paragraph, current_clause, section,
                     current_heading_path, parent_id,
+                    subheadings=pending_headings,
                 )
             except Exception as exc:
                 logger.warning("表格解析失败，跳过 %s 第 %d 个表格: %s",
                                filename, table_counter, exc)
                 last_paragraph = ""
+                pending_headings = []
                 continue
+            pending_headings = []
             chunks.extend(apply_plan(table_chunks))
             if parent["row_count"] or parent["headers"]:
                 parents.append(parent)
@@ -1067,6 +1147,7 @@ def parse_docx_with_parents(path):
             matched = _match_clause(item_line, item_style)
             if matched:
                 flush()
+                pending_headings = []
                 clause, rest = matched
                 # 操作规程一级章节（如 2.4.1 北京站中心控制输油操作规程）是文档主分界，
                 # 意味着内嵌应急预案块结束：清除 plan_label，避免后续规程继承错误预案前缀。
@@ -1107,6 +1188,7 @@ def parse_docx_with_parents(path):
                 and not _table_caption(item_line, [])
             )):
                 flush()
+                pending_headings = []
                 if is_program_heading:
                     plan_label = ""
                 if is_plan_heading:
