@@ -17,6 +17,7 @@
 - 项目 Skill：`.codebuddy/skills/` 下 `changelog-updater`、`streamlit-docs`、`rag-eval-workflow`（均已纳入 Git）。更新 CHANGELOG 必须先读 `changelog-updater/SKILL.md` 并按流程算版本，不得手工编造；RAG 评测按 `rag-eval-workflow/SKILL.md`。
 - 项目规则：`.codebuddy/rules/项目约定.md`（手动 `@` 引用）、`.codebuddy/rules/push前更新记忆.md`（`alwaysApply: true` 自动生效，push 前更新 Serena 与 CodeBuddy 记忆）；`.gitignore` 已放行 `.codebuddy/rules/`。
 - `local_rag/`（2026-12-16 迁入）：本地知识库检索服务程序（app/ + tools/），随项目 Git 同步；配置/模型/索引留本机 `D:\Local_RAG\`。`tools/set_aikey.py`：明文输入 keyname+API Key 加密写入 `aikeys`（`--list` 只列 keyname）。**重建/重载索引由用户自己执行**，助手不跑 `--rebuild`/`--reload`。`Test/rag_evals/`：RAG 评测脚本。详见 `mem:local_rag`。
+- 检索解析链路（2026-12-24 汇总，细节见 `mem:local_rag`）：`search.py` 含选项级补充召回 `options`/`option_recall`、候选池满额补齐 `_fill_rerank_pool`、父表归并 `_parent_merge_final`、Reranker 专用指令 `_build_rerank_instruction`（默认关闭，47 题复测净负面）；`rag_client.py` 含 `build_context` 统一实际引用与校验依据、`missing_targets_from_result`/`retrieve_supplement` 证据不足二次检索；`etest.py` 解析流程接二次检索并把 `_structCheck` 纳入存疑判定；`auto_audit.py` 多选题要求 Top 结果覆盖全部正确选项。当前线上参数：`chapter_weight: 0.1`、`option_recall: true`、`expand_table_parents: true`、`rerank_instruction: false`。
 
 ## 不变量
 - 业务 DB 访问统一 `app.db.session()`；CLI 工具直接用 `mysql_pool.get_connection()`；值一律 `%s` 绑定；动态表名/列名先校验并反引号包裹。
