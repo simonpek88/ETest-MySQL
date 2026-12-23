@@ -120,15 +120,18 @@ class Models:
             convert_to_numpy=True,
         )
 
-    def encode_query(self, text):
-        vec = self.embedder.encode(
-            [text],
+    def encode_queries(self, texts):
+        return self.embedder.encode(
+            texts,
             prompt_name="query",
+            batch_size=int(SETTINGS["models"].get("embed_batch_size", 16) or 16),
             normalize_embeddings=True,
             show_progress_bar=False,
             convert_to_numpy=True,
         )
-        return vec[0]
+
+    def encode_query(self, text):
+        return self.encode_queries([text])[0]
 
     def rerank(self, query, texts):
         if not texts:

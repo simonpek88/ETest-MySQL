@@ -113,6 +113,7 @@ def main():
     parser.add_argument("--questions-file", default="",
                         help="已有评测集 jsonl 路径；指定后不重新抽题，用于同批次复测")
     parser.add_argument("--top-k", type=int, default=8, help="召回条数，默认 8")
+    parser.add_argument("--no-option-recall", action="store_true", help="关闭选择题选项级补充检索")
     args = parser.parse_args()
 
     station = parse_station(args.test[0])
@@ -146,6 +147,7 @@ def main():
     print(f"开始评测（top_k={args.top_k}，权重与练习解析一致），预计需要数分钟……", flush=True)
     raw = rag_test_mcp.rag_eval(
         questions_path=str(path), top_k=args.top_k, weights=weights, offset=0, limit=0,
+        option_recall=not args.no_option_recall,
     )
     try:
         payload = json.loads(raw)

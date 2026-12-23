@@ -23,6 +23,8 @@ from typing import Optional
 import httpx
 from mcp.server.fastmcp import FastMCP
 
+from app.services.rag_client import choice_options
+
 # 统一 UTF-8 输出，避免 Windows 默认 GBK 导致中文结果打印时 UnicodeEncodeError
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -112,7 +114,8 @@ def _search(question: str, top_k: int, weights, debug: bool = False,
             chapter_hint: str = "", chapter_weight: Optional[float] = None,
             chapter_bonus: Optional[float] = None,
             max_supplement: Optional[int] = None,
-            expand_table_parents: Optional[bool] = None) -> dict:
+            expand_table_parents: Optional[bool] = None,
+            options: Optional[list[str]] = None, option_recall: Optional[bool] = None) -> dict:
     payload = {
         "question": question, "top_k": top_k, "source": "", "mode": "",
         "weights": weights or None, "debug": debug,
@@ -127,7 +130,20 @@ def _search(question: str, top_k: int, weights, debug: bool = False,
         payload["max_supplement"] = max_supplement
     if expand_table_parents is not None:
         payload["expand_table_parents"] = bool(expand_table_parents)
-    return _post("/v1/search", payload)
+    if options:
+        payload["options"] = options
+    if option_recall is not None:
+        payload["option_recall"] = bool(option_recall)
+    # 评测需确认服务实际加载新检索代码，避免旧服务静默忽略 options 后误报实验结果。
+    check_option_recall = bool(options) and option_recall is not False
+    if check_option_recall:
+        payload["debug"] = True
+    data = _post("/v1/search", payload)
+    if check_option_recall and "option_recall" not in (data.get("debug") or {}):
+        raise RuntimeError("8765 尚未加载选项补充检索代码，请重启服务后再评测")
+    if check_option_recall and not debug:
+        data.pop("debug", None)
+    return data
 
 
 def _err(e: Exception, need_source: bool = False) -> str:
@@ -179,7 +195,9 @@ def rag_sources() -> str:
 
 @mcp.tool()
 def rag_search(question: str, top_k: int = 8, weights: Optional[dict] = None,
-               debug: bool = False) -> str:
+               debug: bool = False, options: Optional[list[str]] = None,
+               option_recall: Optional[bool] = None, chapter_hint: str = "",
+               max_supplement: Optional[int] = None) -> str:
     """按题干检索本地知识库，返回 TopN 条款。
 
     参数：
@@ -187,23 +205,29 @@ def rag_search(question: str, top_k: int = 8, weights: Optional[dict] = None,
       top_k 返回条数（默认 8）
       weights 来源权重，如 {"BJ":1.0,"TJ":0.4}；不传则不过滤来源
       debug 为 true 时返回 dense/BM25/RRF/重排各阶段候选与分数
+      options 选择题的全部选项文本（不提供标准答案），用于补充召回
+      option_recall 选项补充检索开关；chapter_hint 题库章节，练习口径 max_supplement=1
     """
     try:
-        data = _search(question, top_k, weights, debug)
+        data = _search(question, top_k, weights, debug, chapter_hint=chapter_hint,
+                       max_supplement=max_supplement, options=options, option_recall=option_recall)
         return json.dumps(data, ensure_ascii=False, indent=2)
     except Exception as e:
         return _err(e)
 
 
 @mcp.tool()
-def rag_diagnose(question: str, weights: Optional[dict] = None) -> str:
+def rag_diagnose(question: str, weights: Optional[dict] = None,
+                 options: Optional[list[str]] = None, option_recall: Optional[bool] = None,
+                 chapter_hint: str = "", max_supplement: Optional[int] = None) -> str:
     """单题检索诊断：展示各阶段排名，用于排查某条证据为何未进入 TopN。
 
     返回 dense/BM25/RRF/去重/重排各阶段的 evidence_id 与分数，
     以及最终 Top8 的条款摘要。
     """
     try:
-        data = _search(question, 8, weights, True)
+        data = _search(question, 8, weights, True, chapter_hint=chapter_hint,
+                       max_supplement=max_supplement, options=options, option_recall=option_recall)
         dbg = data.get("debug") or {}
         slim = {
             "query": data.get("query"),
@@ -211,6 +235,7 @@ def rag_diagnose(question: str, weights: Optional[dict] = None) -> str:
             "dense_top": dbg.get("dense", [])[:10],
             "bm25_top": dbg.get("bm25", [])[:10],
             "rrf_top": dbg.get("rrf", [])[:10],
+            "option_recall": dbg.get("option_recall"),
             "dedup_removed": dbg.get("dedup_removed", [])[:10],
             "source_weights": dbg.get("source_weights"),
             "final": [
@@ -273,7 +298,7 @@ def _semantic_hint(q, results, judge_mod):
 @mcp.tool()
 def rag_eval(questions_path: str = "", top_k: int = 8,
              weights: Optional[dict] = None,
-             offset: int = 0, limit: int = 0) -> str:
+             offset: int = 0, limit: int = 0, option_recall: bool = True) -> str:
     """批量评测，只输出本次 Hit@N / MRR@N 与逐题命中排名，不做历史对比。
 
     未命中题会附带只读归因（attribution）：复用本次已召回的 TopN 判为知识缺失、
@@ -286,6 +311,7 @@ def rag_eval(questions_path: str = "", top_k: int = 8,
                读取失败回退内置默认（BJ 1.0 / TJ,WQ,ZKS 0.4 / DKZX 0.85 / GSTX 0.75 / GJBZ 0.7）
       offset 从第几题开始（0-based，默认 0），用于长测试集分批串行评测
       limit  本次最多评测题数（默认 0=全部）
+      option_recall 是否启用选择题选项级补充检索（关闭可做 A/B 复测）
     """
     path = Path(questions_path).expanduser() if questions_path else DEFAULT_QUESTIONS
     if not path.is_file():
@@ -309,7 +335,10 @@ def rag_eval(questions_path: str = "", top_k: int = 8,
     missed_cases = []  # 未命中题的 (题目, 已召回 TopN)，复用同一份检索结果做归因
 
     def evaluate_one(q):
-        data = _search(q.get("Question", ""), top_k, w, False)
+        options = choice_options(q.get("options_display") or q.get("qOption", ""), q.get("qType", ""))
+        data = _search(q.get("Question", ""), top_k, w, False,
+                       chapter_hint=str(q.get("chapterName") or q.get("chapter") or ""),
+                       max_supplement=1, options=options, option_recall=option_recall)
         results = data.get("results", [])
         hit_rank = 0
         note = ""
@@ -379,6 +408,7 @@ def rag_eval(questions_path: str = "", top_k: int = 8,
         "offset": offset,
         "limit": limit,
         "weights": w,
+        "retrieval": {"option_recall": option_recall, "chapter_hint": True, "max_supplement": 1},
         "elapsed_sec": round(elapsed, 1),
         "summary": summary,
         "attribution": attribution,

@@ -53,6 +53,8 @@ class SearchRequest(BaseModel):
     chapter_weight: float | None = Field(None, ge=0, le=5, description="章节软加权系数（RRF 加权乘 1+w）")
     chapter_bonus: float | None = Field(None, ge=0, le=10, description="章节命中候选的重排分数偏置")
     expand_table_parents: bool | None = Field(None, description="表格行命中时补全父表上下文（表头+相关行），默认按服务端配置")
+    options: list[str] | None = Field(None, max_length=8, description="选择题全部选项文本，用于选项级补充检索，不包含标准答案")
+    option_recall: bool | None = Field(None, description="选项级补充检索开关，默认按服务端配置")
     debug: bool = Field(False, description="为 true 时返回各阶段候选与分数，便于排查")
 
 
@@ -166,6 +168,7 @@ def search(req: SearchRequest):
             chapter_hint=req.chapter_hint, chapter_weight=req.chapter_weight,
             chapter_bonus=req.chapter_bonus,
             expand_table_parents=req.expand_table_parents,
+            options=req.options, option_recall=req.option_recall,
         )
     except FileNotFoundError as e:
         raise HTTPException(status_code=503, detail=str(e)) from e

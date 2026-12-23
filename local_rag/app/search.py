@@ -37,6 +37,41 @@ def _norm_title(s):
     return re.sub(r"[\s\W_]+", "", str(s or "")).lower()
 
 
+def _searchable_options(options):
+    """保留含实际检索内容的选项，跳过纯粹的全选/元选项。"""
+    result, seen = [], set()
+    for value in options or []:
+        text = str(value or "").strip()
+        key = _norm_title(text)
+        if not key or key in seen:
+            continue
+        if re.fullmatch(r"(?:以上|上述|前述|全部)(?:选项|各项)?(?:均|都|全|全部)?(?:是|不是|正确|错误|不正确|符合|不符合|属于|不属于)", key):
+            continue
+        seen.add(key)
+        result.append(text)
+    return result
+
+
+def _option_covered(option, texts):
+    """仅用文本覆盖决定是否需要补召回，不判断选项正误。"""
+    key = _norm_title(option)
+    if any(key in text for text in texts):
+        return True
+    if len(key) < 8:
+        return False
+    pairs = {key[i:i + 2] for i in range(len(key) - 1)}
+    return any(sum(pair in text for pair in pairs) / len(pairs) >= 0.8 for text in texts)
+
+
+def _fuse_ranks(dense_idx, bm25_idx, k, bm25_weight):
+    scores = {}
+    for rank, idx in enumerate(dense_idx, 1):
+        scores[idx] = scores.get(idx, 0.0) + 1.0 / (k + rank)
+    for rank, idx in enumerate(bm25_idx, 1):
+        scores[idx] = scores.get(idx, 0.0) + bm25_weight / (k + rank)
+    return scores
+
+
 def _is_title_only_chunk(chunk):
     """判断切片是否为空壳标题块（只含章节/附件标题，无正文语句）。
 
@@ -475,12 +510,48 @@ class Index:
         chosen.sort()
         return "\n".join(header_lines + [texts[pos] for pos in chosen])
 
+    def _recall_options(self, query, options, preliminary, allowed, models, conf,
+                        use_dense, use_bm25, expand_parents, chapter_hint):
+        """对初步证据覆盖不足的选项补充召回；各选项独立、同等处理。"""
+        texts = []
+        for i in preliminary:
+            chunk = self.chunks[i]
+            if _is_supplement_chunk(chunk):
+                continue
+            text = chunk_display_text(chunk)
+            if expand_parents and chunk.get("parent_id"):
+                text += "\n" + self._parent_table_text(chunk)
+            texts.append(_norm_title(text))
+        covered = [option for option in options if _option_covered(option, texts)]
+        missing = [option for option in options if option not in covered]
+        if not missing or not (use_dense or use_bm25):
+            return covered, []
+
+        queries = [expand_synonyms(" ".join(p for p in (query, chapter_hint, option) if p))
+                   for option in missing]
+        limit = max(0, int(conf.get("option_top_k", 8)))
+        k, bm_w = conf["rrf_k"], conf.get("bm25_weight", 1.0)
+        rounds = []
+        if use_dense and limit:
+            vectors = np.asarray(models.encode_queries(queries), dtype=np.float32)
+            raw = self.vectors @ vectors.T
+        for pos, (option, option_query) in enumerate(zip(missing, queries, strict=True)):
+            dense, bm25 = [], []
+            if use_dense and limit and np.isfinite(vectors[pos]).all():
+                dense = self._eligible_top_k(raw[:, pos], allowed, min(limit, conf["dense_top_k"]))
+            if use_bm25 and limit:
+                bm25, _ = self._bm25_candidates(self.tokenizer.tokenize(option_query), allowed,
+                                                min(limit, conf["bm25_top_k"]))
+            scores = _fuse_ranks(dense, bm25, k, bm_w)
+            rounds.append((option, option_query, scores))
+        return covered, rounds
+
     def retrieve(self, query, top_k=None, source="", mode="filter", sources=None, order=None,
                  weights=None, use_dense=True, use_bm25=True, use_source_weight=True,
                  use_dedup=True, use_reranker=None, query_vec=None, include_debug=False,
                  chapter="", evidence_only=False, max_supplement=None,
                  chapter_hint="", chapter_weight=None, chapter_bonus=None,
-                 expand_table_parents=None):
+                 expand_table_parents=None, options=None, option_recall=None):
         conf = SETTINGS["retrieval"]
         top_k = conf["final_top_k"] if top_k is None else int(top_k)
         if top_k < 0:
@@ -528,12 +599,8 @@ class Index:
         if use_bm25:
             bm25_idx, bm25_scores = self._bm25_candidates(query_tokens, allowed, conf["bm25_top_k"])
 
-        rrf = {}
         k, bm_w = conf["rrf_k"], conf.get("bm25_weight", 1.0)
-        for rank, idx in enumerate(dense_idx, 1):
-            rrf[idx] = rrf.get(idx, 0.0) + 1.0 / (k + rank)
-        for rank, idx in enumerate(bm25_idx, 1):
-            rrf[idx] = rrf.get(idx, 0.0) + bm_w / (k + rank)
+        rrf = _fuse_ranks(dense_idx, bm25_idx, k, bm_w)
 
         # 显式 weights 优先：只要传了非空 dict 就按来源过滤并加权，不再依赖 mode；
         # weights 为 None 或 {} 时走原有 mode/order 逻辑（Demo 等开放检索不受影响）。
@@ -550,6 +617,39 @@ class Index:
             for pos, code in enumerate(eff):
                 source_weights[code] = 1.0 / (1.0 + pos * 0.5)
 
+        def source_weight_for(i):
+            default_w = 0.0 if explicit_weights else 0.3
+            return source_weights.get(self.chunks[i].get("source", ""), default_w) if apply_weight else 1.0
+
+        def apply_rank_weight(i, score):
+            chapter_boost = 1.0 + chapter_weight if (hint_mask is not None and hint_mask[i]) else 1.0
+            return score * source_weight_for(i) * chapter_boost
+
+        option_terms = _searchable_options(options)
+        option_enabled = bool(option_terms) and top_k > 0 and (
+            conf.get("option_recall", True) if option_recall is None else bool(option_recall)
+        )
+        covered_options, option_rounds, option_protected = [], [], []
+        option_weight = max(0.0, float(conf.get("option_rrf_weight", 0.7)))
+        rerank_query = retrieval_query
+        if option_enabled and option_weight:
+            preliminary = sorted(rrf, key=lambda i: (-apply_rank_weight(i, rrf[i]), i))
+            preliminary = _limit_supplement(preliminary, self.chunks, max_supplement)[:top_k]
+            covered_options, option_rounds = self._recall_options(
+                query, option_terms, preliminary, allowed, models, conf, use_dense, use_bm25,
+                expand_parents, chapter_hint,
+            )
+            # 同一切片可能命中多个选项，只取最大补充贡献，避免选项数量抬高分数。
+            extra_rrf = {}
+            for _, _, scores in option_rounds:
+                for i, score in scores.items():
+                    extra_rrf[i] = max(extra_rrf.get(i, 0.0), option_weight * score)
+            for i, score in extra_rrf.items():
+                rrf[i] = rrf.get(i, 0.0) + score
+            if extra_rrf:
+                # 重排模型需要看到待判断的全部选项，避免只按宽泛题干重排。
+                rerank_query = f"{retrieval_query}\n待判断选项：{'；'.join(option_terms)}"
+
         seen, deduped, removed = set(), [], []
         weight_of = {}
         for i in sorted(rrf, key=lambda i: (-rrf[i], i)):
@@ -562,11 +662,8 @@ class Index:
                     removed.append({"idx": int(i), "evidence_id": c.get("id", ""), "reason": "duplicate"})
                     continue
                 seen.add(key)
-            default_w = 0.0 if explicit_weights else 0.3
-            w = source_weights.get(c.get("source", ""), default_w) if apply_weight else 1.0
-            weight_of[i] = w
-            chapter_boost = 1.0 + chapter_weight if (hint_mask is not None and hint_mask[i]) else 1.0
-            deduped.append((i, rrf[i] * w * chapter_boost))
+            weight_of[i] = source_weight_for(i)
+            deduped.append((i, apply_rank_weight(i, rrf[i])))
         deduped.sort(key=lambda p: (-p[1], p[0]))
         if use_dedup and deduped:
             # 跨条款/跨文件的完全相同正文只保留加权排名最高的一条，其余记入 debug 别名，
@@ -602,7 +699,19 @@ class Index:
             # 多路召回保护：BM25 权重较高时 dense 独有的高相似块会被压出候选池，
             # 保留 dense 前若干名直通 rerank 由重排模型裁决。保护项占候选池名额并置于前部，
             # 避免追加到末尾后又被 [:rerank_candidates] 截掉。
-            cand = (protected + pool)[:max_cand]
+            if option_rounds:
+                pool_set = set(pool)
+                # 每个选项最多保护一个最相关候选，补充候选最多占重排池的三分之一。
+                option_keep = max_cand // 3
+                for _, _, scores in option_rounds:
+                    choices = [i for i in scores if i in pool_set]
+                    if choices and len(option_protected) < option_keep:
+                        best = min(choices, key=lambda i: (-apply_rank_weight(i, scores[i]), i))
+                        if best not in option_protected:
+                            option_protected.append(best)
+            priority = list(dict.fromkeys(protected + option_protected))
+            priority_set = set(priority)
+            cand = (priority + [i for i in pool if i not in priority_set])[:max_cand]
             # 依据层保底要在 rerank 前完成，避免讲解层占满候选池。
             cand = _limit_supplement(cand, self.chunks, max_supplement)[:max_cand]
             rerank_pool, dense_protected = cand, protected
@@ -615,7 +724,7 @@ class Index:
                     if parent_text:
                         text = f"{text}\n{parent_text}" if text else parent_text
                 rerank_texts.append(text)
-            rr = models.rerank(retrieval_query, rerank_texts)
+            rr = models.rerank(rerank_query, rerank_texts)
             # 来源权重残差偏置：CrossEncoder 分数相近时让高权重来源靠前，避免重排把
             # 来源优先级完全反转；w=1 无偏置，w 越小扣得越多（rerank_source_weight=0 关闭）。
             rerank_strength = float(conf.get("rerank_source_weight", 1.0) or 0.0)
@@ -673,6 +782,7 @@ class Index:
         if not include_debug:
             return results, None
         dense_protected_set = set(dense_protected)
+        option_protected_set = set(option_protected)
         debug = {
             "allowed_count": int(allowed.sum()),
             "chapter_filtered": chapter_filtered,
@@ -698,10 +808,22 @@ class Index:
             "chapter_match_count": int(hint_mask.sum()) if hint_mask is not None else 0,
             "chapter_weight": chapter_weight,
             "chapter_bonus": chapter_bonus,
+            "option_recall": {
+                "enabled": bool(option_enabled and option_weight),
+                "weight": option_weight,
+                "covered": covered_options,
+                "queries": [{"option": option, "query": option_query, "candidates": [
+                    {"evidence_id": self.chunks[i]["id"], "rrf": score}
+                    for i, score in sorted(scores.items(), key=lambda p: (-p[1], p[0]))
+                ]} for option, option_query, scores in option_rounds],
+                "protected": [self.chunks[i]["id"] for i in rerank_pool if i in option_protected_set],
+                "rerank_query": rerank_query,
+            },
             "rerank_enabled": bool(rerank_on),
             "rerank_candidate_pool": [
                 {"idx": int(i), "evidence_id": self.chunks[i]["id"],
-                 "protected": i in dense_protected_set}
+                 "protected": i in dense_protected_set,
+                 "option_protected": i in option_protected_set}
                 for i in rerank_pool
             ],
             "rerank_scores": [

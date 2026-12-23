@@ -874,7 +874,7 @@ def exam(row):
                 with st.spinner("正在检索本地知识库..."):
                     ragContext, ragRefs = retrieve_for_practice(
                         row[1], station=st.session_state[K.StationCN],
-                        chapter_hint=chapterHint,
+                        chapter_hint=chapterHint, options=row[2], question_type=row[4],
                     )
                 if ragRefs:
                     st.caption(f":blue[知识库检索已启用 · 盲测] 本次检索到 {len(ragRefs)} 条本地知识库条款，A.I. 将依据材料独立判断，不提供题库答案。")

@@ -12,6 +12,7 @@ import httpx
 
 RAG_URL = "http://127.0.0.1:8765"
 TIMEOUT = 15.0
+OPTION_RECALL_TIMEOUT = 30.0
 MAX_CONTEXT_CHARS = 4000
 
 logger = logging.getLogger(__name__)
@@ -86,6 +87,19 @@ def _is_supplement_result(item):
 is_supplement_result = _is_supplement_result
 
 
+def choice_options(options, question_type):
+    """将题库分号分隔选项或评测集带字母的多行选项统一为文本列表。"""
+    if question_type not in ("单选题", "多选题"):
+        return []
+    if isinstance(options, str):
+        parts = re.split(r"(?m)^\s*[A-H][.、:：)）]\s*", options)
+        if len(parts) > 1 and not parts[0].strip():
+            options = parts[1:]
+        else:
+            options = re.split(r"[;；]", options)
+    return [str(item).strip() for item in (options or []) if str(item or "").strip()]
+
+
 def format_context(results):
     """把检索结果拼成 A.I. 背景材料文本（练习解析与评测脚本共用，保证证据一致）。"""
     if not results:
@@ -141,7 +155,7 @@ def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
                      sources=None, order=None, weights=None,
                      evidence_only=False, max_supplement=None,
                      chapter_hint="", chapter_weight=None, chapter_bonus=None,
-                     expand_table_parents=None):
+                     expand_table_parents=None, options=None, option_recall=None):
     """检索与题干相关的规章条款，返回 (context_text, references)。
 
     source: 站室名（rank 模式）或来源代码（filter 模式）。
@@ -162,10 +176,14 @@ def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
                    "chapter_bonus": chapter_bonus}
         if expand_table_parents is not None:
             payload["expand_table_parents"] = bool(expand_table_parents)
+        if options:
+            payload["options"] = options
+        if option_recall is not None:
+            payload["option_recall"] = bool(option_recall)
         resp = httpx.post(
             f"{RAG_URL}/v1/search",
             json=payload,
-            timeout=TIMEOUT,
+            timeout=OPTION_RECALL_TIMEOUT if options and option_recall is not False else TIMEOUT,
             trust_env=False,
         )
         if resp.status_code != 200:
@@ -193,13 +211,15 @@ def retrieve_open(question, chapter="", top_k=8, weights=None):
 
 def retrieve_for_practice(question, station, chapter="", top_k=8, chapter_hint="",
                           chapter_weight=None, chapter_bonus=None,
-                          expand_table_parents=None):
+                          expand_table_parents=None, options=None, question_type="",
+                          option_recall=None):
     """练习 A.I. 解析专用检索：按当前站室配置的来源权重检索。
 
     权重读取该站室在 rag_config 中保存的值（未保存回退默认行/内置默认），
     展开成完整来源权重后只传 weights，不传白名单/来源顺序/来源代码。
     chapter_hint 传题库章节名做软加权（不为空时按服务端检索配置的章节权重生效）。
     expand_table_parents 表格父块上下文补全开关（None 走服务端配置）。
+    options / question_type 选择题全部选项及题型，用于选项级补充检索。
     """
     from app.ui.rag_settings import get_practice_weights
 
@@ -209,4 +229,5 @@ def retrieve_for_practice(question, station, chapter="", top_k=8, chapter_hint="
                             weights=weights, max_supplement=1,
                             chapter_hint=chapter_hint, chapter_weight=chapter_weight,
                             chapter_bonus=chapter_bonus,
-                            expand_table_parents=expand_table_parents)
+                            expand_table_parents=expand_table_parents,
+                            options=choice_options(options, question_type), option_recall=option_recall)
