@@ -34,7 +34,9 @@ from app.services.knowledge_gap import upsert_gap
 from app.services.rag_client import (
     displayifyText,
     displaySource,
+    missing_targets_from_result,
     retrieve_for_practice,
+    retrieve_supplement,
 )
 from app.state import K
 from app.ui.account import changePassword, resetPassword
@@ -890,6 +892,33 @@ def exam(row):
                     AIModelName=AIModelFamily, useModel=AIModelValue, thinking=AIModelThinking,
                     references=ragRefs if useRAG else None,
                 )
+            # 证据不足二次检索：首次解析标了缺失依据/无证据时，按缺选项定向补检一次重答
+            if useRAG and not analysisResult.get("_error"):
+                missingTargets = missing_targets_from_result(analysisResult, option, row[4])
+                if missingTargets:
+                    with st.spinner("首次解析证据不足，正在针对缺失选项/考点补充检索..."):
+                        seenIds = [r.get("evidence_id", "") for r in ragRefs]
+                        extraContext, extraRefs = retrieve_supplement(
+                            row[1], station=st.session_state[K.StationCN],
+                            targets=missingTargets,
+                            exclude_ids=seenIds, chapter_hint=chapterHint,
+                        )
+                    if extraRefs:
+                        ragContext = (ragContext + "\n\n" + extraContext).strip()
+                        ragRefs = ragRefs + extraRefs
+                        rerun = aiAnalysisJson_AI(
+                            row[1], option, row[4], standardAnswer,
+                            qid=row[0], chapter=chapterHint, existingAnalysis=existingAnalysis,
+                            context=ragContext, blind=useRAG,
+                            AIModelName=AIModelFamily, useModel=AIModelValue,
+                            thinking=AIModelThinking,
+                            references=ragRefs if useRAG else None,
+                        )
+                        if not rerun.get("_error"):
+                            analysisResult = rerun
+                            st.caption(f":blue[二次检索已完成] 针对缺失选项补充检索到 {len(extraRefs)} 条新条款并重新解析。")
+                        else:
+                            st.caption(":gray[二次检索补充到了新条款，但重新解析失败，保留首次结果。]")
             if analysisResult.get("_error"):
                 st.error(analysisResult["_error"])
             else:
@@ -898,12 +927,17 @@ def exam(row):
                 answerOk = is_answer_consistent(aiAnswer, standardAnswer, row[4])
                 basisCheck = analysisResult.get("_basisCheck", {})
                 numberCheck = analysisResult.get("_numberCheck", {})
+                structCheck = analysisResult.get("_structCheck", {})
                 basisOk = basisCheck.get("ok", True) if basisCheck else True
                 numberOk = numberCheck.get("ok", True) if numberCheck else True
+                structOk = structCheck.get("ok", True) if structCheck else True
                 if basisCheck and not basisOk:
                     st.warning(f":orange[依据校验未通过] 解析里的引用与检索材料对不上（{len(basisCheck.get('bad_quotes', []))} 处），已标记存疑等待复核")
                 if numberCheck and not numberOk:
                     st.warning(f":orange[数值溯源未通过] 解析里的参数数值在材料里找不到：{'、'.join(numberCheck.get('bad_numbers', []))}，已标记存疑等待复核")
+                if structCheck and structCheck.get("present") and not structOk:
+                    issues = structCheck.get("issues", [])
+                    st.warning(f":orange[解析结构校验未通过] 逐项答案或依据与检索材料对不上：{'；'.join(issues[:3])}，已标记存疑等待复核")
                 # 先算客观命中，再和模型主观判断交叉分流（避免把检索问题误登记为知识缺口）
                 ragHit, ragHitRank = False, 0
                 if useRAG:
@@ -977,7 +1011,7 @@ def exam(row):
                         manualExists = MANUAL_ANALYSIS_MARKER in existingAnalysis
                         if ragHit and manualExists:
                             # 已命中且有人工解析: 存疑时在人工解析后追加 AI 解析并标记复核
-                            if not answerOk or not basisOk or not numberOk:
+                            if not answerOk or not basisOk or not numberOk or not structOk:
                                 marker = f"【AI解析｜存疑｜{AIModelLabel}｜{stamp}】"
                                 if save_rag_analysis(
                                     sourceTable, sourceID, marker, analysisText, True, append=True,
@@ -994,7 +1028,8 @@ def exam(row):
                             else:
                                 st.info("已有人工解析且 A.I. 结论一致，未改动题库解析。")
                         else:
-                            needDoubt = not answerOk or not basisOk or not numberOk
+                            needDoubt = (not answerOk or not basisOk or not numberOk
+                                         or not structOk)
                             if ragHit:
                                 marker = f"【AI解析{'｜存疑' if needDoubt else ''}｜{AIModelLabel}｜{stamp}】"
                             else:

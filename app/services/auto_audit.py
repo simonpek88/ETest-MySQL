@@ -11,6 +11,7 @@
 通过者：auditStatus='已审核'、qAnalysis=''、manualVerified 保持 0（自动放行标记）。
 """
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -109,21 +110,55 @@ def _reg_to_eval_q(row):
 
 
 def high_confidence(q, results):
-    """返回 (是否高置信, 命中排名, 说明)。"""
+    """返回 (是否高置信, 命中排名, 说明)。
+
+    多选题：除规则命中外，还要求 Top 结果里"全部正确选项"都被证据支持，
+    避免只命中部分选项就放行（多选答案通常需要多项完整证据）。
+    """
     mod = _get_judge_module()
+    is_multi = q["qType"] == "多选题"
     for rank, item in enumerate(results, 1):
         if rank > HIT_RANK_MAX:
             break
-        hit, note, _ = mod.judge(q, item.get("text", ""))
+        text = item.get("text", "")
+        hit, note, _ = mod.judge(q, text)
         if not hit:
             continue
         if q["qType"] == "判断题":
-            cov = mod.keyword_coverage(q["Question"], item.get("text", ""))
+            cov = mod.keyword_coverage(q["Question"], text)
             if cov < JUDGE_KW_COVER_MIN:
                 continue
             return True, rank, f"{note}; 覆盖率={cov:.3f}"
+        if is_multi:
+            full, covNote = _multi_option_full(q, mod, results)
+            if not full:
+                return False, 0, f"多选题选项证据不完整：{covNote}"
+            return True, rank, f"{note}; {covNote}"
         return True, rank, note
     return False, 0, "Top2 内无高置信命中"
+
+
+def _multi_option_full(q, mod, results):
+    """多选题全部正确选项是否在 Top 结果中被支持，返回 (full, 覆盖说明)。"""
+    ans = str(q.get("standardAnswer", "")).strip()
+    letters = sorted(set(re.findall(r"[A-Z]", ans)))
+    om = mod.option_map(q)
+    terms = [(x, mod.norm(om.get(x, ""))) for x in letters if om.get(x)]
+    if not terms:
+        return False, "没有可校验的正确选项文本"
+    norm_texts = [mod.norm(item.get("text", "")) for item in results]
+    covered = set()
+    for letter, term in terms:
+        for ntext in norm_texts:
+            ok, _ = mod.option_supported(term, ntext)
+            if ok:
+                covered.add(letter)
+                break
+    covered_letters = sorted(covered)
+    if len(covered_letters) < len(terms):
+        missing = [x for x, _ in terms if x not in covered]
+        return False, f"仅覆盖 {''.join(covered_letters) or '无'}/{''.join(x for x, _ in terms)}，缺 {''.join(missing)}"
+    return True, f"正确选项证据完整（{''.join(covered_letters)}）"
 
 
 def scan_and_approve(rows, weights, approve_fn):

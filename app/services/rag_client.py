@@ -100,31 +100,64 @@ def choice_options(options, question_type):
     return [str(item).strip() for item in (options or []) if str(item or "").strip()]
 
 
+def _build_context_block(rank, item, text=None):
+    """拼装单条背景材料块：[序号] 来源 版本 §条款（引用号 ID）\\n正文。"""
+    src = displaySource(item.get("source", "未知来源"))
+    version = item.get("version", "")
+    clause = item.get("clause", "")
+    ref_id = item.get("evidence_id", "")
+    header = f"[{rank}] {src}"
+    if version:
+        header += f" v{version}"
+    if clause:
+        header += f" §{clause}"
+    if _is_supplement_result(item):
+        header += "【讲解层，仅供理解，不作为条款依据】"
+    body = item.get("text", "") if text is None else text
+    return f"{header}（引用号 {ref_id}）\n{body}"
+
+
+def build_context(results, max_chars=None):
+    """按预算拼装背景材料，返回 (context_text, used_results)。
+
+    预算管理（MAX_CONTEXT_CHARS）：按排名优先保留完整证据；单条超预算时不再
+    `break` 丢弃其后全部条款，而是用剩余预算截短该条正文保留开头（含关键结论/
+    表头），保证至少能把已检索到的证据放进上下文；所有条款都完整放入时不截断。
+    used_results 为实际进入上下文的条款（与 context 中的引用号一一对应），供
+    引用校验/展示使用，避免校验依据与实际引用不一致。
+    """
+    limit = MAX_CONTEXT_CHARS if max_chars is None else max_chars
+    if not results:
+        return "", []
+    lines, used_results = [], []
+    used = 0
+    separator = 2  # "\n\n" 每个块之间的分隔符长度
+    for rank, item in enumerate(results, 1):
+        header = _build_context_block(rank, item, text="").split("\n", 1)[0]
+        text = item.get("text", "")
+        block = f"{header}\n{text}"
+        cost = len(block) + (separator if lines else 0)
+        if used + cost <= limit:
+            lines.append(block)
+            used_results.append(item)
+            used += cost
+            continue
+        remaining = limit - used - (separator if lines else 0) - len(header) - 2
+        if remaining > 20:
+            # 用剩余预算截短正文保留开头，避免整条丢弃导致证据缺失
+            truncated = text[:remaining].rstrip()
+            lines.append(f"{header}\n{truncated}…")
+            used_results.append(item)
+            used = limit
+            break
+        # 剩余预算不足以容纳本轮内容，后续条款也无法完整放入，结束
+        break
+    return "\n\n".join(lines), used_results
+
+
 def format_context(results):
     """把检索结果拼成 A.I. 背景材料文本（练习解析与评测脚本共用，保证证据一致）。"""
-    if not results:
-        return ""
-    lines = []
-    used = 0
-    for i, item in enumerate(results, 1):
-        src = displaySource(item.get("source", "未知来源"))
-        version = item.get("version", "")
-        clause = item.get("clause", "")
-        ref_id = item.get("evidence_id", "")
-        text = item.get("text", "")
-        header = f"[{i}] {src}"
-        if version:
-            header += f" v{version}"
-        if clause:
-            header += f" §{clause}"
-        if _is_supplement_result(item):
-            header += "【讲解层，仅供理解，不作为条款依据】"
-        block = f"{header}（引用号 {ref_id}）\n{text}"
-        if used + len(block) > MAX_CONTEXT_CHARS:
-            break
-        lines.append(block)
-        used += len(block)
-    return "\n\n".join(lines)
+    return build_context(results)[0]
 
 
 def _available():
@@ -194,7 +227,8 @@ def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
         logger.warning("RAG 服务不可用: %s", e)
         return "", []
 
-    return format_context(results), results
+    context, used_results = build_context(results)
+    return context, used_results
 
 
 def retrieve_open(question, chapter="", top_k=8, weights=None):
@@ -231,3 +265,79 @@ def retrieve_for_practice(question, station, chapter="", top_k=8, chapter_hint="
                             chapter_bonus=chapter_bonus,
                             expand_table_parents=expand_table_parents,
                             options=choice_options(options, question_type), option_recall=option_recall)
+
+
+def missing_targets_from_result(analysis_result, options_text="", question_type=""):
+    """从首次 A.I. 解析结果提取证据不足的针对性检索目标（选项文本）。
+
+    触发条件：missing_basis=true 或 hasEvidence=False 或选择题 optionAnalysis
+    里有选项缺 why/缺 basis_idx（模型没给出该选项依据，或整体称材料未覆盖）。
+    返回 targets 列表（选项文本；无选项文本时退回题干关键词），可能为空。
+    """
+    if not isinstance(analysis_result, dict):
+        return []
+    opt_list = choice_options(options_text, question_type)
+    targets, seen = [], set()
+
+    def add(text):
+        t = str(text or "").strip()
+        if t and t not in seen:
+            seen.add(t)
+            targets.append(t)
+
+    # 收集缺依据的选项字母（optionAnalysis 里 why 为空或 basis_idx 缺失）
+    missing_letters = []
+    for item in analysis_result.get("optionAnalysis") or []:
+        if not isinstance(item, dict):
+            continue
+        key = str(item.get("key", "")).strip().upper()
+        if not key:
+            continue
+        if not str(item.get("why", "")).strip() or item.get("basis_idx") is None:
+            missing_letters.append(key)
+
+    whole_missing = bool(analysis_result.get("missing_basis")) or (
+        analysis_result.get("hasEvidence") is False)
+    if whole_missing:
+        for opt in opt_list:
+            add(opt)
+    elif missing_letters:
+        # 按字母映射到选项文本（A->opt_list[0]）
+        for key in missing_letters:
+            idx = ord(key) - ord("A") if len(key) == 1 else -1
+            if 0 <= idx < len(opt_list):
+                add(opt_list[idx])
+    return targets
+
+
+def retrieve_supplement(question, station, targets=None,
+                        exclude_ids=None, top_k=4, chapter_hint=""):
+    """证据不足二次检索：用「题干 + 缺失选项文本」做定向检索，补充首轮未见证据。
+
+    返回 (context_text, references)：仅包含首轮未出现的新条款（按 top_k 截取）。
+    """
+    if not targets:
+        return "", []
+    exclude_ids = set(str(x) for x in (exclude_ids or []))
+    query = " ".join([p for p in (question, " ".join(targets)) if p])
+    try:
+        from app.ui.rag_settings import get_practice_weights
+        weights = get_practice_weights(station)
+    except Exception:
+        weights = None
+    try:
+        resp = httpx.post(
+            f"{RAG_URL}/v1/search",
+            json={"question": query, "top_k": top_k, "source": "", "mode": "",
+                  "weights": weights, "max_supplement": 1,
+                  "chapter_hint": chapter_hint},
+            timeout=TIMEOUT, trust_env=False,
+        )
+        if resp.status_code != 200:
+            return "", []
+        results = resp.json().get("results", [])
+    except Exception as e:
+        logger.warning("RAG 二次检索失败: %s", e)
+        return "", []
+    fresh = [r for r in results if str(r.get("evidence_id", "")) not in exclude_ids]
+    return format_context(fresh), fresh

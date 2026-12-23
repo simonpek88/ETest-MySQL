@@ -147,6 +147,57 @@ def _limit_supplement(indices, chunks, max_supplement):
     return evidence + other + supplement[:max_supplement]
 
 
+def _fill_rerank_pool(ordered, chunks, max_cand, max_supplement, protected=()):
+    """重排候选池满额截取。
+
+    ordered 前部为保护项（Dense/选项保护），必须直通重排且置于最前；
+    其余候选按依据层→其他层→讲解层（受 max_supplement 配额）排列，
+    被讲解层配额截掉的空位用后续非讲解层候选按原序补齐，保持满额。
+    """
+    protected = set(protected)
+    keep = ordered[:len(protected)]
+    rest = ordered[len(protected):]
+    kept = _limit_supplement(rest, chunks, max_supplement)
+    cand = list(keep) + kept
+    if len(cand) < max_cand:
+        kept_set = set(kept)
+        cand.extend(
+            i for i in rest
+            if i not in kept_set and not _is_supplement_chunk(chunks[i])
+            and len(cand) < max_cand
+        )
+    return cand[:max_cand]
+
+
+def _parent_merge_final(ordered, chunks, top_k):
+    """父表归并：同一父表的多行只占一个 TopN 名额，空出的名额由后续候选顺延补足。
+
+    ordered 为已按最终分数定序的候选 idx（调用方已保证讲解层配额）。
+    每遇到一个新父表取该组首个 idx 作为代表，组内其余候选行作为合并出处保留；
+    直到凑满 top_k 个组或候选耗尽。返回 [(primary_idx, [组内 idx...]), ...]。
+    """
+    seen_parents = set()
+    by_parent = {}
+    for i in ordered:
+        pid = str(chunks[i].get("parent_id") or "")
+        if pid:
+            by_parent.setdefault(pid, []).append(i)
+    groups = []
+    for i in ordered:
+        if len(groups) >= top_k:
+            break
+        pid = str(chunks[i].get("parent_id") or "")
+        if pid:
+            if pid in seen_parents:
+                continue
+            seen_parents.add(pid)
+            members = list(by_parent[pid])
+        else:
+            members = [i]
+        groups.append((i, members))
+    return groups
+
+
 def _read_synonym_groups(path):
     """读取业务同义词表；每组内任意词出现即以同组其它词扩展检索文本。"""
     if not path.exists():
@@ -711,9 +762,11 @@ class Index:
                             option_protected.append(best)
             priority = list(dict.fromkeys(protected + option_protected))
             priority_set = set(priority)
-            cand = (priority + [i for i in pool if i not in priority_set])[:max_cand]
-            # 依据层保底要在 rerank 前完成，避免讲解层占满候选池。
-            cand = _limit_supplement(cand, self.chunks, max_supplement)[:max_cand]
+            ordered = priority + [i for i in pool if i not in priority_set]
+            # 依据层保底要在 rerank 前完成，避免讲解层占满候选池；
+            # 保护项直通重排，讲解层不超配额，被截掉的空位由后续非讲解层候选补齐满额。
+            cand = _fill_rerank_pool(ordered, self.chunks, max_cand, max_supplement,
+                                     protected=priority)
             rerank_pool, dense_protected = cand, protected
             rerank_texts = []
             for i in cand:
@@ -739,17 +792,25 @@ class Index:
                     adjusted += chapter_bonus
                 rerank_pairs.append((i, float(score), adjusted))
             rerank_all = sorted(rerank_pairs, key=lambda p: (-p[2], p[0]))
-            ranked = rerank_all[:top_k]
-            final = [i for i, _, _ in ranked]
-            score_of = {i: adjusted for i, _, adjusted in ranked}
+            final = _fill_rerank_pool([i for i, _, _ in rerank_all], self.chunks, top_k,
+                                      max_supplement)
+            final_pool = [i for i, _, _ in rerank_all]
+            score_of = {i: adjusted for i, _, adjusted in rerank_all}
         else:
             final = [i for i, _ in deduped]
             score_of = {i: float(s) for i, s in deduped}
             # 讲解层保底必须在取 top_k 之前完成：高分讲解层（如补充知识点）
-            # 若排在前面被依据层挤出 top_k，再保底就来不及了。
-            final = _limit_supplement(final, self.chunks, max_supplement)[:top_k]
+            # 若排在前面被依据层挤出 top_k，再保底就来不及了；被讲解层配额截掉的
+            # 空位由后续非讲解层候选补齐，保持返回条数满额。
+            final = _fill_rerank_pool(final, self.chunks, top_k, max_supplement)
+            final_pool = final
 
-        final = final[:top_k]
+        # 父表归并：同一父表的多行只占一个 TopN 名额，空出的名额由后续候选顺延补足，
+        # 各命中行作为合并出处保留（evidence_ids）。
+        merged_groups = _parent_merge_final(final_pool, self.chunks, top_k)
+        final = [primary for primary, _ in merged_groups]
+        merged_members = {primary: members for primary, members in merged_groups
+                          if len(members) > 1}
 
         results = []
         for idx in final:
@@ -762,7 +823,7 @@ class Index:
                     "type": c.get("type", ""), "doc_type": c.get("doc_type", ""),
                     "layer": ("supplement" if _is_supplement_chunk(c)
                               else "evidence" if _is_evidence_chunk(c) else "other"),
-                    "score": score_of[idx]}
+                    "score": score_of.get(idx, 0.0)}
             if c.get("file"):
                 item["file"] = c["file"]
             if c.get("row") is not None:
@@ -774,6 +835,10 @@ class Index:
                     if parent_text:
                         item["text"] = f"{item['text']}\n{parent_text}"
                         item["parent_expanded"] = True
+            if idx in merged_members:
+                members = merged_members[idx]
+                item["evidence_ids"] = [self.chunks[i]["id"] for i in members]
+                item["parent_merged"] = True
             if c.get("heading_path"):
                 item["heading_path"] = c["heading_path"]
             if c.get("table_title"):
@@ -832,7 +897,13 @@ class Index:
                 for r, (i, raw_score, adjusted) in enumerate(rerank_all, 1)
             ],
             "final": [{"idx": int(i), "evidence_id": self.chunks[i]["id"], "rank": r,
-                       "score": score_of[i]} for r, i in enumerate(final, 1)],
+                       "score": score_of.get(i, 0.0)} for r, i in enumerate(final, 1)],
+            "parent_merged": [
+                {"evidence_id": self.chunks[primary]["id"],
+                 "parent_id": self.chunks[primary].get("parent_id", ""),
+                 "evidence_ids": [self.chunks[i]["id"] for i in members]}
+                for primary, members in merged_groups if len(members) > 1
+            ],
         }
         return results, debug
 

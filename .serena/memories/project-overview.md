@@ -47,9 +47,9 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `ai_http.py`（25 行）：OpenAI 兼容客户端构造与缓存客户端。
 - `crypto.py`（73 行）：Fernet 配置加解密、Argon2id 密码哈希、备份专用 HKDF 子密钥。
 - `ability_profile.py`（325 行）：用户能力画像簇。
-- `rag_client.py`（194 行）：本地知识库检索 HTTP 客户端 `retrieve_context()` / `retrieve_for_practice()` / `retrieve_open()` / `index_status()`，显示层 `displaySource()`/`displayifyText()`。
+- `rag_client.py`（约 343 行）：本地知识库检索 HTTP 客户端 `retrieve_context()` / `retrieve_for_practice()` / `retrieve_open()` / `index_status()`，显示层 `displaySource()`/`displayifyText()`；上下文预算 `build_context()`/`format_context()`；选项补充检索参数 `options`/`option_recall`；证据不足二次检索 `missing_targets_from_result()`/`retrieve_supplement()`。
 - `ai_mode.py`（69 行）：A.I. 在线/本地切换开关（按站室存 `setup_*`「A.I.运行模式」）。
-- `auto_audit.py`（233 行）：本地知识库+规则自动审核。
+- `auto_audit.py`（约 268 行）：本地知识库+规则自动审核；`high_confidence` 多选题用 `_multi_option_full` 要求 Top 结果覆盖全部正确选项（避免部分命中即放行）。
 - `knowledge_gap.py`（501 行）：知识缺口 `knowledge_gaps` 表 CRUD、去重合并、补充 md 导出。
 - `qa_log.py`（195 行）：企业知识库问答留痕 `qa_log` 表。
 
