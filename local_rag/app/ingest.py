@@ -980,6 +980,7 @@ def parse_docx_with_parents(path):
     table_counter = 0
     plan_label = ""
     plan_counter = 0
+    plan_labels = {}
 
     def apply_plan(chunk_list):
         if not plan_label:
@@ -1067,6 +1068,10 @@ def parse_docx_with_parents(path):
             if matched:
                 flush()
                 clause, rest = matched
+                # 操作规程一级章节（如 2.4.1 北京站中心控制输油操作规程）是文档主分界，
+                # 意味着内嵌应急预案块结束：清除 plan_label，避免后续规程继承错误预案前缀。
+                if re.match(r"^\d+\.\d+(?:\.\d+)*$", clause) and "操作规程" in rest:
+                    plan_label = ""
                 title = _clause_title(clause, rest)
                 # 维护条款标题路径：仅保留当前条款的有效祖先
                 while heading_stack:
@@ -1102,9 +1107,16 @@ def parse_docx_with_parents(path):
                 and not _table_caption(item_line, [])
             )):
                 flush()
+                if is_program_heading:
+                    plan_label = ""
                 if is_plan_heading:
-                    plan_counter += 1
-                    plan_label = f"预案{plan_counter}-{item_line.strip().rstrip('：:')}"
+                    plan_name = item_line.strip().rstrip("：:")
+                    # 同一方案在操作规程各章节末尾反复附带，按方案名复用同一预案编号，
+                    # 避免同一份方案被编号成预案3/5/6/8/10/13。
+                    if plan_name not in plan_labels:
+                        plan_counter += 1
+                        plan_labels[plan_name] = plan_counter
+                    plan_label = f"预案{plan_labels[plan_name]}-{plan_name}"
                     heading_stack.clear()
                     current_clause = ""
                 level = 1 if (is_plan_heading or is_program_heading) else (
