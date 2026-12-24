@@ -285,7 +285,7 @@ documents:
 - file: 北京站SOP_题库解析补充.md
   source: BJ
   dir: 北京站SOP
-  sha256: ffc71f11566acfa8bb7050633b31fa0319afd762d065bfabd5e56b340569cfb1
+  sha256: e6f2b1fed6c255f316a5d257cff55b817257bfc2a64090a98d11d99bfa67af53
   format: md
   status: active
 - file: 武清站SOP_题库解析补充.md

@@ -1,12 +1,12 @@
 {
   "index_format": 1,
-  "index_id": "6e264ad8a5a34221b5d0abf9fd2690ba",
-  "built_at": "2026-12-24T18:03:39",
-  "chunks": 22886,
-  "vector_rows": 22886,
+  "index_id": "dc071b058a14437397b56e319c0f349d",
+  "built_at": "2026-12-24T20:12:17",
+  "chunks": 22885,
+  "vector_rows": 22885,
   "dimension": 1792,
-  "chunks_sha256": "5d61828bd714e13c097a581cc21c823dc061cc9cfba83daa124a6ec5b15b3c91",
-  "vectors_sha256": "53a9f4bf446f67ed2863d76882727b1ea4dca878512879ef1dee129335fe3ec1",
+  "chunks_sha256": "22d4f53da841cba517e5f07e3b4447882735b75d37df7966d322ff37820d8e80",
+  "vectors_sha256": "bc8b0441c1d5bceeb2daa3a2957f5986fbc32508ae9ae6bcbae4509a35fa2831",
   "embedding_model": "D:/Local_RAG/models/ritrieve_zh_v1",
   "tokenizer_config": {
     "userdict_sha256": "ac873fb2f01bb7265b6404cb53eaa2e386cfa8545c1c7d80ca4ee17f4d7013b6",
