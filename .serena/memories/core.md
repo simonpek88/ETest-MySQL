@@ -16,7 +16,7 @@
 - 根目录：`commFunc.py`（加密/AI 出题/组卷/SQL helper）、`commModules.py`（版本与题库维护）、`regFunc.py`/`regUI.py`（规章学习）、`face_login.py`、`project_rag.py`、`db_tool.py`、`gen_badges.py`、`mysql_pool.py`（本地配置，不入 git）。天气模块 `gd_weather.py` / `hf_weather.py` 与 `commFunc.gen_jwt()` 已于 2026-12-18 删除，不要恢复；一次性迁移脚本 `migrate_crypto.py` 已完成并删除。
 - 项目 Skill：`.codebuddy/skills/` 下 `changelog-updater`、`streamlit-docs`、`rag-eval-workflow`（均已纳入 Git）。更新 CHANGELOG 必须先读 `changelog-updater/SKILL.md` 并按流程算版本，不得手工编造；RAG 评测按 `rag-eval-workflow/SKILL.md`。
 - 项目规则：`.codebuddy/rules/项目约定.md`（手动 `@` 引用）、`.codebuddy/rules/push前更新记忆.md`（`alwaysApply: true` 自动生效，push 前更新 Serena 与 CodeBuddy 记忆）；`.gitignore` 已放行 `.codebuddy/rules/`。
-- `local_rag/`：检索服务程序和发布索引 `data/` 随项目 Git 同步，向量使用 Git LFS；配置、模型和构建目录留本机 `D:\Local_RAG\`。`tools/set_aikey.py` 加密写入 `aikeys`（`--list` 只列 keyname）。**重建/重载索引由用户自己执行**，助手不跑 `--rebuild`/`--reload`。`Test/rag_evals/` 是 RAG 评测脚本目录。详见 `mem:local_rag`。
+- `local_rag/`：检索服务程序和发布索引 `data/` 随项目 Git 同步，`vectors.npy`、`chunks.json`、`table_parents.json` 使用 Git LFS；配置、模型和构建目录留本机 `D:\Local_RAG\`。`tools/set_aikey.py` 加密写入 `aikeys`（`--list` 只列 keyname）。**重建/重载索引由用户自己执行**，助手不跑 `--rebuild`/`--reload`。`Test/rag_evals/` 是 RAG 评测脚本目录。详见 `mem:local_rag`。
 - 检索解析链路（2026-12-24 汇总，细节见 `mem:local_rag`）：`search.py` 含选项级补充召回 `options`/`option_recall`、候选池满额补齐 `_fill_rerank_pool`、父表归并 `_parent_merge_final`、Reranker 专用指令 `_build_rerank_instruction`（默认关闭，47 题复测净负面）；`rag_client.py` 含 `build_context` 统一实际引用与校验依据、`missing_targets_from_result`/`retrieve_supplement` 证据不足二次检索；`etest.py` 解析流程接二次检索并把 `_structCheck` 纳入存疑判定；`auto_audit.py` 多选题要求 Top 结果覆盖全部正确选项。当前线上参数：`chapter_weight: 0.1`、`option_recall: true`、`expand_table_parents: true`、`rerank_instruction: false`。
 
 ## 不变量

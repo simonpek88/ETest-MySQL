@@ -70,12 +70,12 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 ### 本地知识库服务（2026-12-16 迁入项目）
 - `local_rag/app/`：`config.py` 定义构建与发布目录，`index_files.py` 负责快照同步和校验，`ingest.py` 切片，`search.py` 加载索引并检索，`main.py` 提供 HTTP 接口，`models.py` 管理模型。用 `local_rag.app.*` 导入。
 - `local_rag/tools/`：`build_index.py` 提供重建、发布和重载命令，`evaluate.py` 负责评测，`audit_chunks.py` 负责切片审计。
-- `D:/Local_RAG/data/` 是本机构建目录，配置、词表和模型也放在 `D:/Local_RAG/`。项目 `local_rag/data/` 是服务读取的发布目录，由 GitHub 在两台电脑间同步，`vectors.npy` 使用 Git LFS。`docs_root: QuesRefer` 按项目根解析。详见 `mem:local_rag`。
+- `D:/Local_RAG/data/` 是本机构建目录，配置、词表和模型也放在 `D:/Local_RAG/`。项目 `local_rag/data/` 是服务读取的发布目录，由 GitHub 在两台电脑间同步，`vectors.npy`、`chunks.json`、`table_parents.json` 使用 Git LFS。`docs_root: QuesRefer` 按项目根解析。详见 `mem:local_rag`。
 
 ### 资源与测试目录
 - `MyComponentsScript/*.txt`：嵌入 Streamlit 的 HTML 片段。`Clock-Big-Circle.txt` 已删除。
 - 其他目录：`DB/MySQL_Backup/`、`Project_Overview/`、`Documents/`、`ExamResult/`、`Fonts/`、`ID_Photos/`、`Images/`、`InputQues/`、`QuesDoc/`、`QuesRefer/`、`Test/`。
-- `QuesRefer/`：企业文档与知识库源语料。`北京站SOP/` 可纳入 Git，其他来源目录按 `.gitignore` 排除。来源映射见本地服务 `settings.yaml` 的 `source_catalog`。
+- `QuesRefer/`：企业文档与知识库源语料。`北京站SOP/` 已纳入 Git 跟踪（`.gitignore` 用 `QuesRefer/*` + `!QuesRefer/北京站SOP/`），其他来源目录按 `.gitignore` 排除。来源映射见本地服务 `settings.yaml` 的 `source_catalog`。
 - `Documents/`：规范文档 `Local_RAG_Deployment.md`（入库）；`人员名单.xlsx` 敏感文件已忽略。
 - `Test/`：5 个 `_test_*.py` 手工场景脚本（无 pytest/unittest `def test_`），pytest 默认不收集；`Test/rag_evals/` RAG 评测脚本。保留追踪用于多电脑同步。
 - `.streamlit/`、`.playwright-mcp` 为本机缓存，已忽略。`.codebuddy/skills/changelog-updater/` 随 Git 同步；`.gitignore` 为 `.codebuddy/*` + `!.codebuddy/skills/`。
