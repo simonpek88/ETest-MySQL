@@ -1,0 +1,46 @@
+[mcp_servers.serena]
+enabled = true
+command = "uv"
+args = ["tool", "run", "--from", "serena-agent", "serena", "start-mcp-server", "--context", "ide", "--agent-interface", "tools", "--project-from-cwd"]
+startup_timeout_sec = 60
+
+[mcp_servers.rag-test]
+enabled = true
+command = "uv"
+args = ["run", "--no-project", "--with", "mcp>=1,<2", "--with", "httpx", "python", "-c", '''
+import os
+from pathlib import Path
+import runpy
+import sys
+
+cwd = Path.cwd()
+script = next((folder / "rag_test_mcp.py" for folder in (cwd, *cwd.parents)
+               if (folder / "rag_test_mcp.py").is_file()), None)
+if script is None:
+    raise SystemExit("rag_test_mcp.py was not found in the current project")
+os.chdir(script.parent)
+sys.path.insert(0, str(script.parent))
+runpy.run_path(str(script), run_name="__main__")
+''']
+startup_timeout_sec = 60
+
+[mcp_servers.mysql]
+enabled = true
+command = "uv"
+args = ["run", "--no-project", "python", "-c", '''
+import json
+import os
+from pathlib import Path
+import subprocess
+
+cwd = Path.cwd()
+config = next((folder / ".mcp.json" for folder in (cwd, *cwd.parents)
+               if (folder / ".mcp.json").is_file()), None)
+if config is None:
+    raise SystemExit("MySQL requires a local .mcp.json in the project root")
+settings = json.loads(config.read_text(encoding="utf-8-sig"))
+mysql_env = settings["mcpServers"]["mysql"]["env"]
+command = ["uv", "tool", "run", "--from", "mysql-mcp-server", "mysql_mcp_server"]
+raise SystemExit(subprocess.call(command, cwd=config.parent, env={**os.environ, **mysql_env}))
+''']
+startup_timeout_sec = 60
