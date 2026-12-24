@@ -23,7 +23,7 @@ from app.services.ai_mode import is_local_mode
 from app.state import K
 from app.ui.demo import demo3_format_answer
 from app.ui.training import buildProfileDataSourceText
-from commFunc import execute_sql, execute_sql_and_commit, updateActionUser
+from commFunc import execute_sql, execute_sql_and_commit, quote_identifier, updateActionUser
 
 
 def ClearMP():
@@ -485,11 +485,24 @@ def wrongBookAnalysis():
     localMode = is_local_mode()
     if localMode:
         st.info("当前为本地模式，个人画像生成已停用（本地模型结果不够稳定，不适合作为画像依据）。已保存的画像仍可正常查看和使用；需要生成时请到「参数设置 → A.I.设置」切换回在线模式。")
-    modelOptions = ["通义千问", "DeepSeek"]
+    # 模型选项与默认项从当前站室 setup_* 表读取，显示名 = paramName 去掉"大模型"
+    setupTable = quote_identifier(f"setup_{st.session_state[K.StationCN]}")
+    modelRows = execute_sql(
+        cur,
+        f"SELECT paramName, param FROM {setupTable} "
+        "WHERE paramType='others' AND paramName LIKE '%大模型' ORDER BY ID",
+    ) or []
+    modelOptions = [str(r[0]).replace("大模型", "") for r in modelRows]
+    if not modelOptions:
+        modelOptions = ["Qwen", "DeepSeek", "Hy4-Flash"]
+    defaultIndex = next((i for i, r in enumerate(modelRows) if r[1] == 1), 0)
+    profileModelKey = "wrong_book_ai_model"
+    if st.session_state.get(profileModelKey) not in modelOptions:
+        st.session_state[profileModelKey] = modelOptions[defaultIndex]
     col1, col2 = st.columns([2, 3])
     with col1:
         AIModelName = st.radio("选择分析模型", modelOptions, horizontal=False,
-                               key="wrong_book_ai_model", disabled=localMode)
+                               key=profileModelKey, disabled=localMode)
     with col2:
         st.markdown("**分析依据**: 错题章节、题型、题干、标准答案、用户答案、错误频次及已有解析为主；学习记录、题型设置、积分和考试结果作为辅助。\n\n点击“生成/更新画像”后，A.I. 返回结构化 JSON，系统保存画像并以 Markdown 展示。")
 
@@ -612,8 +625,10 @@ def wrongBookAnalysis():
     )
     st.text_area("错题详情", value=summary + "\n\n" + "\n\n".join(chapterLines), height=300, key="wrong_book_chapter_text", label_visibility="collapsed")
 
+    # 显示名 -> ai_judge._callAIModelJson 的内部键（Qwen 即通义千问）
+    aiModelFamily = {"Qwen": "通义千问"}.get(AIModelName, AIModelName)
     with st.spinner(f"正在使用 :red[{AIModelName}] 生成个人能力画像..."):
-        profileJson = wrongBookProfileEvaluateJson_AI(analysisText, AIModelName)
+        profileJson = wrongBookProfileEvaluateJson_AI(analysisText, aiModelFamily)
     if not profileJson:
         st.error("画像生成失败, 请检查对应模型的 API 密钥配置或稍后重试")
         return
