@@ -491,7 +491,7 @@ def get_gap_index_snapshot():
     """读取索引元数据里记录的知识缺口快照；未建立索引时返回 None。"""
     try:
         from local_rag.app.config import data_path
-        meta_path = data_path("index_meta")
+        meta_path = data_path("index_meta", published=True)
         if not meta_path.exists():
             return None
         meta = json.loads(meta_path.read_text(encoding="utf-8"))

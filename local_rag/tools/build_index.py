@@ -4,18 +4,19 @@
 用法（项目根 或 本 tools/ 目录下均可）：
   python build_index.py --help                   # 显示本帮助
   python build_index.py --rebuild all            # 全量重建（覆盖）；必须显式指定
-  python build_index.py --reset                  # 只清空索引，不自动重建（重建需手动再运行）
-  python build_index.py --status                 # 查看当前索引来源分布
+  python build_index.py --reset                  # 只清空本机构建目录的索引
+  python build_index.py --status                 # 查看构建目录索引的来源分布
   python build_index.py --rebuild 北京站SOP      # 清除 BJ 旧索引并只重建该目录（合并回索引）
   python build_index.py --rebuild BJ             # 同上，用缩写
-  python build_index.py 北京站SOP 总控室SOP      # 只刷新指定目录（不清旧，合并）
-  python build_index.py --reload                 # 通知服务重载内存索引
+  python build_index.py 北京站SOP 总控室SOP      # 只重建指定目录并合并回索引
+  python build_index.py --reload                 # 重载项目索引并核对版本
   python build_index.py --docs 北京站SOP [目录名|缩写 ...]  # 导出题库人工解析为站室 md 补充材料
 
 --docs <目录名|缩写> [目录名|缩写 ...]：把 questions 表中带【人工解析】标记的题目导出为
   对应站室目录下的「<目录名>_题库解析补充.md」。只写 md 文件，不重建索引、不重载服务；
   需要入库时再单独执行 python build_index.py --rebuild <目录名|缩写>。
 不带参数不会重建索引，只打印用法。
+构建成功后会把整套索引发布到项目的 local_rag/data；局部构建以该目录的索引为基线。
 """
 import json
 import sys
@@ -32,7 +33,8 @@ import httpx
 import numpy as np
 
 from app.services.knowledge_gap import export_gaps_by_station, gap_snapshot
-from local_rag.app.config import SETTINGS, data_path, docs_root
+from local_rag.app.config import PUBLISHED_INDEX_ROOT, SETTINGS, data_path, docs_root
+from local_rag.app.index_files import INDEX_KEYS, index_build_lock, sync_index
 from local_rag.app.ingest import (
     build_chunks_with_parents,
     load_manifest,
@@ -120,7 +122,7 @@ def build_with_progress(source_codes=None, merge=False):
     chunks, parents = build_chunks_with_parents(source_codes)
     if not chunks:
         print("没有可索引的文档", flush=True)
-        return
+        return False
 
     print(f"切片完成: {len(chunks)} 条（表格父块 {len(parents)} 个），开始编码...",
           flush=True)
@@ -164,6 +166,56 @@ def build_with_progress(source_codes=None, merge=False):
     save_index_snapshot(chunks, new_vectors, extra_meta={"gap_snapshot": _all_gap_snapshot()})
     save_table_parents(parents)
     print(f"索引写入完成, 耗时 {time.time() - t0:.1f}s", flush=True)
+    return True
+
+
+def rebuild_and_publish(targets=None):
+    """先准备局部构建基线，再发布成功生成的整套索引。"""
+    data = SETTINGS["data"]
+    original_dirs = data["docs_dirs"]
+    dirs, codes = resolve_dirs(targets) if targets else ([], [])
+    with index_build_lock():
+        if codes:
+            baseline = sync_index(publish=False)
+            if baseline:
+                print(f"构建基线: {baseline['index_id']}", flush=True)
+            data["docs_dirs"] = {name: original_dirs[name] for name in dirs}
+        try:
+            if not build_with_progress(source_codes=codes or None, merge=bool(codes)):
+                return
+            meta = sync_index(publish=True)
+            print(f"已发布项目索引: {meta['index_id']}", flush=True)
+            status()
+        finally:
+            data["docs_dirs"] = original_dirs
+
+
+def reload_published_index():
+    meta_path = data_path("index_meta", published=True)
+    try:
+        if not meta_path.is_file():
+            raise ValueError(f"项目索引尚未同步或发布: {meta_path}")
+        index_id = json.loads(meta_path.read_text(encoding="utf-8")).get("index_id")
+        if not index_id:
+            raise ValueError(f"索引元数据缺少 index_id: {meta_path}")
+        server = SETTINGS["server"]
+        response = httpx.post(
+            f"http://{server['host']}:{server['port']}/v1/reload",
+            params={"expected_index_id": index_id}, timeout=60, trust_env=False,
+        )
+        response.raise_for_status()
+        result = response.json()
+        if result.get("index_id") != index_id:
+            raise ValueError(f"服务报告的索引版本为 {result.get('index_id')}，预期为 {index_id}")
+        if result.get("index_dir") != str(PUBLISHED_INDEX_ROOT):
+            raise ValueError("服务未确认项目索引目录，请重启 RAG 服务以加载新版代码")
+        print(f"已重载项目索引: {index_id}，{result['chunks']} 条", flush=True)
+    except httpx.HTTPStatusError as exc:
+        print(f"重载失败（HTTP {exc.response.status_code}）: {exc.response.text}", file=sys.stderr)
+        raise SystemExit(1) from None
+    except (OSError, ValueError, httpx.RequestError) as exc:
+        print(f"重载失败: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
 
 
 def export_manual_analysis(dirs):
@@ -264,26 +316,14 @@ def main():
         return
 
     if "--reload" in args:
-        base = f"http://{SETTINGS['server']['host']}:{SETTINGS['server']['port']}"
-        try:
-            before = httpx.get(f"{base}/v1/index_count", timeout=5, trust_env=False).json().get("chunks", -1)
-            print(f"重载前内存索引: {before} 条", flush=True)
-            resp = httpx.post(f"{base}/v1/reload", timeout=60, trust_env=False)
-            print(f"重载结果: {resp.json()}", flush=True)
-            after = httpx.get(f"{base}/v1/index_count", timeout=5, trust_env=False).json().get("chunks", -1)
-            print(f"重载后内存索引: {after} 条", flush=True)
-        except Exception as e:
-            print(f"重载失败（服务未启动？）: {type(e).__name__}: {e}", flush=True)
+        reload_published_index()
         return
 
-    original_dirs = SETTINGS["data"]["docs_dirs"]
-
     if "--reset" in args:
-        for key in ("manifest", "chunks", "vectors", "index_meta", "table_parents"):
-            p = data_path(key)
-            if p.exists():
-                p.unlink()
-        print("已清空索引，如需重建请手动运行: python build_index.py")
+        with index_build_lock():
+            for key in INDEX_KEYS:
+                data_path(key).unlink(missing_ok=True)
+        print("已清空本机构建索引，如需重建请运行: python build_index.py --rebuild all")
         return
 
     if "--rebuild" in args:
@@ -296,17 +336,7 @@ def main():
         if not targets:
             print("用法: python build_index.py --rebuild <目录名|缩写|all>")
             return
-        if "all" in targets:
-            build_with_progress()
-            status()
-            return
-        dirs, codes = resolve_dirs(targets)
-        SETTINGS["data"]["docs_dirs"] = {d: original_dirs[d] for d in dirs}
-        try:
-            build_with_progress(source_codes=codes, merge=True)
-            status()
-        finally:
-            SETTINGS["data"]["docs_dirs"] = original_dirs
+        rebuild_and_publish(None if "all" in targets else targets)
         return
 
     if "--docs" in args:
@@ -328,13 +358,7 @@ def main():
 
     wanted = [a for a in args if not a.startswith("--")]
     if wanted:
-        dirs, codes = resolve_dirs(wanted)
-        SETTINGS["data"]["docs_dirs"] = {d: original_dirs[d] for d in dirs}
-        try:
-            build_with_progress(source_codes=codes, merge=True)
-            status()
-        finally:
-            SETTINGS["data"]["docs_dirs"] = original_dirs
+        rebuild_and_publish(wanted)
         return
 
     print(__doc__)

@@ -29,7 +29,7 @@ HEADER_FALLBACK_RE = re.compile(r"(?:^|；)列\d+\s*[：:]")
 
 
 def load_manifest_files():
-    path = data_path("manifest")
+    path = data_path("manifest", published=True)
     if not path.exists():
         return {}
     import yaml
@@ -325,10 +325,10 @@ def main():
     parser.add_argument("--tag", default="", help="报告文件名标签，如 baseline")
     args = parser.parse_args()
 
-    chunks_path = data_path("chunks")
+    chunks_path = data_path("chunks", published=True)
     chunks = json.loads(chunks_path.read_text(encoding="utf-8"))
     meta = {}
-    meta_path = data_path("index_meta")
+    meta_path = data_path("index_meta", published=True)
     if meta_path.exists():
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
 

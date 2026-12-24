@@ -69,6 +69,15 @@ dist/
 htmlcov/
 Documents/人员名单.xlsx
 
+# 项目内只跟踪整套已发布的 RAG 索引文件
+!/local_rag/data/
+/local_rag/data/*
+!/local_rag/data/chunks.json
+!/local_rag/data/vectors.npy
+!/local_rag/data/index_meta.json
+!/local_rag/data/manifest.yaml
+!/local_rag/data/table_parents.json
+
 # ===== 本机数据库快照备份（不入库）=====
 *_snapshot.sql.enc
 *_snapshot.sql.enc.sha256

@@ -1249,8 +1249,8 @@ def parse_docx(path):
     return chunks
 
 
-def load_table_parents():
-    path = data_path("table_parents")
+def load_table_parents(*, published=False):
+    path = data_path("table_parents", published=published)
     if not path.exists():
         return []
     try:

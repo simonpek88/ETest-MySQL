@@ -15,6 +15,7 @@ import numpy as np
 from rank_bm25 import BM25Okapi
 
 from .config import CONFIG_DIR, SETTINGS, data_path
+from .index_files import sha256_file
 from .ingest import build_chunks_with_parents, load_table_parents, save_table_parents
 from .models import get_models
 
@@ -351,14 +352,6 @@ def chunk_dedup_key(chunk):
     )
 
 
-def _sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
-
-
 def save_index_snapshot(chunks, vectors, extra_meta=None):
     """原子写入 chunks/vectors，最后写 index_meta；读取端校验哈希拒绝混配快照。"""
     chunks = list(chunks)
@@ -380,7 +373,7 @@ def save_index_snapshot(chunks, vectors, extra_meta=None):
             "built_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "chunks": len(chunks), "vector_rows": int(vectors.shape[0]),
             "dimension": int(vectors.shape[1]),
-            "chunks_sha256": _sha256_file(cp), "vectors_sha256": _sha256_file(vp),
+            "chunks_sha256": sha256_file(cp), "vectors_sha256": sha256_file(vp),
             "embedding_model": SETTINGS.get("models", {}).get("embedding", ""),
             "tokenizer_config": {
                 "userdict_sha256": _read_term_file(_CONFIG_DIR / "userdict.txt")[1],
@@ -403,18 +396,13 @@ def save_index_snapshot(chunks, vectors, extra_meta=None):
 
 
 def _load_index_snapshot():
-    cp, vp, mp = data_path("chunks"), data_path("vectors"), data_path("index_meta")
-    if not cp.exists() or not vp.exists():
-        raise FileNotFoundError("索引未建立，请先调用 /v1/reindex")
-    meta = {}
-    if mp.exists():
-        meta = json.loads(mp.read_text(encoding="utf-8"))
-        if meta.get("chunks_sha256") and _sha256_file(cp) != meta["chunks_sha256"]:
-            raise ValueError("索引快照不一致：chunks.json 校验失败，请重新构建索引")
-        if meta.get("vectors_sha256") and _sha256_file(vp) != meta["vectors_sha256"]:
-            raise ValueError("索引快照不一致：vectors.npy 校验失败，请重新构建索引")
-    else:
-        logger.warning("缺少 index_meta.json，按旧格式加载（建议重新构建索引）")
+    cp, vp, mp = (data_path(key, published=True) for key in ("chunks", "vectors", "index_meta"))
+    if not all(path.is_file() for path in (cp, vp, mp)):
+        raise FileNotFoundError("项目索引不完整，请先同步或运行 build_index --rebuild")
+    meta = json.loads(mp.read_text(encoding="utf-8"))
+    for path, key in ((cp, "chunks"), (vp, "vectors")):
+        if sha256_file(path) != meta.get(f"{key}_sha256"):
+            raise ValueError(f"索引快照不一致：{path.name} 校验失败，请确认文件已同步完成")
     chunks = json.loads(cp.read_text(encoding="utf-8"))
     vectors = np.load(vp)
     if not isinstance(chunks, list) or not chunks:
@@ -463,7 +451,8 @@ class Index:
         )
         self._chapter_mask_cache = {}
         # 表格父块：parent_id -> 父表信息（来自 table_parents.json），供命中表格行时补全上下文
-        self.parents = {str(p.get("parent_id")): p for p in load_table_parents() if p.get("parent_id")}
+        self.parents = {str(p.get("parent_id")): p for p in load_table_parents(published=True)
+                        if p.get("parent_id")}
         self.parent_rows = {}
         for c in self.chunks:
             pid = c.get("parent_id")
@@ -967,8 +956,10 @@ def get_index():
     return _INDEX
 
 
-def reload_index():
+def reload_index(expected_index_id=None):
     global _INDEX
     new_index = Index()
+    if expected_index_id is not None and new_index.info()["index_id"] != expected_index_id:
+        raise ValueError("项目索引版本已变化，请确认同步完成后重试")
     _INDEX = new_index
     return _INDEX

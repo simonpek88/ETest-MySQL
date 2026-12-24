@@ -23,7 +23,7 @@
 - 文生图：阿里云 dashscope `ImageSynthesis`（通义万相）。
 
 ## 本地知识库（2026-12-16 程序迁入项目 `local_rag/`）
-- 服务程序在项目内 `local_rag/app/`（随 Git 同步）：Python + FastAPI + uvicorn，import 用 `local_rag.app.*`；配置/词表/模型/索引留本机 `D:\Local_RAG\`（不入 git/OneDrive）。台式机模型 ritrieve_zh_v1（1792 维）+ Qwen3-Reranker-0.6B（safetensors，SentenceTransformer/CrossEncoder，GPU float16，GTX 1660 Ti 不支持 bf16）；检索 = 向量 + jieba/BM25 + RRF + 来源加权/过滤 + rerank。
+- 服务程序在项目内 `local_rag/app/`（随 Git 同步）：Python + FastAPI + uvicorn，import 用 `local_rag.app.*`；配置、词表、模型和构建目录在本机 `D:\Local_RAG\`，发布索引在项目 `local_rag/data/`，通过 GitHub 和 Git LFS 同步。台式机模型 ritrieve_zh_v1（1792 维）+ Qwen3-Reranker-0.6B（safetensors，SentenceTransformer/CrossEncoder，GPU float16，GTX 1660 Ti 不支持 bf16）；检索 = 向量 + jieba/BM25 + RRF + 来源加权/过滤 + rerank。
 - 依赖：torch/transformers/sentence-transformers/rank-bm25/jieba/fastapi/uvicorn/python-docx/numpy/pyyaml/httpx 装在共用 `K:\Python311`（台式机 3.11、笔记本 3.13），**不在本项目 requirements.txt，无独立 requirements、不用 venv**。
 - 项目侧只通过 httpx 调 `http://127.0.0.1:8765`（`app/services/rag_client.py`）；知识库来自 `QuesRefer/` 下 7 个来源目录（BJ/TJ/WQ/ZKS/DKZX/GJBZ/GSTX，见 `source_catalog`）。完整设计见 `mem:local_rag`。
 - 注意：safetensors 不能用 llama.cpp 直接加载（llama 只读 GGUF）；本地大模型是独立的 GGUF 文件，与本地知识库检索模型不是一回事。

@@ -5,7 +5,7 @@
     python -m uvicorn local_rag.app.main:app --host 127.0.0.1 --port 8765
 
 首次使用需先建索引：
-    curl -X POST http://127.0.0.1:8765/v1/reindex
+    python -m local_rag.tools.build_index --rebuild all
 """
 import logging
 from typing import Annotated, Literal
@@ -13,7 +13,8 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
 
-from .config import SETTINGS, data_path
+from .config import PUBLISHED_INDEX_ROOT, SETTINGS, data_path
+from .index_files import index_build_lock, sync_index
 from .search import build_index, get_index, reload_index
 
 logging.basicConfig(level=logging.INFO)
@@ -69,7 +70,7 @@ class HealthResponse(BaseModel):
 
 @app.get("/health", response_model=HealthResponse)
 def health():
-    chunk_path = data_path("chunks")
+    chunk_path = data_path("chunks", published=True)
     exists = chunk_path.exists()
     chunks = 0
     if exists:
@@ -79,11 +80,11 @@ def health():
     dimension = 0
     if exists:
         import numpy as np
-        vec_path = data_path("vectors")
+        vec_path = data_path("vectors", published=True)
         if vec_path.exists():
             dimension = int(np.load(vec_path, mmap_mode="r").shape[1])
     index_id, built_at = "", ""
-    meta_path = data_path("index_meta")
+    meta_path = data_path("index_meta", published=True)
     if meta_path.exists():
         try:
             import json
@@ -115,21 +116,26 @@ def sources():
 @app.post("/v1/reindex")
 def reindex():
     try:
-        count = build_index()
-        return {"status": "ok", "chunks": count, "note": "索引已重建到磁盘，调用 /v1/reload 生效"}
+        with index_build_lock():
+            count = build_index()
+            if count:
+                sync_index(publish=True)
+        note = "索引已发布到项目目录，调用 /v1/reload 生效" if count else "没有可索引的文档"
+        return {"status": "ok", "chunks": count, "note": note}
     except Exception as e:
         logger.exception("reindex failed")
         raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}") from e
 
 
 @app.post("/v1/reload")
-def reload():
-    """手动重载：把磁盘索引读入服务内存，不重建；失败时保留旧内存索引。"""
+def reload(expected_index_id: str | None = None):
+    """将项目目录中的索引读入内存，失败时保留原索引。"""
     try:
-        index = reload_index()
+        index = reload_index(expected_index_id=expected_index_id)
         info = index.info()
         return {"status": "ok", "chunks": len(index.chunks),
                 "index_id": info["index_id"], "built_at": info["built_at"],
+                "index_dir": str(PUBLISHED_INDEX_ROOT),
                 "tokenizer": info["tokenizer"]}
     except Exception as e:
         logger.exception("reload failed")

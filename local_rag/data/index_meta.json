@@ -1,0 +1,20 @@
+{
+  "index_format": 1,
+  "index_id": "6e264ad8a5a34221b5d0abf9fd2690ba",
+  "built_at": "2026-12-24T18:03:39",
+  "chunks": 22886,
+  "vector_rows": 22886,
+  "dimension": 1792,
+  "chunks_sha256": "5d61828bd714e13c097a581cc21c823dc061cc9cfba83daa124a6ec5b15b3c91",
+  "vectors_sha256": "53a9f4bf446f67ed2863d76882727b1ea4dca878512879ef1dee129335fe3ec1",
+  "embedding_model": "D:/Local_RAG/models/ritrieve_zh_v1",
+  "tokenizer_config": {
+    "userdict_sha256": "ac873fb2f01bb7265b6404cb53eaa2e386cfa8545c1c7d80ca4ee17f4d7013b6",
+    "stopwords_sha256": "4f39dc017fb9dc32ce2c39e5169c34c95ae87898d3c766343b0433fd466997ec",
+    "protected_sha256": "e8436c0adf56b21eda91afed8c542fef05a811d2f39673765a88ce222ee590f9"
+  },
+  "gap_snapshot": {
+    "count": 13,
+    "sha256": "02c9b465649321eaee68ebaeef97e3c7f8a69fbbc029f31fbe1a24404b21823a"
+  }
+}

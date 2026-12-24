@@ -5,8 +5,8 @@
   - 优先读环境变量 LOCAL_RAG_CONFIG 指向的 yaml
   - 未设置时回退 D:/Local_RAG/config/settings.yaml
 
-数据根（data.root）与模型路径均来自 yaml（本机绝对路径）；docs_root 支持
-相对路径，相对的是项目根（本文件所在 local_rag/app 的上两级）。
+构建目录（data.root）与模型路径来自 yaml；服务读取项目内发布的索引。
+docs_root 支持相对于项目根的路径。
 """
 import os
 from pathlib import Path
@@ -41,6 +41,7 @@ def _resolve_project_path(value):
 
 SETTINGS = load_settings()
 DATA_ROOT = Path(SETTINGS["data"]["root"]).expanduser()
+PUBLISHED_INDEX_ROOT = PROJECT_ROOT / "local_rag" / "data"
 # 词表（synonyms/userdict/stopwords/protected_terms）与 yaml 同目录，均在本机
 CONFIG_DIR = Path(SETTINGS["_config_path"]).resolve().parent
 
@@ -74,8 +75,9 @@ def _derive_views(settings):
 SETTINGS = _derive_views(SETTINGS)
 
 
-def data_path(key):
-    return DATA_ROOT / SETTINGS["data"][key]
+def data_path(key, *, published=False):
+    root = PUBLISHED_INDEX_ROOT if published else DATA_ROOT
+    return root / SETTINGS["data"][key]
 
 
 def docs_root():

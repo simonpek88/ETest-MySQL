@@ -68,13 +68,14 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - 模型 `Qwen3.5-4B-Q4_K_M.gguf`，llama.cpp `llama-server.exe` 常驻 127.0.0.1:8766；启动脚本只在本机 `D:/Local_LLM/start_local_llm.bat`，项目内不保留副本、不进 Git。范围仅练习解析可选 + 企业知识库「知识库+本地大模型」问答；不进正式判分/出题/规章。详见 `mem:local_llm`。
 
 ### 本地知识库服务（2026-12-16 迁入项目）
-- `local_rag/`（顶层包，随项目 Git 同步）：`app/`（config/ingest/main/models/search/__init__，检索服务本体）、`tools/`（build_index.py 建索引 CLI、evaluate.py 离线评测、audit_chunks.py 切片审计）。import 一律 `local_rag.app.*`，避免与项目已有 `app/` 包撞名。
-- 配置/词表/`models/`/`data/` 留本机 `D:/Local_RAG/`，不进 Git、不进 OneDrive；`docs_root: QuesRefer` 为相对路径按项目根解析。启动用 `D:/Local_RAG/start_local_rag.bat`（通过 junction `D:/Local_RAG/project` 切到项目根）。详见 `mem:local_rag`。
+- `local_rag/app/`：`config.py` 定义构建与发布目录，`index_files.py` 负责快照同步和校验，`ingest.py` 切片，`search.py` 加载索引并检索，`main.py` 提供 HTTP 接口，`models.py` 管理模型。用 `local_rag.app.*` 导入。
+- `local_rag/tools/`：`build_index.py` 提供重建、发布和重载命令，`evaluate.py` 负责评测，`audit_chunks.py` 负责切片审计。
+- `D:/Local_RAG/data/` 是本机构建目录，配置、词表和模型也放在 `D:/Local_RAG/`。项目 `local_rag/data/` 是服务读取的发布目录，由 GitHub 在两台电脑间同步，`vectors.npy` 使用 Git LFS。`docs_root: QuesRefer` 按项目根解析。详见 `mem:local_rag`。
 
 ### 资源与测试目录
 - `MyComponentsScript/*.txt`：嵌入 Streamlit 的 HTML 片段。`Clock-Big-Circle.txt` 已删除。
 - 其他目录：`DB/MySQL_Backup/`、`Project_Overview/`、`Documents/`、`ExamResult/`、`Fonts/`、`ID_Photos/`、`Images/`、`InputQues/`、`QuesDoc/`、`QuesRefer/`、`Test/`。
-- `QuesRefer/`：企业文档与知识库语料，仅本地保留，已从 Git 追踪移除；多来源文献目录——`北京站SOP/`、`天津站SOP/`、`武清站SOP/`、`总控室SOP/`、`调控中心体系/`、`国家标准/`、`公司体系/`；来源映射见本地服务 `settings.yaml` 的 `source_catalog`。
+- `QuesRefer/`：企业文档与知识库源语料。`北京站SOP/` 可纳入 Git，其他来源目录按 `.gitignore` 排除。来源映射见本地服务 `settings.yaml` 的 `source_catalog`。
 - `Documents/`：规范文档 `Local_RAG_Deployment.md`（入库）；`人员名单.xlsx` 敏感文件已忽略。
 - `Test/`：5 个 `_test_*.py` 手工场景脚本（无 pytest/unittest `def test_`），pytest 默认不收集；`Test/rag_evals/` RAG 评测脚本。保留追踪用于多电脑同步。
 - `.streamlit/`、`.playwright-mcp` 为本机缓存，已忽略。`.codebuddy/skills/changelog-updater/` 随 Git 同步；`.gitignore` 为 `.codebuddy/*` + `!.codebuddy/skills/`。

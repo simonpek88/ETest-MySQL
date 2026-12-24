@@ -49,7 +49,7 @@ def load_queries(path=EVAL_PATH):
 
 
 def load_manifest_files():
-    path = data_path("manifest")
+    path = data_path("manifest", published=True)
     if not path.exists():
         return {}
     import yaml
