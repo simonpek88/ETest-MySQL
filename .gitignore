@@ -36,7 +36,9 @@ Test/
 
 # ===== 运行时生成 / 用户上传 =====
 # 企业文档与知识库语料，仅本地保留，不入库
-QuesRefer/
+QuesRefer/*
+# 例外：北京站SOP 纳入版本跟踪
+!QuesRefer/北京站SOP/
 Images/badges/
 ExamResult/*.*
 outputQues/*.*
