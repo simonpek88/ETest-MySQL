@@ -12,6 +12,7 @@ import commFunc
 from app.services.ai_http import make_cached_openai_client, make_openai_client
 from app.services.ai_local import get_local_config, local_server_available
 from app.services.rag_client import displaySource
+from local_rag.app.checklist_context import filter_checklist_device
 
 logger = logging.getLogger(__name__)
 
@@ -571,7 +572,7 @@ def _refine_queries(question, refs):
 
 
 def _local_rag_context(question, topK=8, queries=None, refine=False,
-                       weights=None, max_context_chars=6000):
+                       weights=None, max_context_chars=6000, first_refs=None):
     """本地知识库检索，返回 (提问内容, 引用列表, 错误结果)。"""
     from app.services.rag_client import retrieve_open
 
@@ -587,7 +588,10 @@ def _local_rag_context(question, topK=8, queries=None, refine=False,
             rawRefs.append(item)
 
     for index, query in enumerate(queries or [question]):
-        _, refs = retrieve_open(query, top_k=topK if index == 0 else 4, weights=weights)
+        if index == 0 and first_refs is not None:
+            refs = first_refs
+        else:
+            _, refs = retrieve_open(query, top_k=topK if index == 0 else 4, weights=weights)
         add_refs(refs)
         # 前两路必跑：原问题 + 参数类通用维度词，避免第一路占满后漏掉参数表
         if len(rawRefs) >= topK and index >= 1:
@@ -620,6 +624,11 @@ def _local_rag_context(question, topK=8, queries=None, refine=False,
             "error": True,
         }
 
+    userContent, references = _format_rag_context(question, rawRefs, max_context_chars)
+    return userContent, references, None
+
+
+def _format_rag_context(question, rawRefs, max_context_chars, *, checklist=False):
     references = []
     contextLines = []
     used = 0
@@ -627,6 +636,10 @@ def _local_rag_context(question, topK=8, queries=None, refine=False,
         version = str(item.get("version") or "").strip()
         clause = str(item.get("clause") or "").strip()
         section = " / ".join(x for x in (version and f"v{version}", clause and f"§{clause}") if x) or "正文"
+        if checklist and item.get("chapter"):
+            section = f"{section} / {item['chapter']}"
+        if checklist and item.get("layer") == "supplement":
+            section = f"{section}（知识点补充，仅用于说明设备口径）"
         ref_id = str(item.get("evidence_id", ""))
         text = str(item.get("text", ""))
         block = f"[{rank}] 来源：{displaySource(item.get('source', '本地知识库'))} / {section}（引用号 {ref_id}）\n{text}"
@@ -649,7 +662,46 @@ def _local_rag_context(question, topK=8, queries=None, refine=False,
             if name and name not in deviceNames:
                 deviceNames.append(name)
     deviceLine = f"参考片段涉及设备：{'、'.join(deviceNames)}\n" if deviceNames else ""
-    return f"用户问题：{question}\n{deviceLine}\n本地知识库条款：\n" + "\n\n".join(contextLines), references, None
+    instructions = (
+        "按原文顺序用表格列出设备、检查项目、检查方法、检查标准，每行标注引用。"
+        "按岗位原文说明执行和复核职责。区分设备口径，检查表只适用于所属规程的设备。"
+        "若其他设备的检查项目在所给依据中未明确，请说明本次资料未明确。\n"
+        if checklist else ""
+    )
+    context = f"用户问题：{question}\n{deviceLine}{instructions}\n本地知识库条款：\n"
+    return context + "\n\n".join(contextLines), references
+
+
+def _online_rag_context(question, top_k, station):
+    from app.services.rag_client import retrieve_open_checklist
+
+    max_context_chars = 12000
+    weights = _station_bias(question, station)
+    stations = [name for name in _STATION_CODES if name in question]
+    parameter_question = _is_param_question(question)
+    first_refs = None
+    if len(stations) == 1 and not parameter_question and filter_checklist_device(question, stations[0]):
+        first_refs, checklist = retrieve_open_checklist(
+            question, top_k, weights, _STATION_CODES[stations[0]],
+        )
+        if checklist:
+            context, refs = _format_rag_context(
+                question, checklist, max_context_chars, checklist=True,
+            )
+            if len(refs) == len(checklist):
+                return context, refs, None, [question]
+
+    queries = _plan_rag_queries(question)
+    queries = [question] + [q for q in queries if q != question][:2]
+    if parameter_question:
+        generic_query = f"{question} 性能指标 参数表 范围"
+        if generic_query not in queries:
+            queries.insert(1, generic_query)
+    context, refs, error = _local_rag_context(
+        question, top_k, queries=queries, refine=True, weights=weights,
+        max_context_chars=max_context_chars, first_refs=first_refs or None,
+    )
+    return context, refs, error, queries
 
 
 def local_rag_answer(question, topK=10, model=CHAT_MODEL, station="",
@@ -662,17 +714,7 @@ def local_rag_answer(question, topK=10, model=CHAT_MODEL, station="",
                     "references": [], "queries": [], "error": True}
     except ImportError:
         pass
-    queries = _plan_rag_queries(question)
-    queries = [question] + [q for q in queries if q != question][:2]
-    if _is_param_question(question):
-        genericQuery = f"{question} 性能指标 参数表 范围"
-        if genericQuery not in queries:
-            queries.insert(1, genericQuery)
-    weights = _station_bias(question, station)
-    userContent, references, error = _local_rag_context(
-        question, topK, queries=queries, refine=True,
-        weights=weights, max_context_chars=12000,
-    )
+    userContent, references, error, queries = _online_rag_context(question, topK, station)
     if error:
         error["queries"] = queries
         return error

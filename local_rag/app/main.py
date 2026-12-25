@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
 
+from .checklist_context import inspection_checklist_context
 from .config import PUBLISHED_INDEX_ROOT, SETTINGS, data_path
 from .index_files import index_build_lock, sync_index
 from .search import build_index, get_index, reload_index
@@ -102,6 +103,7 @@ class SearchRequest(BaseModel):
     options: list[str] | None = Field(None, max_length=8, description="选择题全部选项文本，用于选项级补充检索，不包含标准答案")
     option_recall: bool | None = Field(None, description="选项级补充检索开关，默认按服务端配置")
     debug: bool = Field(False, description="为 true 时返回各阶段候选与分数，便于排查")
+    checklist_source: str = Field("", max_length=24, description="为该站室检查表问答附带完整结构化依据")
 
 
 class HealthResponse(BaseModel):
@@ -211,7 +213,8 @@ def search(req: SearchRequest):
         raise HTTPException(status_code=400, detail="top_k 必须在 0~100 之间")
     query = question
     try:
-        results, debug = get_index().retrieve(
+        index = get_index()
+        results, debug = index.retrieve(
             query, req.top_k or None, source=req.source, mode=req.mode,
             sources=req.sources, order=req.order, weights=req.weights,
             include_debug=req.debug, chapter=req.chapter,
@@ -232,4 +235,9 @@ def search(req: SearchRequest):
     }
     if debug is not None:
         payload["debug"] = debug
+    if req.checklist_source:
+        station = SETTINGS["sources"].get(req.checklist_source, "")
+        payload["checklist_context"] = inspection_checklist_context(
+            index, query, station, req.checklist_source, results,
+        )
     return payload

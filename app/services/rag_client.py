@@ -208,6 +208,18 @@ def index_status():
         return {"available": False, "chunks": 0, "dimension": 0}
 
 
+def _request_search(payload, timeout=TIMEOUT):
+    try:
+        resp = httpx.post(f"{RAG_URL}/v1/search", json=payload, timeout=timeout, trust_env=False)
+        if resp.status_code == 200:
+            result = resp.json()
+            return result if isinstance(result, dict) else {}
+        logger.warning("RAG 检索失败: HTTP %s", resp.status_code)
+    except Exception as e:
+        logger.warning("RAG 服务不可用: %s", e)
+    return {}
+
+
 def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
                      sources=None, order=None, weights=None,
                      evidence_only=False, max_supplement=None,
@@ -224,35 +236,20 @@ def retrieve_context(question, chapter="", top_k=8, source="", mode="filter",
     chapter_hint: 章节软提示（匹配章节的候选加权/偏置，不做硬过滤）。
     服务不可用或无结果时返回 ("", [])，不抛异常。
     """
-    try:
-        payload = {"question": question, "chapter": chapter, "top_k": top_k,
-                   "source": source, "mode": mode, "sources": sources, "order": order,
-                   "weights": weights, "evidence_only": evidence_only,
-                   "max_supplement": max_supplement,
-                   "chapter_hint": chapter_hint, "chapter_weight": chapter_weight,
-                   "chapter_bonus": chapter_bonus}
-        if expand_table_parents is not None:
-            payload["expand_table_parents"] = bool(expand_table_parents)
-        if options:
-            payload["options"] = options
-        if option_recall is not None:
-            payload["option_recall"] = bool(option_recall)
-        resp = httpx.post(
-            f"{RAG_URL}/v1/search",
-            json=payload,
-            timeout=OPTION_RECALL_TIMEOUT if options and option_recall is not False else TIMEOUT,
-            trust_env=False,
-        )
-        if resp.status_code != 200:
-            logger.warning("RAG 检索失败: HTTP %s", resp.status_code)
-            return "", []
-        results = resp.json().get("results", [])
-    except Exception as e:
-        logger.warning("RAG 服务不可用: %s", e)
-        return "", []
-
-    context, used_results = build_context(results)
-    return context, used_results
+    payload = {"question": question, "chapter": chapter, "top_k": top_k,
+               "source": source, "mode": mode, "sources": sources, "order": order,
+               "weights": weights, "evidence_only": evidence_only,
+               "max_supplement": max_supplement,
+               "chapter_hint": chapter_hint, "chapter_weight": chapter_weight,
+               "chapter_bonus": chapter_bonus}
+    if expand_table_parents is not None:
+        payload["expand_table_parents"] = bool(expand_table_parents)
+    if options:
+        payload["options"] = options
+    if option_recall is not None:
+        payload["option_recall"] = bool(option_recall)
+    timeout = OPTION_RECALL_TIMEOUT if options and option_recall is not False else TIMEOUT
+    return build_context(_request_search(payload, timeout).get("results", []))
 
 
 def retrieve_open(question, chapter="", top_k=8, weights=None):
@@ -265,6 +262,16 @@ def retrieve_open(question, chapter="", top_k=8, weights=None):
     return retrieve_context(question, chapter=chapter, top_k=top_k,
                             source="", mode="", sources=None, order=None, weights=weights,
                             max_supplement=None)
+
+
+def retrieve_open_checklist(question, top_k, weights, source):
+    """获取首轮检索结果和服务端能完整核对的检查表依据。"""
+    response = _request_search({
+        "question": question, "mode": "", "top_k": top_k,
+        "weights": weights, "checklist_source": source,
+    })
+    _, first_refs = build_context(response.get("results", []))
+    return first_refs, response.get("checklist_context") or []
 
 
 def retrieve_for_practice(question, station, chapter="", top_k=8, chapter_hint="",

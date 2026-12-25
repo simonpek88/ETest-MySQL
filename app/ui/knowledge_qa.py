@@ -217,7 +217,7 @@ def page_knowledge_qa():
         station = str(st.session_state.get(K.StationCN, "") or "")
         with st.spinner(f"正在检索本地知识库并调用 {modelLabel} 生成回答..."):
             result = project_rag.local_rag_answer(
-                question, station=station, client_type=client_type, thinking=False
+                question, station=station, client_type=client_type, thinking=client_type == "hy4"
             )
         answer = result.get("answer", "")
         references = result.get("references", [])
