@@ -92,16 +92,33 @@ def choice_options(options, question_type):
     if question_type not in ("单选题", "多选题"):
         return []
     if isinstance(options, str):
-        parts = re.split(r"(?m)^\s*[A-H][.、:：)）]\s*", options)
-        if len(parts) > 1 and not parts[0].strip():
-            options = parts[1:]
+        if len(options.splitlines()) > 1:
+            parts = re.split(r"(?m)^\s*[A-H][.、:：)）]\s*", options)
+            if len(parts) > 1 and not parts[0].strip():
+                options = parts[1:]
+            else:
+                options = re.split(r"[;；]", options)
         else:
             options = re.split(r"[;；]", options)
     return [str(item).strip() for item in (options or []) if str(item or "").strip()]
 
 
+def _context_scope_label(item):
+    """提取条款所属规程/表格名，帮助 A.I. 区分不同章节的相似数值与表格。"""
+    chapter = str(item.get("chapter") or "").strip()
+    table_title = str(item.get("table_title") or "").strip()
+    if chapter and table_title and table_title not in chapter:
+        return f"{chapter} · {table_title}"
+    if chapter or table_title:
+        return chapter or table_title
+    heading = item.get("heading_path")
+    if isinstance(heading, list) and heading:
+        return str(heading[0]).strip()
+    return ""
+
+
 def _build_context_block(rank, item, text=None):
-    """拼装单条背景材料块：[序号] 来源 版本 §条款（引用号 ID）\\n正文。"""
+    """拼装单条背景材料块：[序号] 来源 版本 §条款（所属规程/表格）（引用号 ID）\\n正文。"""
     src = displaySource(item.get("source", "未知来源"))
     version = item.get("version", "")
     clause = item.get("clause", "")
@@ -111,6 +128,9 @@ def _build_context_block(rank, item, text=None):
         header += f" v{version}"
     if clause:
         header += f" §{clause}"
+    scope = _context_scope_label(item)
+    if scope:
+        header += f"（{scope}）"
     if _is_supplement_result(item):
         header += "【讲解层，仅供理解，不作为条款依据】"
     body = item.get("text", "") if text is None else text

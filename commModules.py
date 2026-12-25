@@ -43,6 +43,21 @@ def validate_edited_question(question, q_option, q_answer, q_type):
     return True, ""
 
 
+def normalize_q_option(option_texts):
+    """把已按选项边界拆好的选项文本统一为分号分隔的 qOption。
+
+    选项文本内部的分号/全角分号替换为中文逗号、换行压成空格，避免与选项分隔符冲突；
+    空选项丢弃。调用方须先按行或输入框确定选项边界，不能对成品 qOption 直接调用。
+    """
+    cleaned = []
+    for item in option_texts or []:
+        text = str(item or "").replace("\r", " ").replace("\n", " ").strip()
+        text = text.replace(";", "，").replace("；", "，").strip()
+        if text:
+            cleaned.append(text)
+    return ";".join(cleaned)
+
+
 def normalize_fib_question(text):
     """填空题题干括号归一化：全角（）及带空格的 ( ) → 半角 ()。
 

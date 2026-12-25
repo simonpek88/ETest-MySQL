@@ -49,6 +49,7 @@ from commModules import (
     fib_blank_count,
     letters_to_answer,
     normalize_fib_question,
+    normalize_q_option,
     validate_edited_question,
 )
 
@@ -135,7 +136,9 @@ def inputWord():
                 if qAnswer.endswith(";"):
                     qAnswer = qAnswer[:-1]
             elif option_rule.search(line):
-                temp2 = temp2 + line[2:] + ";"
+                option_text = normalize_q_option([line[2:]])
+                if option_text:
+                    temp2 = temp2 + option_text + ";"
             elif line.find("正确答案：") != -1:
                 temp = line[line.find("正确答案：") + 5:]
                 for each in temp:
@@ -375,19 +378,17 @@ def AIGenerQues():
                                                 Option = each[b2 + 3:b3].replace("\n\n", "").replace("正确的？ 选项：", "").replace("正确的？", "").strip().split("\n")
                                                 displayOption = each[b2 + 3:b3].replace("**", "").replace("正确的？ 选项：", "").replace("正确的？", "").strip()
                                                 displayOption = displayOption.replace("A. ", "\n\nA. ").replace("B. ", "\nB. ").replace("C. ", "\nC. ").replace("D. ", "\nD. ").replace("E. ", "\nE. ").replace("F. ", "\nF. ").replace("G. ", "\nG. ").replace("H. ", "\nH. ")
+                                                option_texts = []
                                                 for each2 in Option:
                                                     for each3 in chars:
                                                         each2 = each2.replace(f"{each3}.", "").strip()
-                                                    qOption = qOption + each2 + ";"
+                                                    option_texts.append(each2)
+                                                qOption = normalize_q_option(option_texts)
                                                 if AIModelName == "Qwen" and len(Option) == 1:
-                                                    qOption = qOption[:-1]
-                                                    qOption = qOption.replace("  ", ";")
+                                                    qOption = normalize_q_option(qOption.split("  "))
                                                     revDisplayOption = str(displayOption)
                                                     revDisplayOption = revDisplayOption.replace("A. ", "\n\nA. ").replace("B. ", "\nB. ").replace("C. ", "\nC. ").replace("D. ", "\nD. ").replace("E. ", "\nE. ").replace("F. ", "\nF. ").replace("G. ", "\nG. ").replace("H. ", "\nH. ")
                                                     displayOption = revDisplayOption
-                                                qOption = qOption.replace("；", ";")
-                                                if qOption.endswith(";"):
-                                                    qOption = qOption[:-1]
                                                 b4 = each.find("试题解析")
                                                 if b4 != -1:
                                                     qAnswer = each[b3 + 5:b4].replace("\n", "").replace("*", "").strip()
@@ -728,7 +729,7 @@ def quesModify():
                 edited_options.append(st.text_input(
                     "选项", value=opt_text, label_visibility="collapsed",
                     width=680, key=f"{key}_o{i}"))
-        q_option_new = ";".join(edited_options)
+        q_option_new = normalize_q_option(edited_options)
         default_answer = answer_to_letters(row[3], q_type, option_count)
         if q_type == "单选题":
             if letter_options:
@@ -846,10 +847,10 @@ def actionQM(quesID, tablename, mRow):
     mQues = st.session_state[K.qModifyQues_Question]
     mAnalysis = st.session_state[K.qModifyQues_Answer_Analysis]
     if st.session_state[K.qModifyQues_qType] == "单选题" or st.session_state[K.qModifyQues_qType] == "多选题":
-        for i in range(st.session_state[K.qModifyQues_optionCount]):
-            mOption = mOption + st.session_state[f"qModifyQues_{i}"] + ";"
-        if mOption.endswith(";"):
-            mOption = mOption[:-1]
+        mOption = normalize_q_option(
+            st.session_state[f"qModifyQues_{i}"]
+            for i in range(st.session_state[K.qModifyQues_optionCount])
+        )
         if st.session_state[K.qModifyQues_qType] == "单选题":
             for index, value in enumerate(Option):
                 if value == st.session_state[K.qModifyQues_Answer]:

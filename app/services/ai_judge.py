@@ -14,7 +14,7 @@ from pathlib import Path
 from app.db import session
 from app.services.ai_http import make_cached_openai_client, make_openai_client
 from app.services.ai_local import get_local_config, local_server_available, strip_think
-from app.services.rag_client import displaySource
+from app.services.rag_client import choice_options, displaySource
 from commFunc import (
     _normalizeEnum,
     _toText,
@@ -62,6 +62,9 @@ AI_ANALYSIS_BLIND_PROMPT = (
     "- 先给出判断依据（优先引用背景材料中的具体内容），再给出你认定的答案。\n"
     "- 提供了背景材料时，在相关句末用「依据：文件名 v版本 §条款号」标注；数值、阀号、仪表位号、条款号必须逐字来自材料，不得自行补齐材料中没有的操作步骤或参数。\n"
     "- 选择题：逐项说明各选项为何符合或不符合题干要求；判断题：判断表述并要求提炼其核心要求；填空题：说明每个空应填什么及理由。\n"
+    "- 题干指明具体规程、作业或表格时，只以该规程/作业/表格对应条款为准；其他章节的相似数值或同一表格的其他行/列不构成反例。\n"
+    "- 判断题按实质内容核对，不因概括性表述或简称判错；不得把表格某一行或某一列的内容嫁接到另一行/列。\n"
+    "- 注意“不应该”“不属于”等否定式问句：先逐项确认符合/不符合，再给出结论，结论与逐项判断必须一致。\n"
     "- 禁止“与标准答案一致”“根据题库答案”这类表述——你看不到标准答案。\n"
     "- 不得以“资料未提供依据”“无法确定”“无法判断”回避给出独立答案；但对材料未覆盖的具体论点，允许写“材料未覆盖该点”，不要编造条款或数值来填充；禁止“数值偏高/偏低”这类没有具体依据的判断。\n"
     "- 尽量使用客观表述，避免“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
@@ -103,13 +106,14 @@ LOCAL_AI_ANALYSIS_BLIND_PROMPT = (
 # 缺失时前端回退旧 Markdown 渲染，不影响已有流程。
 OPTION_ANALYSIS_SCHEMA_NOTE = (
     "【逐项解析（选择题/判断题尽量提供）】\n"
-    "- 选择题：用 optionAnalysis 数组逐项说明，每项 {\"key\":\"A\",\"verdict\":\"correct|wrong\","
+    "- 选择题：用 optionAnalysis 数组覆盖全部选项，每个选项恰好一条、key 用对应大写字母（A/B/C/D…）且不得重复或遗漏；每项 {\"key\":\"A\",\"verdict\":\"correct|wrong\","
     "\"why\":\"依据材料说明为何对/错\",\"flaw\":\"数值偏差|顺序颠倒|概念混淆|条件缺失|张冠李戴（仅错误项填）\","
     "\"basis_idx\":0}；basis_idx 指向 basis 数组下标，不要编造。\n"
     "- 判断题：用 errorSpan 填题干里错误的原文字段、correctForm 填材料里的正确表述；若判断为正确则 errorSpan 留空。\n"
     "- basis 数组：每项 {\"text\":\"逐字来自材料原文的短句\",\"source\":\"文件名 §条款号\"}；"
     "text 必须是材料原文，不能改写。\n"
     "- source 必须写数字式条款号（如 2.4.1.4.1），不得写知识点编号或只写文件名。\n"
+    "- 否定式题干（如“不应该”“不属于”）先逐项核对是否符合题干要求再定 verdict，optionAnalysis 中 verdict=correct 的选项必须与 conclusionAnswer 一致。\n"
     "- missing_basis：材料确实没覆盖判断依据时置 true，不要编造 basis 或数值。\n"
     "- 下面的 conclusionAnswer / analysisMarkdown 仍必填，analysisMarkdown 用一句话总结。"
 )
@@ -461,7 +465,7 @@ def verify_option_analysis(raw, qType, options, references):
                     warnings.append(f"选项{key} basis_idx 非数字")
         # 覆盖完整性：判断题不检查（无 ABCD 选项）；选择题才要求覆盖
         is_judge = "判断" in str(qType or "")
-        expected = len([o for o in re.split(r"[;；,，]", _toText(options)) if o.strip()])
+        expected = len(choice_options(options, "单选题"))
         if not is_judge and expected and len(opt_keys) < expected:
             issues.append(f"逐项不完整（{len(opt_keys)}/{expected}）")
     elif opt_analysis is not None:
@@ -768,7 +772,7 @@ def _map_answer_to_option_letter(answer, options):
     if all(re.fullmatch(r"[A-H]", p) for p in parts):
         return ",".join(parts)
     # 按选项文本匹配
-    opt_list = [o.strip() for o in re.split(r"[;；,，]", _toText(options))]
+    opt_list = choice_options(options, "单选题")
     normalized = [_normalize_answer_value(o) for o in opt_list]
     letters = []
     for part in parts:
