@@ -65,12 +65,16 @@ def displaySource(code):
     return getSourceDisplayNames().get(key, key)
 
 
+_HTML_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
+
+
 def displayifyText(text):
-    """展示层替换：TJ-1235 → 天津站-1235；只作用于显示字符串，不改原文。"""
+    """展示层替换：<br> → Markdown 硬换行；TJ-1235 → 天津站-1235；只作用于显示字符串，不改原文。"""
     names = getSourceDisplayNames()
+    value = _HTML_BR_RE.sub("  \n", str(text or ""))
     return _EVIDENCE_CODE_RE.sub(
         lambda m: f"{names[m.group(1)]}-{m.group(2)}" if m.group(1) in names else m.group(0),
-        str(text or ""),
+        value,
     )
 
 

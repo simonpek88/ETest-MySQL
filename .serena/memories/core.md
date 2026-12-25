@@ -22,7 +22,8 @@
 ## 不变量
 - 业务 DB 访问统一 `app.db.session()`；CLI 工具直接用 `mysql_pool.get_connection()`；值一律 `%s` 绑定；动态表名/列名先校验并反引号包裹。
 - 加密标准见 `mem:crypto`：aikeys 用 Fernet（`.fernet.key`），用户密码用 Argon2id，备份用 `.fernet.key` 派生子密钥；`.mysql.cnf`、`mysql_pool.py`、`.key.salt`、`.fernet.key` 不提交。
-- 版本号唯一入口 `app.ui.common.getAppVerInfo()`；主版本 `1.15`（`app/config.py` 的 `APP_VERSION`），完整版本 `1.15.<building>`；不要直接调 `getVerInfo()` 做展示。`updatePyFileinfo()` 只扫根目录 `.py`，`app/services/` 改动需手工补 `verinfo` 计数（用户已永久授权）。
+- 版本号唯一入口 `app.ui.common.getAppVerInfo()`；主版本 `1.16`（`app/config.py` 的 `APP_VERSION`），完整版本 `1.16.<building>`；不要直接调 `getVerInfo()` 做展示。`updatePyFileinfo()` 只扫根目录 `.py`，`app/services/` 改动需手工补 `verinfo` 计数（用户已永久授权）。
+- qOption 统一约定（2026-12-25）：分号 `;` 分隔、无字母前缀；选项文本内部的分号由 `commModules.normalize_q_option()` 在写入口替换为中文逗号；所有选项切分统一走 `rag_client.choice_options()`，绝不按逗号切；背景材料头带所属规程/表格名，`displayifyText()` 处理 `<br>` 与引用号显示转换。
 - 练习交卷写 `trainingresult`（一次交卷一条，`trainingID + userName` 去重）；`studyinfo` 只记题目首次学习、重练不刷新时间。培训看板练习指标查 `trainingresult`，不要再用 `studyinfo.startTime` 推断近期练习。
 - 填空/简答判卷由 `commFunc.answers_equal()` 按题库标准答案规范化匹配，不用大模型；详见 `mem:crypto`。
 - 本地大模型仅练习解析 + 企业知识库问答可选，不进正式流程；详见 `mem:local_llm`。
