@@ -25,7 +25,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 ### app/ui/ 页面模块
 | 文件 | 行数 | 职责 |
 |---|---:|---|
-| `common.py` | 224 | localStorage、登录令牌、表名校验、访问计数徽章、时钟、表格高亮、版本信息 |
+| `common.py` | ~235 | localStorage、登录令牌、表名校验、访问计数徽章、时钟、表格高亮、版本信息。`aboutInfo()` 通过 `app.paths.RAG_INDEX_META` 读取发布索引的 `release_version`，在评分标签首行显示 |
 | `login.py` | 514 | token 恢复、登录/登出、人脸录入与比对（单独同意+PIA）、用户画像、密码校验、登录时本地模型探活、考试入口人脸门禁 |
 | `query.py` | 423 | 信息查询、用户状态管理、答题记录/成绩查询 |
 | `demo.py` | 80 | 仅 A.I. 填空/简答判题演示；企业知识库问答已迁出 |

@@ -29,6 +29,7 @@ QUES_DOC = ROOT / "QuesDoc"
 QUES_REFER = ROOT / "QuesRefer"
 EXAM_RESULT = ROOT / "ExamResult"
 BACKUP_DIR = ROOT / "DB" / "MySQL_Backup"
+RAG_INDEX_META = ROOT / "local_rag" / "data" / "index_meta.json"
 
 # 根目录下的独立文件
 CHANGELOG_FILE = ROOT / "CHANGELOG.md"

@@ -12,6 +12,7 @@ import json
 import os
 import re
 import time
+from html import escape
 
 import streamlit as st
 import streamlit_antd_components as sac
@@ -20,7 +21,7 @@ from streamlit_javascript import st_javascript
 
 from app.config import APP_VERSION, APPNAME_CN, APPNAME_EN, EMOJI, LOGIN_TOKEN_TTL
 from app.db import session
-from app.paths import CHANGELOG_FILE, COMPONENTS, IMAGES, LICENSE_FILE, PROJECT_OVERVIEW
+from app.paths import CHANGELOG_FILE, COMPONENTS, IMAGES, LICENSE_FILE, PROJECT_OVERVIEW, RAG_INDEX_META
 from app.state import K
 from commFunc import (
     _read_master_key,
@@ -193,7 +194,17 @@ def aboutInfo():
     if st.context.theme.type == 'dark':
         st.write("###### :violet[为了获得更好的使用体验, 请使用浅色主题]")
     sac.divider(align="center", color="gray")
-    stars = sac.rate(label='请给本软件打分', align='start')
+    try:
+        index_meta = json.loads(RAG_INDEX_META.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        index_meta = {}
+    release_version = index_meta.get("release_version") if isinstance(index_meta, dict) else None
+    version_label = escape(str(release_version or "暂无"))
+    stars = sac.rate(
+        label=f"知识库版本编号: {version_label}  \n请给本软件打分",
+        align="start",
+        key="about_software_rating",
+    )
     if stars > 0:
         st.write(f"I feel {EMOJI[int(stars) - 1][1]} {EMOJI[int(stars) - 1][0]}")
     sql = "UPDATE verinfo set pyMC = pyMC + 1 where pyFile = 'thumbs-up-stars' and pyLM = %s"

@@ -369,8 +369,12 @@ def save_index_snapshot(chunks, vectors, extra_meta=None):
         np.save(f, vectors)
     os.replace(vt, vp)
     os.replace(ct, cp)
-    meta = {"index_format": INDEX_FORMAT, "index_id": uuid.uuid4().hex,
-            "built_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    index_id = uuid.uuid4().hex
+    build_time = time.localtime()
+    release_version = f"{time.strftime('%Y%m%d.%H%M%S', build_time)}-{index_id[:8]}"
+    meta = {"index_format": INDEX_FORMAT, "index_id": index_id,
+            "release_version": release_version,
+            "built_at": time.strftime("%Y-%m-%dT%H:%M:%S", build_time),
             "chunks": len(chunks), "vector_rows": int(vectors.shape[0]),
             "dimension": int(vectors.shape[1]),
             "chunks_sha256": sha256_file(cp), "vectors_sha256": sha256_file(vp),
