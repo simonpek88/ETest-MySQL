@@ -56,7 +56,7 @@ import profPracUI
 import profUI
 import regUI
 from app.audit import updateKeyAction
-from app.config import APP_VERSION, LOGIN_TOKEN_KEY
+from app.config import APP_VERSION, APPNAME_CN, LOGIN_TOKEN_KEY
 from app.db import close_session, session
 from app.paths import COMPONENTS, IMAGES
 from app.services.ai_judge import (
@@ -143,7 +143,7 @@ from commFunc import (
 )
 
 st.set_page_config(
-    page_title="E-Test",
+    page_title=APPNAME_CN,
     page_icon=":open_book:",
     layout="wide",
 )

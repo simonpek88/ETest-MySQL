@@ -27,7 +27,7 @@
 - 练习交卷写 `trainingresult`（一次交卷一条，`trainingID + userName` 去重）；`studyinfo` 只记题目首次学习、重练不刷新时间。培训看板练习指标查 `trainingresult`，不要再用 `studyinfo.startTime` 推断近期练习。
 - 填空/简答判卷由 `commFunc.answers_equal()` 按题库标准答案规范化匹配，不用大模型；详见 `mem:crypto`。
 - 本地大模型仅练习解析 + 企业知识库问答可选，不进正式流程；详见 `mem:local_llm`。
-- 知识库在线问答（`project_rag.local_rag_answer`）默认 `thinking=False`（与 Hy4 出题口径一致，思考模式实测慢约 10 倍且可能空正文）；空正文返回 `error=True` 提示重试。详见 `mem:local_rag`。
+- 知识库在线问答：`project_rag.local_rag_answer` 默认 `thinking=False`；2026-12-25 起 `knowledge_qa.py` 传入 `thinking=client_type == "hy4"`（Hy4 开启思考、DeepSeek/Qwen 关闭），空正文返回 `error=True` 提示重试。检查表类追问走 `retrieve_open_checklist`/`checklist_context` 专用上下文。详见 `mem:local_rag`。
 - DB 连接失效兜底（2026-12-25）：`execute_sql_and_commit` 在 `autocommit=True` 下 `commit()` 遇连接已关闭（`read of closed file`）视为 SQL 已自动提交，丢弃会话缓存连接（`app.db.invalidate_session()`）不报错；非 autocommit 仍抛出。`etest.py` 与 `local_rag/app/main.py` 均调用 `_patchProactorConnReset()` 过滤 Windows asyncio WinError 10054 日志。
 - 菜单：考试模式一级目录「考试」；练习模式一级目录「练习与培训」（含生成题库、题库练习、规章学习、职鉴理论学习、职鉴实操模拟、企业知识库）；不新增 Demo 菜单；旧「密码加密」入口已删除。
 - 会话空闲超时：`app/config.py` 的 `SESSION_IDLE_TIMEOUT = 180*60`（3 小时，2026-12-22 用户定）；`K.last_activity` 记录最后活动时间，`check_session_timeout()` 在主脚本登录态恢复后检查、超时调 `logout(timeout=True)`；答题经 `recordAnswer()` 内 `touch_session()` 刷新活动时间，避免持续答题误判。等保二级身份鉴别要求，审计记「会话超时自动登出」。

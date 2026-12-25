@@ -102,4 +102,5 @@
 - `judge_rag_hit` 不再排除 supplement：人工解析/补充知识点算依据（之前被过滤导致"白写"）。
 - 练习解析只按本站 + 通用体系（DKZX/GSTX/GJBZ），其他站室权重 0.4→0（`rag_config.权重_其他站室` 已改 0）；不再引用别站参数。
 - 显示层中文号：`displaySource()`/`displayifyText()` 把 `BJ`/`TJ-1235` 显示为北京站/天津站-1235，底层 evidence_id 与检索 ID 一律不动，反查必须用原始 ID。
-- 知识库问答在线模型（Qwen/Hy4/DeepSeek）默认关闭思考（`local_rag_answer(thinking=False)`），Hy4 思考开实测慢约 10 倍且可能空正文；`local_rag/app/main.py` 启动时调用 `_patchProactorConnReset()` 过滤 Windows asyncio 连接重置日志（WinError 10054）。
+- 知识库问答在线模型思考开关：`local_rag_answer` 函数默认 `thinking=False`；2026-12-25 起 `knowledge_qa.py` 传入 `thinking=client_type == "hy4"`（Hy4 开思考，DeepSeek/Qwen 关），思考开实测慢约 10 倍且可能正文为空（空正文返回 `error=True` 提示重试）。`local_rag/app/main.py` 启动时调用 `_patchProactorConnReset()` 过滤 Windows asyncio 连接重置日志（WinError 10054）。
+- 检查表问答专用链路（2026-12-25，`5fa3556`）：`local_rag/app/checklist_context.py` 生成该站检查表上下文，`/v1/search` 传 `checklist_source`（来源代码）并在结果里返回 `checklist_context`；`rag_client.retrieve_open_checklist` 调用它；`project_rag._online_rag_context` 判定为单站检查表类问题（`filter_checklist_device`）时直接用完整检查表上下文，跳过 `_plan_rag_queries` 多路改写；上下文里标注设备口径与知识点补充说明，并给出按表格列出设备/检查项目/检查方法/检查标准的指令。

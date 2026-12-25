@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 import commFunc
+from app.config import APPNAME_CN, APPNAME_EN
 from app.services.ai_http import make_cached_openai_client, make_openai_client
 from app.services.ai_local import get_local_config, local_server_available
 from app.services.rag_client import displaySource
@@ -98,7 +99,7 @@ CHUNK_OVERLAP = 100
 TOP_K = 5
 
 SYSTEM_PROMPT = (
-    "你是 E-Test 安全生产业务学习考试系统的项目知识库助手。\n"
+    f"你是 {APPNAME_EN} {APPNAME_CN} 的项目知识库助手。\n"
     "只能根据提供的参考资料回答用户问题，不得编造资料中没有的信息。\n"
     "如果参考资料不足以回答，明确说明“资料中没有明确说明”，不要自由发挥。\n"
     "禁止使用表情符号、感叹号和宣传式语气。\n"
