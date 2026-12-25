@@ -653,7 +653,7 @@ def _local_rag_context(question, topK=8, queries=None, refine=False,
 
 
 def local_rag_answer(question, topK=10, model=CHAT_MODEL, station="",
-                     client_type="qwen", thinking=True):
+                     client_type="qwen", thinking=False):
     """知识库+Qwen / 知识库+Hy4-Flash：从本地 RAG 检索条款，再用在线模型生成带引用的答案。"""
     try:
         from app.services.ai_mode import is_local_mode
@@ -695,8 +695,11 @@ def local_rag_answer(question, topK=10, model=CHAT_MODEL, station="",
                 **extra,
             )
         )
-        answer = response.choices[0].message.content or ""
-        return {"answer": answer.strip(), "references": references, "queries": queries, "error": False}
+        answer = (response.choices[0].message.content or "").strip()
+        if not answer:
+            return {"answer": "模型未返回回答内容，请重试或切换问答模式。",
+                    "references": references, "queries": queries, "error": True}
+        return {"answer": answer, "references": references, "queries": queries, "error": False}
     except Exception as e:
         return {
             "answer": f"知识库问答调用失败：{type(e).__name__}: {str(e)[:200]}",

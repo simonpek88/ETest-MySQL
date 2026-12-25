@@ -70,6 +70,21 @@ def session():
     return conn, conn.cursor()
 
 
+def invalidate_session() -> None:
+    """丢弃本会话缓存的连接，下次 session() 重新借新连接（不抛异常）。"""
+    if get_script_run_ctx(suppress_warning=True) is None:
+        return
+    try:
+        conn = st.session_state.pop(K.db_conn, None)
+    except Exception:
+        return
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 def close_session() -> None:
     """登出时归还本会话连接（不抛异常）。"""
     if get_script_run_ctx(suppress_warning=True) is None:

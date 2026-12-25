@@ -216,7 +216,9 @@ def page_knowledge_qa():
         modelLabel = {"hy4": "Hy4-Flash", "deepseek": "DeepSeek"}.get(client_type, "Qwen")
         station = str(st.session_state.get(K.StationCN, "") or "")
         with st.spinner(f"正在检索本地知识库并调用 {modelLabel} 生成回答..."):
-            result = project_rag.local_rag_answer(question, station=station, client_type=client_type)
+            result = project_rag.local_rag_answer(
+                question, station=station, client_type=client_type, thinking=False
+            )
         answer = result.get("answer", "")
         references = result.get("references", [])
         error = bool(result.get("error"))
@@ -390,7 +392,7 @@ def page_knowledge_qa():
             elif mode == "知识库+本地大模型":
                 st.markdown("您好，当前是知识库+本地大模型模式。我会从本地知识库检索相关条款，再由本机大模型生成答案，并展示引用依据。")
             elif mode == "知识库+Hy4-Flash":
-                st.markdown("您好，当前是知识库+Hy4-Flash模式。我会从本地知识库检索相关条款，再由 Hy4-Flash 生成答案，并展示引用依据（深度思考较慢，请稍候）。")
+                st.markdown("您好，当前是知识库+Hy4-Flash模式。我会从本地知识库检索相关条款，再由 Hy4-Flash 生成答案，并展示引用依据。")
             elif mode == "知识库+DeepSeek":
                 st.markdown("您好，当前是知识库+DeepSeek模式。我会从本地知识库检索相关条款，再由 DeepSeek 生成答案，并展示引用依据。")
             else:

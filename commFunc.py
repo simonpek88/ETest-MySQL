@@ -302,7 +302,25 @@ def execute_sql_and_commit(conn, cur, sql, params=None):
         else:
             # 如果sql是外部输入的，请确保它是安全的，或者使用其他方法来避免SQL注入
             cur.execute(sql)
-        conn.commit()
+        try:
+            conn.commit()
+        except Exception as commitErr:
+            # 连接池连接可能在 execute 后被回收/关闭，commit 读已关闭的 socket 报
+            # "read of closed file"。连接池已开 autocommit，SQL 已自动提交；
+            # 丢弃失效连接让下一轮重建，不再把已成功写入误报为失败。
+            autocommit = True
+            try:
+                autocommit = bool(conn.dbapi_connection.get_autocommit())
+            except Exception:
+                pass
+            if not autocommit or "closed" not in str(commitErr).lower():
+                raise
+            logging.warning("连接已关闭但 SQL 已自动提交，重建连接: %s", commitErr)
+            try:
+                from app.db import invalidate_session
+                invalidate_session()
+            except Exception:
+                pass
         return True
     except Exception as e:
         logging.exception("An error occurred while executing SQL: %s", sql)

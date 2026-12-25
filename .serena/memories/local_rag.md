@@ -102,3 +102,4 @@
 - `judge_rag_hit` 不再排除 supplement：人工解析/补充知识点算依据（之前被过滤导致"白写"）。
 - 练习解析只按本站 + 通用体系（DKZX/GSTX/GJBZ），其他站室权重 0.4→0（`rag_config.权重_其他站室` 已改 0）；不再引用别站参数。
 - 显示层中文号：`displaySource()`/`displayifyText()` 把 `BJ`/`TJ-1235` 显示为北京站/天津站-1235，底层 evidence_id 与检索 ID 一律不动，反查必须用原始 ID。
+- 知识库问答在线模型（Qwen/Hy4/DeepSeek）默认关闭思考（`local_rag_answer(thinking=False)`），Hy4 思考开实测慢约 10 倍且可能空正文；`local_rag/app/main.py` 启动时调用 `_patchProactorConnReset()` 过滤 Windows asyncio 连接重置日志（WinError 10054）。

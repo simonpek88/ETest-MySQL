@@ -20,6 +20,51 @@ from .search import build_index, get_index, reload_index
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+
+def _patchProactorConnReset():
+    """过滤 Windows asyncio Proactor 连接被远端重置时的 shutdown 异常日志。
+
+    对端断开后 socket.shutdown() 可能抛 ConnectionResetError（WinError 10054），
+    asyncio 默认回调会打印整段 Traceback 并跳过后续关闭清理；这里吞掉该清理异常。
+    """
+    try:
+        import socket
+        import asyncio.proactor_events as pe
+    except Exception:
+        return
+    cls = getattr(pe, "_ProactorBasePipeTransport", None)
+    if cls is None or getattr(cls, "_etestConnLostPatched", False):
+        return
+
+    def _call_connection_lost(self, exc):
+        if self._called_connection_lost:
+            return
+        try:
+            self._protocol.connection_lost(exc)
+        finally:
+            if self._sock is not None and hasattr(self._sock, "shutdown") and self._sock.fileno() != -1:
+                try:
+                    self._sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            if self._sock is not None:
+                try:
+                    self._sock.close()
+                except OSError:
+                    pass
+            self._sock = None
+            server = self._server
+            if server is not None:
+                server._detach()
+                self._server = None
+            self._called_connection_lost = True
+
+    cls._call_connection_lost = _call_connection_lost
+    cls._etestConnLostPatched = True
+
+
+_patchProactorConnReset()
+
 app = FastAPI(title="本地知识库 RAG 检索服务", version="0.2.0")
 
 
