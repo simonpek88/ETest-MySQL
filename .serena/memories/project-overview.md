@@ -69,7 +69,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 
 ### 本地知识库服务（2026-12-16 迁入项目）
 - `local_rag/app/`：`config.py` 定义构建与发布目录，`index_files.py` 负责快照同步和校验，`ingest.py` 切片，`search.py` 加载索引并检索，`main.py` 提供 HTTP 接口，`models.py` 管理模型。用 `local_rag.app.*` 导入。
-- `local_rag/tools/`：`build_index.py` 提供重建、发布和重载命令，`evaluate.py` 负责评测，`audit_chunks.py` 负责切片审计。
+- `local_rag/tools/`：`build_index.py` 先从数据库导出站室补充材料到 `QuesRefer/`，再重建并发布索引，另提供索引重载命令。`evaluate.py` 负责评测，`audit_chunks.py` 负责切片审计。
 - `D:/Local_RAG/data/` 是本机构建目录，配置、词表和模型也放在 `D:/Local_RAG/`。项目 `local_rag/data/` 是服务读取的发布目录，由 GitHub 在两台电脑间同步，`vectors.npy`、`chunks.json`、`table_parents.json` 使用 Git LFS。`docs_root: QuesRefer` 按项目根解析。详见 `mem:local_rag`。
 
 ### 资源与测试目录

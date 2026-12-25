@@ -1,23 +1,26 @@
 # -*- coding: utf-8 -*-
 """本地知识库索引构建 CLI。
 
-用法（项目根 或 本 tools/ 目录下均可）：
-  python build_index.py --help                   # 显示本帮助
-  python build_index.py --rebuild all            # 全量重建（覆盖）；必须显式指定
-  python build_index.py --reset                  # 只清空本机构建目录的索引
-  python build_index.py --status                 # 查看构建目录索引的来源分布
-  python build_index.py --rebuild 北京站SOP      # 清除 BJ 旧索引并只重建该目录（合并回索引）
-  python build_index.py --rebuild BJ             # 同上，用缩写
-  python build_index.py 北京站SOP 总控室SOP      # 只重建指定目录并合并回索引
-  python build_index.py --reload                 # 重载项目索引并核对版本
-  python build_index.py --docs 北京站SOP [目录名|缩写 ...]  # 导出题库人工解析为站室 md 补充材料
+在项目根目录运行 python -m local_rag.tools.build_index <参数>。
+在 local_rag/tools 目录也可运行 python build_index.py <参数>。
 
---docs <目录名|缩写> [目录名|缩写 ...]：把 questions 表中带【人工解析】标记的题目导出为
-  对应站室目录下的「<目录名>_题库解析补充.md」。只写 md 文件，不重建索引、不重载服务；
-  需要入库时再单独执行 python build_index.py --rebuild <目录名|缩写>。
-不带参数不会重建索引，只打印用法。
-构建成功后会把整套索引发布到项目的 local_rag/data；局部构建以该目录的索引为基线。
+  --rebuild 北京站SOP        导出北京站补充材料，重建该来源并合并回项目索引
+  --rebuild BJ TJ            用缩写指定多个来源，也可直接传入目录名
+  --rebuild all              导出所有站室补充材料，全量重建并覆盖项目索引
+  --reload                   让检索服务载入已发布的索引并核对版本
+  --status                   查看本机构建索引的来源分布
+  --reset                    清空本机构建目录的索引
+  --help                     显示本帮助，无参数时也显示
+
+导出会从数据库覆盖写入各站室的「<目录名>_题库解析补充.md」和
+「<目录名>_知识点补充.md」。内容更新请在题目审核或知识缺口管理中保存。
+已被现有条款覆盖的知识缺口会在导出时从数据库删除。
+构建成功后发布到项目的 local_rag/data，局部构建以该目录的索引为基线。
+发布后运行 --reload 使新索引生效。
+
+旧命令 --docs <目录名或缩写> [...] 仍可用于单独导出。
 """
+import argparse
 import json
 import sys
 import time
@@ -170,17 +173,19 @@ def build_with_progress(source_codes=None, merge=False):
 
 
 def rebuild_and_publish(targets=None):
-    """先准备局部构建基线，再发布成功生成的整套索引。"""
+    """准备构建基线，导出站室补充材料，再重建并发布索引。"""
     data = SETTINGS["data"]
     original_dirs = data["docs_dirs"]
-    dirs, codes = resolve_dirs(targets) if targets else ([], [])
+    dirs, codes = resolve_dirs(targets) if targets else (list(original_dirs), [])
     with index_build_lock():
         if codes:
             baseline = sync_index(publish=False)
             if baseline:
                 print(f"构建基线: {baseline['index_id']}", flush=True)
-            data["docs_dirs"] = {name: original_dirs[name] for name in dirs}
+        export_manual_analysis(dirs)
         try:
+            if codes:
+                data["docs_dirs"] = {name: original_dirs[name] for name in dirs}
             if not build_with_progress(source_codes=codes or None, merge=bool(codes)):
                 return
             meta = sync_index(publish=True)
@@ -219,18 +224,22 @@ def reload_published_index():
 
 
 def export_manual_analysis(dirs):
-    """从 questions 表导出带【人工解析】标记的题，写入对应站室目录的 md 文件。"""
-    catalog = {item["dir"]: item for item in SETTINGS.get("source_catalog", [])}
+    """按站室导出题库人工解析与已补充的知识点。"""
+    stations = {
+        item["dir"]: item["name"]
+        for item in SETTINGS.get("source_catalog", [])
+        if item.get("type") == "station" and item.get("name")
+    }
+    selected = [dir_name for dir_name in dirs if dir_name in stations]
+    if not selected:
+        return
+
     from mysql_pool import get_connection
     conn = get_connection()
     try:
         cur = conn.cursor()
-        for dir_name in dirs:
-            item = catalog.get(dir_name, {})
-            station = item.get("name", "")
-            if item.get("type") != "station" or not station:
-                print(f"跳过 {dir_name}: 非站室目录或未配置站室名", flush=True)
-                continue
+        for dir_name in selected:
+            station = stations[dir_name]
             cur.execute(
                 "SELECT chapterName, qAnalysis FROM questions "
                 "WHERE StationCN = %s AND qAnalysis LIKE %s ORDER BY chapterName, ID",
@@ -254,10 +263,12 @@ def export_manual_analysis(dirs):
             print(f"{dir_name}({station}): 导出 {len(rows)} 条 -> {target}", flush=True)
 
             # 独立导出知识缺口表（已补充的考点），覆盖写入，不追加、不带题干
-            # 导出前逐条查重：已被 SOP 现有条款完整覆盖的标记为「重复待删」，不写入 md
+            # 导出前逐条查重，删除已被 SOP 现有条款完整覆盖的知识缺口。
             try:
                 from app.services.knowledge_gap import (
-                    export_gaps_with_id, checkGapDuplicate, delete_gap,
+                    checkGapDuplicate,
+                    delete_gap,
+                    export_gaps_with_id,
                 )
                 gap_rows = export_gaps_with_id(station)
                 gap_lines = [f"# {station}知识点补充", ""]
@@ -286,7 +297,7 @@ def export_manual_analysis(dirs):
                     for gid, p, reason in skipped:
                         print(f"  ID={gid} {p}（{reason}）", flush=True)
             except Exception as exc:
-                print(f"{dir_name}({station}): 知识缺口导出跳过（{exc}）", flush=True)
+                raise RuntimeError(f"{dir_name}({station}): 知识缺口导出失败") from exc
     finally:
         if conn is not None:
             try:
@@ -311,57 +322,47 @@ def main():
         print(__doc__)
         return
 
-    if "--status" in args:
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    actions = parser.add_mutually_exclusive_group(required=True)
+    actions.add_argument("--rebuild", nargs="+", metavar="来源")
+    actions.add_argument("--docs", nargs="+", metavar="来源")
+    actions.add_argument("--status", action="store_true")
+    actions.add_argument("--reload", action="store_true")
+    actions.add_argument("--reset", action="store_true")
+
+    positional_rebuild = not args[0].startswith("-")
+    options = parser.parse_args(["--rebuild", *args] if positional_rebuild else args)
+
+    if options.status:
         status()
         return
 
-    if "--reload" in args:
+    if options.reload:
         reload_published_index()
         return
 
-    if "--reset" in args:
+    if options.reset:
         with index_build_lock():
             for key in INDEX_KEYS:
                 data_path(key).unlink(missing_ok=True)
-        print("已清空本机构建索引，如需重建请运行: python build_index.py --rebuild all")
+        print("已清空本机构建索引，可运行 python -m local_rag.tools.build_index --rebuild all 重建")
         return
 
-    if "--rebuild" in args:
-        i = args.index("--rebuild")
-        targets = []
-        for a in args[i + 1:]:
-            if a.startswith("--"):
-                break
-            targets.append(a)
-        if not targets:
-            print("用法: python build_index.py --rebuild <目录名|缩写|all>")
-            return
-        rebuild_and_publish(None if "all" in targets else targets)
-        return
-
-    if "--docs" in args:
-        i = args.index("--docs")
-        targets = []
-        for a in args[i + 1:]:
-            if a.startswith("--"):
-                break
-            targets.append(a)
-        if not targets:
-            print("用法: python build_index.py --docs <目录名|缩写>")
-            return
+    if options.docs:
         try:
-            dirs, _ = resolve_dirs(targets)
-            export_manual_analysis(dirs)
+            dirs, _ = resolve_dirs(options.docs)
         except ValueError as exc:
-            print(exc)
+            parser.error(str(exc))
+        with index_build_lock():
+            export_manual_analysis(dirs)
         return
 
-    wanted = [a for a in args if not a.startswith("--")]
-    if wanted:
-        rebuild_and_publish(wanted)
-        return
-
-    print(__doc__)
+    targets = options.rebuild
+    if "all" in targets:
+        if positional_rebuild or targets != ["all"]:
+            parser.error("全量重建请单独指定 --rebuild all")
+        targets = None
+    rebuild_and_publish(targets)
 
 
 if __name__ == "__main__":
