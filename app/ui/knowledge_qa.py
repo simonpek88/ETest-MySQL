@@ -9,6 +9,7 @@ import streamlit as st
 import streamlit_antd_components as sac
 
 import project_rag
+from app.services.ai_local import local_server_available
 from app.services.ai_mode import is_local_mode
 from app.services.knowledge_gap import upsert_gap
 from app.services.qa_log import (
@@ -23,11 +24,12 @@ from app.ui.knowledge_qa_settings import render_knowledge_live_setting
 
 logger = logging.getLogger(__name__)
 
+_LOCAL_MODEL_MODE = "知识库+本地大模型"
 _MODEL_MODES = {
     "知识库+Qwen": ("qwen", "Qwen", K.project_local_messages),
     "知识库+Hy4-Flash": ("hy4", "Hy4-Flash", K.project_hy4_messages),
     "知识库+DeepSeek": ("deepseek", "DeepSeek", K.project_ds_messages),
-    "知识库+本地大模型": ("local", "本地大模型", K.project_local_llm_messages),
+    _LOCAL_MODEL_MODE: ("local", "本地大模型", K.project_local_llm_messages),
 }
 
 # 模型自报"目标参数/资料缺失"或"相关参数不等同"的标记，语义级判断，优先于词项匹配
@@ -105,12 +107,13 @@ def page_knowledge_qa():
     )
 
     localMode = is_local_mode()
-    modeLabels = ["知识库+本地大模型"] if localMode else list(_MODEL_MODES)
+    modeLabels = [_LOCAL_MODEL_MODE] if localMode else list(_MODEL_MODES)
     defaultMode = modeLabels[0]
     resetMode = st.session_state.pop(K.project_qa_enter, False)
     currentMode = st.session_state.get(K.project_qa_mode)
     if resetMode or currentMode not in modeLabels:
         st.session_state.pop(K.project_qa_mode, None)
+        currentMode = defaultMode
     if localMode:
         st.caption(":gray[本地模式：仅本地知识库问答可用，在线问答已停用，数据不出本机]")
     for _, _, key in _MODEL_MODES.values():
@@ -119,7 +122,7 @@ def page_knowledge_qa():
 
     def submit_model_question(question):
         question = str(question or "").strip()
-        if not question:
+        if not question or model_blocked:
             return
         client_type, modelLabel, messages_key = _MODEL_MODES[mode]
         station = str(st.session_state.get(K.StationCN, "") or "")
@@ -193,16 +196,29 @@ def page_knowledge_qa():
         })
         st.rerun()
 
-    mode_items = [
-        sac.SegmentedItem(label=label, icon="lightning-charge" if label == "知识库+本地大模型" else "robot")
-        for label in modeLabels
-    ]
-    mode = sac.segmented(items=mode_items, index=0, align="center", color="orange", key=K.project_qa_mode)
-    if mode not in modeLabels:
-        mode = defaultMode
+    model_selector = st.container()
     controls, clear = st.columns([5, 1])
     with controls:
         force_live = render_knowledge_live_setting("qa")
+    local_model_disabled = force_live and not local_server_available()
+    with model_selector:
+        mode_items = [
+            sac.SegmentedItem(
+                label=label,
+                icon="lightning-charge" if label == _LOCAL_MODEL_MODE else "robot",
+                disabled=label == _LOCAL_MODEL_MODE and local_model_disabled,
+            )
+            for label in modeLabels
+        ]
+        default_index = (
+            None if currentMode == _LOCAL_MODEL_MODE and local_model_disabled else modeLabels.index(currentMode)
+        )
+        mode = sac.segmented(items=mode_items, index=default_index, align="center", color="orange", key=K.project_qa_mode)
+        if local_model_disabled:
+            st.caption("本地模型服务未启动，启动后刷新页面即可使用实时问答。")
+    if mode not in modeLabels:
+        mode = currentMode
+    model_blocked = mode == _LOCAL_MODEL_MODE and local_model_disabled
     messages_key = _MODEL_MODES[mode][2]
     with clear:
         if st.button("清空对话", key=f"project_qa_clear_{mode}"):
@@ -221,12 +237,12 @@ def page_knowledge_qa():
             if index % 3 == 0:
                 columns = st.columns(3)
             with columns[index % 3]:
-                if st.button(question, key=f"knowledge_recent_{index}", width="stretch"):
+                if st.button(question, key=f"knowledge_recent_{index}", width="stretch", disabled=model_blocked):
                     submit_model_question(question)
 
     st.divider()
     messages = st.session_state[messages_key]
-    if not messages:
+    if not messages and not model_blocked:
         with st.chat_message("assistant"):
             st.markdown("请输入要查询的企业规章制度问题。回答下方可展开查看所用依据。")
 
@@ -266,7 +282,7 @@ def page_knowledge_qa():
                             st.caption(" · ".join(part for part in (ref.get("file"), citation) if part))
                         st.markdown(ref["text"])
     userQuestion = st.chat_input(
-        "请输入要查询的问题", key="project_qa_chat_input"
+        "请输入要查询的问题", key="project_qa_chat_input", disabled=model_blocked,
     )
     if userQuestion:
         submit_model_question(userQuestion)
