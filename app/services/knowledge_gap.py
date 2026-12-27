@@ -132,9 +132,14 @@ def ensure_knowledge_gaps_table():
     )
     # 旧记录补齐关联表：source_qids 只作为显示字段，关联表才是完整数据来源
     for row in execute_sql(
-        cur, "SELECT ID, source_qids FROM knowledge_gaps WHERE source_qids<>''"
+        cur, "SELECT g.ID,g.source_qids FROM knowledge_gaps g WHERE g.source_qids<>'' "
+             "AND NOT EXISTS (SELECT 1 FROM gap_questions q WHERE q.gap_id=g.ID)"
     ):
-        for qid in str(row[1] or "").split(","):
+        preview = str(row[1] or "")
+        legacy_qids = preview.split(",")
+        if len(preview) == 512:
+            legacy_qids.pop()  # 旧显示字段可能在最后一个 ID 中间被截断。
+        for qid in legacy_qids:
             qid = qid.strip()
             if qid:
                 execute_sql_and_commit(
@@ -166,20 +171,26 @@ def _merge_qid(conn, cur, row, qid):
     """把新题 ID 写入关联表（完整保存），并同步显示字段。"""
     gap_id = int(row[0])
     qid = str(qid)
-    execute_sql_and_commit(
-        conn, cur,
-        "INSERT IGNORE INTO gap_questions(gap_id, qid) VALUES(%s, %s)",
-        (gap_id, qid),
-    )
-    qidRows = execute_sql(
-        cur, "SELECT qid FROM gap_questions WHERE gap_id=%s ORDER BY qid", (gap_id,)
-    )
-    display = ",".join(str(item[0]) for item in qidRows)
-    execute_sql_and_commit(
-        conn, cur, "UPDATE knowledge_gaps SET source_qids=%s WHERE ID=%s",
-        (display[:512], gap_id),
-    )
-    return gap_id
+    conn.begin()
+    try:
+        cur.execute("SELECT ID FROM knowledge_gaps WHERE ID=%s FOR UPDATE", (gap_id,))
+        if not cur.fetchone():
+            conn.rollback()
+            return 0
+        cur.execute("INSERT IGNORE INTO gap_questions(gap_id,qid) VALUES(%s,%s)", (gap_id, qid))
+        cur.execute("SELECT qid FROM gap_questions WHERE gap_id=%s ORDER BY qid", (gap_id,))
+        display = ""
+        for item in cur.fetchall():
+            part = ("," if display else "") + item[0]
+            if len(display) + len(part) > 512:
+                break
+            display += part
+        cur.execute("UPDATE knowledge_gaps SET source_qids=%s WHERE ID=%s", (display, gap_id))
+        conn.commit()
+        return gap_id
+    except Exception:
+        conn.rollback()
+        raise
 
 
 def upsert_gap(station, chapter, question, qid, source="practice_ai", clause=""):
@@ -327,8 +338,8 @@ def checkGapDuplicate(station, point, content):
     返回 (是否重复, 原因)。检索/模型异常时返回 (False, 原因)，不阻断保存。
     """
     try:
-        from app.services.rag_client import retrieve_context
         from app.services.ai_http import make_cached_openai_client
+        from app.services.rag_client import retrieve_context
 
         # 查重只比对本站条款，不读用户权重配置（也避免在命令行环境触发界面缓存组件）
         stationCodes = {
@@ -376,6 +387,9 @@ def save_gap_content(gap_id, content, autoCheck=False):
     autoCheck=True 时先查重，已被现有条款覆盖则标为「重复待删」，不进导出。
     返回 (状态, 查重说明)。
     """
+    from app.services.qa_log import ensure_qa_log_table
+
+    ensure_qa_log_table()
     conn, cur = session()
     content = str(content or "").strip()
     status = "已补充" if content else "待补充"
@@ -391,37 +405,46 @@ def save_gap_content(gap_id, content, autoCheck=False):
                 note = f"自动查重判定已被现有条款覆盖（{reason}），已标记重复待删，不会进入知识库"
     execute_sql_and_commit(
         conn, cur,
-        "UPDATE knowledge_gaps SET content=%s, status=%s WHERE ID=%s",
-        (content, status, gap_id),
+        "UPDATE knowledge_gaps g LEFT JOIN qa_log q ON q.gap_id=g.ID "
+        "SET g.content=%s,g.status=%s,q.resolved=%s WHERE g.ID=%s",
+        (content, status, int(status in ("已补充", "重复待删")), gap_id),
     )
-    from app.services.qa_log import mark_qa_gap_resolved, mark_qa_gap_unresolved
-    if status in ("已补充", "重复待删"):
-        mark_qa_gap_resolved(gap_id)
-    else:
-        mark_qa_gap_unresolved(gap_id)
     return status, note
 
 
 def set_gap_status(gap_id, status):
+    from app.services.qa_log import ensure_qa_log_table
+
+    ensure_qa_log_table()
     conn, cur = session()
     execute_sql_and_commit(
         conn, cur,
-        "UPDATE knowledge_gaps SET status=%s WHERE ID=%s",
-        (status, gap_id),
+        "UPDATE knowledge_gaps g LEFT JOIN qa_log q ON q.gap_id=g.ID "
+        "SET g.status=%s,q.resolved=%s WHERE g.ID=%s",
+        (status, int(status in ("已补充", "重复待删")), gap_id),
     )
 
 
 def delete_gap(gap_id):
     """删除误登记/重复的知识缺口，清理关联表与问答日志的失效引用。"""
+    from app.services.qa_log import ensure_qa_log_table
+
+    ensure_qa_log_table()
     conn, cur = session()
     gap_id = int(gap_id or 0)
-    execute_sql_and_commit(conn, cur, "DELETE FROM gap_questions WHERE gap_id=%s", (gap_id,))
-    execute_sql_and_commit(conn, cur, "DELETE FROM knowledge_gaps WHERE ID=%s", (gap_id,))
-    execute_sql_and_commit(
-        conn, cur,
-        "UPDATE qa_log SET gap_id=0, resolved=0, candidate_reason='' WHERE gap_id=%s",
-        (gap_id,),
-    )
+    if gap_id <= 0:
+        return
+    conn.begin()
+    try:
+        cur.execute("SELECT ID FROM knowledge_gaps WHERE ID=%s FOR UPDATE", (gap_id,))
+        cur.fetchall()
+        cur.execute("DELETE FROM gap_questions WHERE gap_id=%s", (gap_id,))
+        cur.execute("UPDATE qa_log SET gap_id=0,resolved=0,candidate_reason='' WHERE gap_id=%s", (gap_id,))
+        cur.execute("DELETE FROM knowledge_gaps WHERE ID=%s", (gap_id,))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
 
 
 def save_gap_chapter(gap_id, chapter):

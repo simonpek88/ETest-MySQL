@@ -16,6 +16,7 @@ from app.db import session
 from app.paths import INPUT_QUES, ensure_dir
 from app.services.ai_mode import (
     AI_MODES,
+    KNOWLEDGE_LIVE_PARAM,
     LOCAL_MODE,
     ensure_ai_mode_param,
     get_ai_mode,
@@ -24,6 +25,7 @@ from app.services.ai_mode import (
 from app.services.crypto import hash_password
 from app.services.export import examResulttoExcel, questoWord
 from app.state import K
+from app.ui.knowledge_qa_settings import render_knowledge_live_setting
 from commFunc import (
     execute_sql,
     execute_sql_and_commit,
@@ -358,6 +360,15 @@ def addExamIDD():
             st.error(f"考试场次 [{examName}] 添加失败")
 
 
+def _default_station_params(cur):
+    rows = execute_sql(
+        cur,
+        "SELECT paramName,param,paramType FROM setup_默认 WHERE paramName NOT IN (%s,%s) ORDER BY ID",
+        ("测试模式", KNOWLEDGE_LIVE_PARAM),
+    )
+    return [*rows, (KNOWLEDGE_LIVE_PARAM, 0, "others")]
+
+
 @st.fragment
 def addStation():
     conn, cur = session()
@@ -410,9 +421,11 @@ def addStation():
                         );"""
                 cur.execute(sql)
                 conn.commit()
-                # 将默认表的数据插入到新创建的临时表中
-                sql = f"INSERT INTO {quotedStationTable}(paramName, param, paramType) SELECT paramName, param, paramType from setup_默认"
-                execute_sql_and_commit(conn, cur, sql)
+                cur.executemany(
+                    f"INSERT INTO {quotedStationTable}(paramName,param,paramType) VALUES(%s,%s,%s)",
+                    _default_station_params(cur),
+                )
+                conn.commit()
 
             # 复制知识库检索设置模板（默认行）到新站室；本站勾选与优先由管理员在页面设置
             sql = """INSERT INTO rag_config(StationCN, paramName, paramValue, paramType)
@@ -550,10 +563,17 @@ def updateSwitchOption(quesType):
 
 def setupReset():
     conn, cur = session()
-
-    execute_sql_and_commit(conn, cur, sql=f"DELETE from setup_{st.session_state[K.StationCN]} where ID > 0")
-    sql = f"INSERT INTO setup_{st.session_state[K.StationCN]}(paramName, param, paramType) SELECT paramName, param, paramType from setup_默认"
-    execute_sql_and_commit(conn, cur, sql)
+    station = st.session_state[K.StationCN]
+    table = quote_identifier(f"setup_{station}")
+    conn.begin()
+    try:
+        defaults = _default_station_params(cur)
+        cur.execute(f"DELETE FROM {table} WHERE ID > 0")
+        cur.executemany(f"INSERT INTO {table}(paramName,param,paramType) VALUES(%s,%s,%s)", defaults)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     sql = ("UPDATE questionaff set chapterRatio = 10, examChapterRatio = 10 "
            "where StationCN = %s and (chapterName = '公共题库' or chapterName = '错题集')")
     execute_sql_and_commit(conn, cur, sql, (st.session_state[K.StationCN],))
@@ -731,6 +751,7 @@ def page_settings():
         )
         if st.session_state[mode_key] == LOCAL_MODE and not st.session_state.get(K.local_llm_available, False):
             st.caption(":gray[未检测到本机模型服务，本地模式解析暂不可用；不会改用在线模型]")
+        render_knowledge_live_setting("settings")
 
         AIModel, AIModelIndex = [], 0
         sql = f"SELECT paramName, param, ID from setup_{st.session_state[K.StationCN]} where paramName like '%大模型' and paramType = 'others' order by ID"

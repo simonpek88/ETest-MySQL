@@ -1,24 +1,34 @@
 # -*- coding: utf-8 -*-
-"""企业知识库问答页：项目问答、知识库+Qwen、知识库+本地大模型。
-
-从 demo.py 拆出，避免正式功能继续堆在 Demo 文件里。
-页面内 session_state key 保持原有命名，避免聊天状态与 CSS 选择器失效。
-"""
+"""企业知识库问答页。"""
 import hashlib
-import json
-import re
+import logging
+import time
+from datetime import datetime
 
 import streamlit as st
 import streamlit_antd_components as sac
-from streamlit_extras.metric_cards import style_metric_cards
 
 import project_rag
-from app.paths import PROJECT_OVERVIEW
 from app.services.ai_mode import is_local_mode
 from app.services.knowledge_gap import upsert_gap
-from app.services.qa_log import log_qa
-from app.services.rag_client import displaySource, displayifyText
+from app.services.qa_log import (
+    get_cached_qa,
+    log_qa,
+    recent_qa_questions,
+    record_qa_hit,
+)
+from app.services.rag_client import displayifyText, displaySource, loaded_index_id
 from app.state import K
+from app.ui.knowledge_qa_settings import render_knowledge_live_setting
+
+logger = logging.getLogger(__name__)
+
+_MODEL_MODES = {
+    "知识库+Qwen": ("qwen", "Qwen", K.project_local_messages),
+    "知识库+Hy4-Flash": ("hy4", "Hy4-Flash", K.project_hy4_messages),
+    "知识库+DeepSeek": ("deepseek", "DeepSeek", K.project_ds_messages),
+    "知识库+本地大模型": ("local", "本地大模型", K.project_local_llm_messages),
+}
 
 # 模型自报"目标参数/资料缺失"或"相关参数不等同"的标记，语义级判断，优先于词项匹配
 _GAP_MARKERS = (
@@ -63,75 +73,8 @@ def registerGap(question, station, references, answer="", error=False):
         return 0
 
 
-def project_qa_normalize(value):
-    text = str(value or "").lower()
-    text = re.sub(r"\s+", "", text)
-    return re.sub(r"[，。？！、；：,.?!;:'“”‘’（）()《》<>【】\[\]{}]+", "", text)
-
-
-def project_qa_bigrams(text):
-    return {text[i:i + 2] for i in range(len(text) - 1)}
-
-
-def project_qa_load():
-    path = PROJECT_OVERVIEW / "project_qa_kb.json"
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            kb = json.load(f)
-        return kb.get("items", []), kb.get("categories", [])
-    except Exception:
-        return [], []
-
-
-def project_qa_match(question, items):
-    q = project_qa_normalize(question)
-    if not q:
-        return None, 0
-
-    qChars = set(q)
-    qBigrams = project_qa_bigrams(q)
-    bestItem, bestScore = None, 0
-
-    for item in items:
-        score = 0
-        candidates = [item.get("question", "")] + [str(x) for x in item.get("aliases", [])]
-        candidates = [project_qa_normalize(x) for x in candidates]
-        candidates = [x for x in candidates if x]
-
-        for cand in candidates:
-            if q == cand:
-                score = max(score, 120)
-            elif len(cand) >= 4 and len(q) >= 4 and (q in cand or cand in q):
-                score = max(score, 85)
-            score += len(qChars & set(cand)) * 2
-            score += len(qBigrams & project_qa_bigrams(cand)) * 3
-
-        for keyword in item.get("keywords", []):
-            keyword = project_qa_normalize(keyword)
-            if keyword and keyword in q:
-                score += 15
-
-        if score > bestScore:
-            bestItem, bestScore = item, score
-
-    return bestItem, bestScore
-
-
-def project_qa_answer(question, items):
-    item, score = project_qa_match(question, items)
-    if item is None or score < 20:
-        answer = ("我暂时没有把这个问题整理进演示知识库。\n\n"
-                  "可以从上方推荐问题中选择，或换个说法，例如“项目亮点”“技术栈”“智能练习”“安全机制”。")
-        return answer, [], None
-
-    sources = [str(x) for x in item.get("sources", []) if x]
-    answer = str(item.get("answer", "")).strip()
-    return answer, sources, item.get("question", "")
-
-
 def page_knowledge_qa():
     st.subheader(":orange[企业知识库]", divider="rainbow")
-    st.caption("支持项目问答、知识库+Qwen 和知识库+本地大模型三种模式。")
     st.markdown("""
     <style>
     div[data-testid="stChatMessage"] p,
@@ -161,69 +104,64 @@ def page_knowledge_qa():
         "</style>"
     )
 
-    items, categories = project_qa_load()
-    if not items:
-        st.error("未找到 Project_Overview/project_qa_kb.json，请检查知识库数据文件。")
-        return
-
     localMode = is_local_mode()
-    localAvailable = bool(st.session_state.get(K.local_llm_available, False))
-    modeLabels = ["项目问答"]
-    if not localMode:
-        modeLabels.append("知识库+Qwen")
-        modeLabels.append("知识库+Hy4-Flash")
-        modeLabels.append("知识库+DeepSeek")
-    modeLabels.append("知识库+本地大模型")
-    defaultMode = "项目问答" if localMode else "知识库+Qwen"
-    defaultIndex = modeLabels.index(defaultMode)
+    modeLabels = ["知识库+本地大模型"] if localMode else list(_MODEL_MODES)
+    defaultMode = modeLabels[0]
     resetMode = st.session_state.pop(K.project_qa_enter, False)
     currentMode = st.session_state.get(K.project_qa_mode)
-    if (resetMode or currentMode not in modeLabels
-            or (currentMode == "知识库+本地大模型" and not localAvailable)):
+    if resetMode or currentMode not in modeLabels:
         st.session_state.pop(K.project_qa_mode, None)
     if localMode:
         st.caption(":gray[本地模式：仅本地知识库问答可用，在线问答已停用，数据不出本机]")
-    if K.project_qa_messages not in st.session_state:
-        st.session_state[K.project_qa_messages] = []
-    if K.project_local_messages not in st.session_state:
-        st.session_state[K.project_local_messages] = []
-    if K.project_local_llm_messages not in st.session_state:
-        st.session_state[K.project_local_llm_messages] = []
-    if K.project_hy4_messages not in st.session_state:
-        st.session_state[K.project_hy4_messages] = []
-    if K.project_ds_messages not in st.session_state:
-        st.session_state[K.project_ds_messages] = []
+    for _, _, key in _MODEL_MODES.values():
+        if key not in st.session_state:
+            st.session_state[key] = []
 
-    def submit_project_qa(question):
+    def submit_model_question(question):
         question = str(question or "").strip()
         if not question:
             return
-        answer, sources, matched = project_qa_answer(question, items)
-        st.session_state[K.project_qa_messages].append({"role": "user", "content": question})
-        st.session_state[K.project_qa_messages].append({
-            "role": "assistant",
-            "content": answer,
-            "sources": sources,
-            "matched": matched,
-        })
-        st.rerun()
-
-    def submit_project_local(question, client_type="qwen", messages_key=None):
-        question = str(question or "").strip()
-        if not question:
-            return
-        messages_key = messages_key or K.project_local_messages
-        modelLabel = {"hy4": "Hy4-Flash", "deepseek": "DeepSeek"}.get(client_type, "Qwen")
+        client_type, modelLabel, messages_key = _MODEL_MODES[mode]
         station = str(st.session_state.get(K.StationCN, "") or "")
+        if not force_live:
+            cached = None
+            try:
+                cached = get_cached_qa(question, station)
+                if cached:
+                    record_qa_hit(cached["id"])
+            except Exception:
+                logger.exception("读取历史问答或记录命中失败")
+            if cached:
+                st.session_state[messages_key].extend([
+                    {"role": "user", "content": question},
+                    {"role": "assistant", "content": cached["answer"],
+                     "references": cached["references"], "answered_at": cached["answered_at"],
+                     "answer_origin": "历史答案", "scope": cached["scope"]},
+                ])
+                st.rerun()
+
+        started_at = time.monotonic()
+        index_id = ""
         with st.spinner(f"正在检索本地知识库并调用 {modelLabel} 生成回答..."):
-            result = project_rag.local_rag_answer(
-                question, station=station, client_type=client_type, thinking=client_type == "hy4"
-            )
+            try:
+                index_id = loaded_index_id()
+                if client_type == "local":
+                    result = project_rag.local_model_rag_answer(question)
+                else:
+                    result = project_rag.local_rag_answer(question, station=station, client_type=client_type)
+            except Exception:
+                logger.exception("知识库问答流程失败")
+                result = {"answer": "本次知识库问答未完成，请稍后重试。", "error": True, "status": "request_error"}
         answer = result.get("answer", "")
         references = result.get("references", [])
         error = bool(result.get("error"))
-        gapId = registerGap(question, station, references, answer, error)
-        abandoned = error or "知识库问答调用失败" in answer or answerSaysGap(answer)
+        status = result.get("status", "request_error" if error else "success")
+        gap_error = error or status == "missing_citations"
+        gapId = registerGap(question, station, references, answer, gap_error)
+        abandoned = status != "success" or not answer.strip() or answerSaysGap(answer)
+        if not index_id or abandoned or index_id != loaded_index_id():
+            index_id = ""
+        save_failed = False
         try:
             log_qa(
                 question, answer,
@@ -233,176 +171,71 @@ def page_knowledge_qa():
                 user=st.session_state.get(K.userName, ""),
                 abandoned=abandoned,
                 gapId=gapId,
+                index_id=index_id,
+                provider=client_type,
+                result_status=status,
+                duration_ms=round((time.monotonic() - started_at) * 1000),
             )
         except Exception:
-            pass
+            save_failed = True
+            logger.exception("保存实时问答失败")
         st.session_state[messages_key].append({"role": "user", "content": question})
         st.session_state[messages_key].append({
             "role": "assistant",
             "content": answer,
             "references": references,
-            "gapLevel": gapLevel(references, answer, error),
+            "gapLevel": gapLevel(references, answer, gap_error),
             "gapId": gapId,
-            "error": result.get("error", False),
+            "status": status,
+            "answer_origin": "实时生成" if not error else "",
+            "answered_at": datetime.now(),
+            "save_failed": save_failed,
         })
         st.rerun()
 
-    def submit_project_hy4(question):
-        submit_project_local(question, client_type="hy4", messages_key=K.project_hy4_messages)
-
-    def submit_project_ds(question):
-        submit_project_local(question, client_type="deepseek", messages_key=K.project_ds_messages)
-
-    def submit_project_local_llm(question):
-        question = str(question or "").strip()
-        if not question:
-            return
-        station = str(st.session_state.get(K.StationCN, "") or "")
-        with st.spinner("正在检索本地知识库并调用本地大模型生成回答，请稍候..."):
-            result = project_rag.local_model_rag_answer(question)
-        answer = result.get("answer", "")
-        references = result.get("references", [])
-        error = bool(result.get("error"))
-        gapId = registerGap(question, station, references, answer, error)
-        abandoned = error or "知识库问答调用失败" in answer or answerSaysGap(answer)
-        try:
-            log_qa(
-                question, answer,
-                queries=result.get("queries"),
-                references=references,
-                station=station,
-                user=st.session_state.get(K.userName, ""),
-                abandoned=abandoned,
-                gapId=gapId,
-            )
-        except Exception:
-            pass
-        st.session_state[K.project_local_llm_messages].append({"role": "user", "content": question})
-        st.session_state[K.project_local_llm_messages].append({
-            "role": "assistant",
-            "content": answer,
-            "references": references,
-            "gapLevel": gapLevel(references, answer, error),
-            "gapId": gapId,
-            "error": error,
-        })
-        st.rerun()
-
-    mode_items = [sac.SegmentedItem(label="项目问答", icon="patch-check")]
-    if not localMode:
-        mode_items.append(sac.SegmentedItem(label="知识库+Qwen", icon="robot"))
-        mode_items.append(sac.SegmentedItem(label="知识库+Hy4-Flash", icon="robot"))
-        mode_items.append(sac.SegmentedItem(label="知识库+DeepSeek", icon="robot"))
-    mode_items.append(sac.SegmentedItem(
-        label="知识库+本地大模型", icon="lightning-charge", disabled=not localAvailable))
-    mode = sac.segmented(
-        items=mode_items,
-        index=defaultIndex,
-        align="center", color="orange", key=K.project_qa_mode,
-    )
-    if not mode:
-        mode = st.session_state.get(K.project_qa_mode) or defaultMode
-    onlineModes = ("知识库+Qwen", "知识库+Hy4-Flash", "知识库+DeepSeek", "知识库+本地大模型")
-
-    if mode == "项目问答":
-        metricCols = st.columns(4)
-        metricCols[0].metric("知识条目", len(items))
-        metricCols[1].metric("知识分类", len(categories))
-        metricCols[2].metric("覆盖来源", len({s for item in items for s in item.get("sources", [])}))
-        metricCols[3].metric("演示模式", "离线可运行")
-    else:
-        metricCols = st.columns(3)
-        metricCols[0].metric("检索方式", "本地知识库检索")
-        modelLabel = {
-            "知识库+Hy4-Flash": project_rag.HY4_MODEL,
-            "知识库+DeepSeek": project_rag.DS_MODEL,
-            "知识库+本地大模型": "本地大模型",
-        }.get(mode, project_rag.CHAT_MODEL)
-        metricCols[1].metric("生成模型", modelLabel)
-        metricCols[2].metric("引用", "带出处标注")
-    style_metric_cards(border_left_color="#FF8C00")
-
-    filterCol, clearCol = st.columns([5, 1])
-    with filterCol:
-        if mode == "项目问答":
-            selectedCategory = st.radio("按主题筛选", ["全部"] + categories,
-                                        horizontal=True, key="project_qa_category")
-    with clearCol:
+    mode_items = [
+        sac.SegmentedItem(label=label, icon="lightning-charge" if label == "知识库+本地大模型" else "robot")
+        for label in modeLabels
+    ]
+    mode = sac.segmented(items=mode_items, index=0, align="center", color="orange", key=K.project_qa_mode)
+    if mode not in modeLabels:
+        mode = defaultMode
+    controls, clear = st.columns([5, 1])
+    with controls:
+        force_live = render_knowledge_live_setting("qa")
+    messages_key = _MODEL_MODES[mode][2]
+    with clear:
         if st.button("清空对话", key=f"project_qa_clear_{mode}"):
-            if mode == "项目问答":
-                st.session_state[K.project_qa_messages] = []
-            elif mode == "知识库+本地大模型":
-                st.session_state[K.project_local_llm_messages] = []
-            elif mode == "知识库+Hy4-Flash":
-                st.session_state[K.project_hy4_messages] = []
-            elif mode == "知识库+DeepSeek":
-                st.session_state[K.project_ds_messages] = []
-            else:
-                st.session_state[K.project_local_messages] = []
+            st.session_state[messages_key] = []
             st.rerun()
 
-    st.markdown("##### 推荐问题")
-    quickCols = st.columns(3)
-    if mode in onlineModes:
-        localQuestions = [
-            "清管器发送出站的操作步骤是什么？",
-            "储油罐高低液位报警带油测试如何操作？",
-            "过滤器滤芯更换前需要做哪些检查？",
-            "交接班需要检查哪些内容？",
-            "收球操作的主要步骤有哪些？",
-            "中心控制输油时如何监控运行参数？",
-        ]
-        for idx, question in enumerate(localQuestions):
-            with quickCols[idx % 3]:
-                if st.button(question, key=f"project_local_quick_{idx}", width="stretch"):
-                    if mode == "知识库+本地大模型":
-                        submit_project_local_llm(question)
-                    elif mode == "知识库+Hy4-Flash":
-                        submit_project_hy4(question)
-                    elif mode == "知识库+DeepSeek":
-                        submit_project_ds(question)
-                    else:
-                        submit_project_local(question)
-    else:
-        filteredItems = items if selectedCategory == "全部" else [
-            item for item in items if item.get("category") == selectedCategory
-        ]
-        for idx, item in enumerate(filteredItems[:6]):
-            with quickCols[idx % 3]:
-                question = item.get("question", "")
-                key = f"project_qa_quick_{mode}_{item.get('id', idx)}"
-                if st.button(question, key=key, width="stretch"):
-                    submit_project_qa(question)
+    station = str(st.session_state.get(K.StationCN, "") or "")
+    try:
+        recent_questions = recent_qa_questions(station)
+    except Exception:
+        logger.exception("读取最近回答的问题失败")
+        recent_questions = []
+    if recent_questions:
+        st.markdown("##### 推荐问题")
+        for index, question in enumerate(recent_questions):
+            if index % 3 == 0:
+                columns = st.columns(3)
+            with columns[index % 3]:
+                if st.button(question, key=f"knowledge_recent_{index}", width="stretch"):
+                    submit_model_question(question)
 
     st.divider()
-    if mode == "项目问答":
-        messages = st.session_state[K.project_qa_messages]
-    elif mode == "知识库+本地大模型":
-        messages = st.session_state[K.project_local_llm_messages]
-    elif mode == "知识库+Hy4-Flash":
-        messages = st.session_state[K.project_hy4_messages]
-    elif mode == "知识库+DeepSeek":
-        messages = st.session_state[K.project_ds_messages]
-    else:
-        messages = st.session_state[K.project_local_messages]
+    messages = st.session_state[messages_key]
     if not messages:
         with st.chat_message("assistant"):
-            if mode == "项目问答":
-                st.markdown("您好，我是 E-Test 项目知识库助手。您可以问我项目定位、功能模块、技术架构、AI 能力、安全机制等问题。")
-            elif mode == "知识库+本地大模型":
-                st.markdown("您好，当前是知识库+本地大模型模式。我会从本地知识库检索相关条款，再由本机大模型生成答案，并展示引用依据。")
-            elif mode == "知识库+Hy4-Flash":
-                st.markdown("您好，当前是知识库+Hy4-Flash模式。我会从本地知识库检索相关条款，再由 Hy4-Flash 生成答案，并展示引用依据。")
-            elif mode == "知识库+DeepSeek":
-                st.markdown("您好，当前是知识库+DeepSeek模式。我会从本地知识库检索相关条款，再由 DeepSeek 生成答案，并展示引用依据。")
-            else:
-                st.markdown("您好，当前是知识库+Qwen模式。我会从本地知识库检索相关条款，再由 Qwen 生成答案，并展示引用依据。")
-            st.caption("点击上方推荐问题，或直接在下方输入问题。")
+            st.markdown("请输入要查询的企业规章制度问题。回答下方可展开查看所用依据。")
 
     for msg in messages:
         with st.chat_message(msg.get("role", "assistant")):
-            st.markdown(displayifyText(msg.get("content", "")))
-            if msg.get("role") == "assistant" and mode in onlineModes:
+            references = msg.get("references", [])
+            source_names = {ref["source"]: ref["source_label"] for ref in references if ref.get("source_label")}
+            st.markdown(displayifyText(msg.get("content", ""), source_names or None))
+            if msg.get("role") == "assistant":
                 level = msg.get("gapLevel")
                 if level == 1:
                     st.caption(":orange[知识库材料未覆盖该考点，回答中的参数仅供参考、不等同于所问内容]")
@@ -410,37 +243,30 @@ def page_knowledge_qa():
                     st.caption(":orange[知识库无相关召回内容，未收录该考点]")
                 if msg.get("gapId"):
                     st.markdown(":color[已登记知识缺口，管理员审核后可在「知识点补充」中补充材料（ ID=%s ）]{foreground=\"#0B4F9C\"}" % msg["gapId"])
-            if msg.get("matched"):
-                st.caption(f"匹配条目：{msg['matched']}")
-            if msg.get("sources"):
-                st.caption("来源：" + "；".join(f"`{displaySource(s)}`" for s in msg["sources"]))
-            if msg.get("references"):
-                with st.expander(f"召回依据（{len(msg['references'])}）", expanded=False):
-                    scoreLabel = "相关度" if mode in onlineModes else "相似度"
-                    for ref in msg["references"]:
+            if msg.get("answer_origin"):
+                parts = [msg["answer_origin"], msg["answered_at"].strftime("%Y-%m-%d %H:%M")]
+                if msg.get("scope"):
+                    scope = msg["scope"]
+                    parts.append(f"适用范围 · {'通用' if scope == 'shared' else scope.removeprefix('station:')}")
+                st.caption(" · ".join(parts))
+            if msg.get("save_failed"):
+                st.caption("本次回答未能写入历史记录。")
+            if msg.get("status") == "missing_citations":
+                st.warning("模型正文未提供可核对的引用。这次回答不进入历史复用，下方仍可查看检索到的原文。")
+            if references:
+                with st.expander(f"召回依据（{len(references)}）", expanded=False):
+                    for ref in references:
+                        source = ref.get("source_label") or displaySource(ref["source"])
+                        citation = displayifyText(ref.get("id", ""), {ref["source"]: source})
                         st.markdown(
-                            f"**[{ref['rank']}] {displaySource(ref['source'])} / {ref['section']}** "
-                            f"（{scoreLabel} {ref['score']:.3f}）"
+                            f"**[{ref['rank']}] {source} / {ref['section']}** "
+                            f"（相关度 {ref['score']:.3f}）"
                         )
-                        text = ref["text"]
-                        st.markdown(text[:600] + ("..." if len(text) > 600 else ""))
-            if msg.get("error"):
-                if mode in onlineModes:
-                    st.caption("本次回答未能正常完成，请确认本地知识库检索服务已启动；本地大模型模式还需确认本地模型服务已启动。")
-                else:
-                    st.caption("本次回答未能正常完成，可切换“项目问答”模式继续演示。")
-
+                        if ref.get("file") or citation:
+                            st.caption(" · ".join(part for part in (ref.get("file"), citation) if part))
+                        st.markdown(ref["text"])
     userQuestion = st.chat_input(
-        "请输入问题，例如：项目有哪些亮点？", key="project_qa_chat_input"
+        "请输入要查询的问题", key="project_qa_chat_input"
     )
     if userQuestion:
-        if mode == "项目问答":
-            submit_project_qa(userQuestion)
-        elif mode == "知识库+本地大模型":
-            submit_project_local_llm(userQuestion)
-        elif mode == "知识库+Hy4-Flash":
-            submit_project_hy4(userQuestion)
-        elif mode == "知识库+DeepSeek":
-            submit_project_ds(userQuestion)
-        else:
-            submit_project_local(userQuestion)
+        submit_model_question(userQuestion)

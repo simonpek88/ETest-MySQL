@@ -1696,11 +1696,8 @@ ROUTES = {
 }
 
 
-if selected == "企业知识库":
-    if (st.session_state.get(K.current_menu) != selected
-            or st.session_state.get(K.project_qa_mode_default_version) != 3):
-        st.session_state[K.project_qa_enter] = True
-        st.session_state[K.project_qa_mode_default_version] = 3
+if selected == "企业知识库" and st.session_state.get(K.current_menu) != selected:
+    st.session_state[K.project_qa_enter] = True
 st.session_state[K.current_menu] = selected
 
 if selected in ROUTES:

@@ -33,9 +33,12 @@ VERSION_RE = re.compile(
 )
 
 
-def latest_version():
+def latest_version(skip_first=False):
     text = CHANGELOG.read_text(encoding="utf-8")
-    found = VERSION_RE.search(text)
+    versions = VERSION_RE.finditer(text)
+    if skip_first:
+        next(versions, None)
+    found = next(versions, None)
     if not found:
         return None, None
     major, minor, patch, date = found.groups()
@@ -91,14 +94,15 @@ def main():
     candidate = base + (building,)
     suggested = ".".join(str(part) for part in candidate)
     latest, latest_date = latest_version()
-    monotonic = latest is None or candidate > latest
+    baseline = latest_version(skip_first=True)[0] if args.check_entry else latest
+    monotonic = baseline is None or candidate > baseline
     pending = pending_py_changes()
 
     warnings = []
     if not monotonic:
         warnings.append("SUM(pyMC) 未超过 CHANGELOG 最新版本，禁止写入；检查数据库是否从旧备份恢复或 verinfo 计数被删。")
     if pending > 0:
-        warnings.append("存在未计数的 .py 改动；先运行一次应用或明确授权更新计数，不要擅自写库。")
+        warnings.append("存在未提交的 .py 改动；如文件计数尚未更新，请先运行应用或按授权同步计数。")
     elif pending < 0:
         warnings.append("无法检查 git 状态，需人工确认是否有未计数的 .py 改动。")
 

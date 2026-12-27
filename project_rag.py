@@ -3,16 +3,14 @@ import json
 import logging
 import re
 import time
-from datetime import datetime
-from pathlib import Path
 
-import numpy as np
+from openai import APITimeoutError
 
 import commFunc
-from app.config import APPNAME_CN, APPNAME_EN
 from app.services.ai_http import make_cached_openai_client, make_openai_client
 from app.services.ai_local import get_local_config, local_server_available
-from app.services.rag_client import displaySource
+from app.services.qa_evidence import cited_references
+from app.services.rag_client import displaySource, search_qa_evidence
 from local_rag.app.checklist_context import filter_checklist_device
 
 logger = logging.getLogger(__name__)
@@ -79,12 +77,6 @@ def _station_bias(question, station=""):
     return weights
 
 
-ROOT = Path(__file__).resolve().parent
-OVERVIEW_DIR = ROOT / "Project_Overview"
-CHUNK_FILE = OVERVIEW_DIR / "rag_chunks.json"
-VECTOR_FILE = OVERVIEW_DIR / "rag_vectors.npy"
-
-EMBEDDING_MODEL = "text-embedding-v4"
 CHAT_MODEL = "qwen-max"
 BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 KEY_NAME = "tyqw"
@@ -94,39 +86,11 @@ DS_MODEL = "deepseek/deepseek-flash"
 TOKENHUB_BASE_URL = "https://tokenhub.tencentmaas.com/v1"
 TOKENHUB_KEY_NAME = "tencent_tokenhub"
 
-CHUNK_SIZE = 700
-CHUNK_OVERLAP = 100
-TOP_K = 5
-
-SYSTEM_PROMPT = (
-    f"你是 {APPNAME_EN} {APPNAME_CN} 的项目知识库助手。\n"
-    "只能根据提供的参考资料回答用户问题，不得编造资料中没有的信息。\n"
-    "如果参考资料不足以回答，明确说明“资料中没有明确说明”，不要自由发挥。\n"
-    "禁止使用表情符号、感叹号和宣传式语气。\n"
-    "禁止把功能实现推断为制度性安排、设计理念或价值判断；资料没写的设计目的不要说。\n"
-    "禁止使用“完全”“无任何”“严格遵循”“保障”“确保”等绝对化或评价性词语，除非原文明确出现并作为引用写出。\n"
-    "每个结论都必须能在参考片段中找到直接依据，并在句末标注引用编号；找不到依据的内容不要输出。\n"
-    "如果问题是在问“是否支持/是否允许/能否”，结论只能在“资料明确支持”“资料明确不支持”“资料未提及”中选择，再列出依据。\n"
-    "特别区分：题库维护中的 AI 生成试题、人工审核和题目增删改查，不等于用户在考试过程中参与出题。"
-    "考试试卷由系统按题库范围、章节权重、题型数量及随机或静态规则自动生成，用户和管理员不能按个人能力定制考试题。"
-    "回答此类问题时应判定为“资料明确不支持用户参与考试出题”。\n"
-    "回答使用 Markdown，先给一句话结论，再列关键依据，语言简洁、正式。"
-)
-
-SCHEMA_NOTE = """
-数据库按业务分为用户权限、题库考试、学习过程、规章学习和系统参数五组。
-用户权限相关表包括 users、users_face_data、login_rec、keyactionlog，用于账号、人脸数据、登录记录和操作审计。
-题库考试相关表包括 questions、examresult、favques、morepractise 和 exam_final 等考试临时表，用于题目、考试结果、关注题和练习记录。
-学习过程相关表包括 studyinfo、user_ability_profile 和练习评测样本，用于学习记录、个人能力画像和智能练习评测。
-规章学习相关表包括 regulations、reg_points、reg_questions 等 reg_ 前缀表，用于规章正文、知识点和规章练习题。
-系统参数相关表包括 stations、setup_ 前缀表、package_info 和 verinfo，用于站室、参数配置、套餐和版本信息。
-"""
-
 LOCAL_RAG_SYSTEM_PROMPT = (
     "你是企业规章制度知识库助手。只根据给出的条款回答，不编造。\n"
     "数值、设备编号、单位照抄原文，不换算、不推断、不补全原文未写明的内容。\n"
     "资料不足时说“资料中没有明确说明”。\n"
-    "先给一句话结论，再列依据编号；Markdown，简洁。"
+    "使用 Markdown。先给一句话结论，多项要求或参数用表格列出并逐行标注依据编号，最后简列关键依据。"
 )
 
 QWEN_RAG_SYSTEM_PROMPT = (
@@ -149,147 +113,10 @@ QWEN_RAG_SYSTEM_PROMPT = (
     "同一类物理量但名称不同的参数（如额定流量、处理能力、通过能力、瞬时流量、流量范围、正常工况控制范围）都要列出，不能因为名称不同就省略。\n"
     "区分额定值、处理能力范围、最大值、瞬时流量和正常工况控制范围；资料未单独规定最大限值时明确说明，不能把其他参数当作最大值。\n"
     "多站同名条款并存时，并列说明各站口径，不静默取其中一个。\n"
-    "回答顺序固定为：一句话结论、参数表格、关键依据；关键依据要覆盖表格中的每一行。\n"
+    "回答顺序固定为：一句话结论、逐项说明、关键依据。多项要求或参数用表格，逐行列出依据编号；"
+    "简单问题可用列表。关键依据要覆盖表格中的每一行。\n"
     "回答使用 Markdown，语言简洁、正式；不要输出 HTML 标签（如 <br>），换行只用 Markdown 段落、列表或表格。"
 )
-
-
-def _clean_text(text):
-    text = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
-    text = re.sub(r"[ \t]+\n", "\n", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
-
-
-def _chunk_paragraphs(paragraphs, source, default_section="正文"):
-    chunks = []
-    buffer = ""
-    section = default_section
-
-    for paragraph in paragraphs:
-        paragraph = _clean_text(paragraph)
-        if not paragraph:
-            continue
-
-        if paragraph.startswith("# ") or paragraph.startswith("## "):
-            section = paragraph.lstrip("# ").strip() or default_section
-
-        candidate = (buffer + "\n" + paragraph).strip()
-        if buffer and len(candidate) > CHUNK_SIZE:
-            chunks.append({"source": source, "section": section, "text": buffer.strip()})
-            buffer = buffer[-CHUNK_OVERLAP:].strip() + "\n" + paragraph
-        else:
-            buffer = candidate
-
-        while len(buffer) > CHUNK_SIZE * 1.5:
-            chunks.append({"source": source, "section": section, "text": buffer[:CHUNK_SIZE].strip()})
-            buffer = buffer[CHUNK_SIZE - CHUNK_OVERLAP:].strip()
-
-    if buffer.strip():
-        chunks.append({"source": source, "section": section, "text": buffer.strip()})
-
-    return chunks
-
-
-def _chunks_from_text_file(path, source):
-    text = _clean_text(path.read_text(encoding="utf-8", errors="ignore"))
-    paragraphs = re.split(r"\n\s*\n", text)
-    return _chunk_paragraphs(paragraphs, source)
-
-
-def _chunks_from_markdown(path, source):
-    text = _clean_text(path.read_text(encoding="utf-8", errors="ignore"))
-    lines = text.split("\n")
-    paragraphs = []
-    current = []
-
-    for line in lines:
-        if re.match(r"^#{1,6}\s+", line):
-            if current:
-                paragraphs.append("\n".join(current))
-                current = []
-            paragraphs.append(line)
-        elif not line.strip():
-            if current:
-                paragraphs.append("\n".join(current))
-                current = []
-        else:
-            current.append(line)
-
-    if current:
-        paragraphs.append("\n".join(current))
-
-    return _chunk_paragraphs(paragraphs, source)
-
-
-def _chunks_from_docx(path, source):
-    from docx import Document
-
-    doc = Document(str(path))
-    paragraphs = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
-
-    for table in doc.tables:
-        for row in table.rows:
-            cells = [cell.text.strip() for cell in row.cells]
-            if any(cells):
-                paragraphs.append(" | ".join(cells))
-
-    return _chunk_paragraphs(paragraphs, source, "使用手册")
-
-
-def collect_chunks():
-    chunks = []
-
-    fileSources = [
-        (ROOT / "README.md", "README.md"),
-        (ROOT / "CHANGELOG.md", "CHANGELOG.md"),
-        (ROOT / "requirements.txt", "requirements.txt"),
-        (OVERVIEW_DIR / "智能练习.txt", "Project_Overview/智能练习.txt"),
-    ]
-
-    for path, source in fileSources:
-        if not path.exists():
-            continue
-        if path.suffix.lower() in (".md", ".txt", ""):
-            chunks.extend(_chunks_from_markdown(path, source))
-
-    manual = OVERVIEW_DIR / "ETest使用手册.docx"
-    if manual.exists():
-        chunks.extend(_chunks_from_docx(manual, "Project_Overview/ETest使用手册.docx"))
-
-    qaFile = OVERVIEW_DIR / "project_qa_kb.json"
-    if qaFile.exists():
-        try:
-            qaData = json.loads(qaFile.read_text(encoding="utf-8"))
-            qaParagraphs = []
-            for item in qaData.get("items", []):
-                aliases = "、".join(item.get("aliases", []))
-                keywords = "、".join(item.get("keywords", []))
-                question = item.get("question", "")
-                answer = re.sub(r"\*\*", "", item.get("answer", ""))
-                qaParagraphs.append(
-                    f"问题：{question}\n同义问法：{aliases}\n关键词：{keywords}\n回答：{answer}"
-                )
-            chunks.extend(_chunk_paragraphs(qaParagraphs, "Project_Overview/project_qa_kb.json", "项目问答"))
-        except Exception:
-            pass
-
-    chunks.extend(_chunk_paragraphs([SCHEMA_NOTE], "项目整理", "数据库设计"))
-
-    uniqueChunks = []
-    seen = set()
-    for chunk in chunks:
-        key = re.sub(r"\s+", "", chunk["text"])[:240]
-        if not key or key in seen:
-            continue
-        seen.add(key)
-        uniqueChunks.append(chunk)
-
-    for idx, chunk in enumerate(uniqueChunks, 1):
-        chunk["id"] = f"KB-{idx:04d}"
-        chunk["chars"] = len(chunk["text"])
-
-    return uniqueChunks
 
 
 def _get_client(client_type="qwen"):
@@ -319,135 +146,6 @@ def _retry_call(func, attempts=3):
             if attempt < attempts - 1:
                 time.sleep(0.5 * (attempt + 1))
     raise lastError
-
-
-def embed_texts(texts, batchSize=10):
-    if not texts:
-        return []
-
-    client = _get_client()
-    vectors = []
-
-    try:
-        for start in range(0, len(texts), batchSize):
-            batch = texts[start:start + batchSize]
-            response = _retry_call(
-                lambda batch=batch: client.embeddings.create(model=EMBEDDING_MODEL, input=batch)
-            )
-            items = sorted(response.data, key=lambda item: item.index)
-            vectors.extend([np.asarray(item.embedding, dtype=np.float32) for item in items])
-        return vectors
-    finally:
-        _close_client(client)
-
-
-def build_index():
-    chunks = collect_chunks()
-    vectors = embed_texts([chunk["text"] for chunk in chunks])
-    if not chunks or len(chunks) != len(vectors):
-        return 0
-
-    matrix = np.vstack(vectors).astype(np.float32)
-    OVERVIEW_DIR.mkdir(parents=True, exist_ok=True)
-    CHUNK_FILE.write_text(json.dumps(chunks, ensure_ascii=False, indent=2), encoding="utf-8")
-    np.save(VECTOR_FILE, matrix)
-    return len(chunks)
-
-
-def load_index():
-    if not CHUNK_FILE.exists() or not VECTOR_FILE.exists():
-        return [], None
-
-    try:
-        chunks = json.loads(CHUNK_FILE.read_text(encoding="utf-8"))
-        vectors = np.load(VECTOR_FILE)
-        if not chunks or vectors is None or len(chunks) != len(vectors):
-            return [], None
-        return chunks, vectors
-    except Exception:
-        return [], None
-
-
-def index_status():
-    chunks, vectors = load_index()
-    if not chunks or vectors is None:
-        return {"exists": False, "chunks": 0, "updated": "未建立"}
-
-    updated = datetime.fromtimestamp(max(CHUNK_FILE.stat().st_mtime, VECTOR_FILE.stat().st_mtime))
-    return {
-        "exists": True,
-        "chunks": len(chunks),
-        "dimension": int(vectors.shape[1]),
-        "updated": updated.strftime("%Y-%m-%d %H:%M:%S"),
-    }
-
-
-def retrieve(question, chunks=None, vectors=None, topK=TOP_K):
-    if not chunks or vectors is None:
-        chunks, vectors = load_index()
-    if not chunks or vectors is None:
-        return []
-
-    questionVector = np.asarray(embed_texts([question])[0], dtype=np.float32)
-    norms = np.linalg.norm(vectors, axis=1)
-    questionNorm = np.linalg.norm(questionVector)
-    similarities = vectors @ questionVector / np.maximum(norms * questionNorm, 1e-8)
-
-    topIndices = np.argsort(-similarities)[:min(topK, len(chunks))]
-    references = []
-    for rank, idx in enumerate(topIndices, 1):
-        references.append({
-            "rank": rank,
-            "id": chunks[idx]["id"],
-            "source": chunks[idx]["source"],
-            "section": chunks[idx]["section"],
-            "score": float(similarities[idx]),
-            "text": chunks[idx]["text"],
-        })
-
-    return references
-
-
-def rag_answer(question, topK=TOP_K, model=CHAT_MODEL, chunks=None, vectors=None):
-    references = retrieve(question, chunks, vectors, topK)
-    if not references:
-        return {
-            "answer": "知识索引尚未建立，请先在 RAG 模式下点击“重建知识索引”。",
-            "references": [],
-            "error": True,
-        }
-
-    contextLines = []
-    for ref in references:
-        contextLines.append(
-            f"[{ref['rank']}] 来源：{ref['source']} / {ref['section']}\n{ref['text']}"
-        )
-    context = "\n\n".join(contextLines)
-    userContent = f"用户问题：{question}\n\n参考资料：\n{context}"
-
-    client = None
-    try:
-        client = _get_client()
-        response = _retry_call(
-            lambda: client.chat.completions.create(
-                model=model,
-                messages=[
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": userContent},
-                ],
-                temperature=0.1,
-            )
-        )
-        answer = response.choices[0].message.content or ""
-        return {"answer": answer.strip(), "references": references, "error": False}
-    except Exception as e:
-        return {
-            "answer": f"Qwen RAG 调用失败：{type(e).__name__}: {str(e)[:200]}",
-            "references": references,
-            "error": True,
-        }
-    finally:
-        _close_client(client)
 
 
 QUERY_PLAN_PROMPT = (
@@ -575,10 +273,9 @@ def _refine_queries(question, refs):
 def _local_rag_context(question, topK=8, queries=None, refine=False,
                        weights=None, max_context_chars=6000, first_refs=None):
     """本地知识库检索，返回 (提问内容, 引用列表, 错误结果)。"""
-    from app.services.rag_client import retrieve_open
-
     rawRefs = []
     seen = set()
+    search_failed = False
 
     def add_refs(refs):
         for item in refs or []:
@@ -592,7 +289,11 @@ def _local_rag_context(question, topK=8, queries=None, refine=False,
         if index == 0 and first_refs is not None:
             refs = first_refs
         else:
-            _, refs = retrieve_open(query, top_k=topK if index == 0 else 4, weights=weights)
+            result = search_qa_evidence(query, topK if index == 0 else 4, weights)
+            if result is None:
+                search_failed = True
+                continue
+            refs, _ = result
         add_refs(refs)
         # 前两路必跑：原问题 + 参数类通用维度词，避免第一路占满后漏掉参数表
         if len(rawRefs) >= topK and index >= 1:
@@ -600,7 +301,10 @@ def _local_rag_context(question, topK=8, queries=None, refine=False,
 
     if refine and rawRefs:
         for query in _refine_queries(question, rawRefs):
-            _, refs = retrieve_open(query, top_k=4, weights=weights)
+            result = search_qa_evidence(query, 4, weights)
+            if result is None:
+                continue
+            refs, _ = result
             add_refs((refs or [])[:3])
             if len(rawRefs) >= max(topK, 16):
                 break
@@ -619,13 +323,21 @@ def _local_rag_context(question, topK=8, queries=None, refine=False,
             return 3
         rawRefs.sort(key=_paramPriority)
     if not rawRefs:
+        message = ("本次检索请求失败，请检查本地知识库服务或稍后重试。"
+                   if search_failed else "本次检索完成，知识库中未召回相关条款。")
         return None, [], {
-            "answer": "本地知识库检索服务当前不可用或未建立索引，未能获取条款。请启动本地知识库服务并确认索引已建立后重试。",
+            "answer": message,
             "references": [],
-            "error": True,
+            "error": search_failed,
+            "status": "retrieval_error" if search_failed else "no_evidence",
         }
 
     userContent, references = _format_rag_context(question, rawRefs, max_context_chars)
+    if not references:
+        return None, [], {
+            "answer": "已找到条款，但本次未能将依据装入回答上下文。请缩小问题范围后重试。",
+            "references": [], "error": True, "status": "context_empty",
+        }
     return userContent, references, None
 
 
@@ -643,16 +355,26 @@ def _format_rag_context(question, rawRefs, max_context_chars, *, checklist=False
             section = f"{section}（知识点补充，仅用于说明设备口径）"
         ref_id = str(item.get("evidence_id", ""))
         text = str(item.get("text", ""))
-        block = f"[{rank}] 来源：{displaySource(item.get('source', '本地知识库'))} / {section}（引用号 {ref_id}）\n{text}"
-        if used + len(block) > max_context_chars:
-            break
+        source = item.get("source", "本地知识库")
+        source_label = displaySource(source)
+        heading = f"[{rank}] 来源：{source_label} / {section}（引用号 {ref_id}）\n"
+        room = max_context_chars - used - len(heading) - (2 if contextLines else 0)
+        if len(text) > room:
+            if checklist or room < 40:
+                break
+            text = text[:room - 1].rstrip() + "…"
+        block = heading + text
+        used += len(block) + (2 if contextLines else 0)
         contextLines.append(block)
-        used += len(block)
         references.append({
             "rank": rank,
             "id": ref_id,
-            "source": item.get("source", "本地知识库"),
+            "source": source,
+            "source_label": source_label,
             "section": section,
+            "file": item.get("file", ""),
+            "chapter": item.get("chapter", ""),
+            "sha256": item.get("sha256", ""),
             "score": float(item.get("score") or 0),
             "text": text,
         })
@@ -674,17 +396,16 @@ def _format_rag_context(question, rawRefs, max_context_chars, *, checklist=False
 
 
 def _online_rag_context(question, top_k, station):
-    from app.services.rag_client import retrieve_open_checklist
-
     max_context_chars = 12000
     weights = _station_bias(question, station)
     stations = [name for name in _STATION_CODES if name in question]
     parameter_question = _is_param_question(question)
     first_refs = None
     if len(stations) == 1 and not parameter_question and filter_checklist_device(question, stations[0]):
-        first_refs, checklist = retrieve_open_checklist(
+        result = search_qa_evidence(
             question, top_k, weights, _STATION_CODES[stations[0]],
         )
+        first_refs, checklist = result if result is not None else (None, [])
         if checklist:
             context, refs = _format_rag_context(
                 question, checklist, max_context_chars, checklist=True,
@@ -700,7 +421,7 @@ def _online_rag_context(question, top_k, station):
             queries.insert(1, generic_query)
     context, refs, error = _local_rag_context(
         question, top_k, queries=queries, refine=True, weights=weights,
-        max_context_chars=max_context_chars, first_refs=first_refs or None,
+        max_context_chars=max_context_chars, first_refs=first_refs,
     )
     return context, refs, error, queries
 
@@ -712,7 +433,7 @@ def local_rag_answer(question, topK=10, model=CHAT_MODEL, station="",
         from app.services.ai_mode import is_local_mode
         if is_local_mode():
             return {"answer": "当前为本地模式，在线问答已停用。请切换在线模式或使用「知识库+本地大模型」。",
-                    "references": [], "queries": [], "error": True}
+                    "references": [], "queries": [], "error": True, "status": "local_mode"}
     except ImportError:
         pass
     userContent, references, error, queries = _online_rag_context(question, topK, station)
@@ -723,32 +444,51 @@ def local_rag_answer(question, topK=10, model=CHAT_MODEL, station="",
     client = None
     try:
         client = _get_client(client_type)
+        if client_type == "hy4":
+            client = client.with_options(timeout=60.0, max_retries=0)
         use_model = {"hy4": HY4_MODEL, "deepseek": DS_MODEL}.get(client_type, model)
         extra = {}
         if client_type in ("hy4", "deepseek"):
             extra["extra_body"] = {"thinking": {"type": "enabled" if thinking else "disabled"}}
-        response = _retry_call(
-            lambda: client.chat.completions.create(
-                model=use_model,
-                messages=[
-                    {"role": "system", "content": QWEN_RAG_SYSTEM_PROMPT},
-                    {"role": "user", "content": userContent},
-                ],
-                temperature=0.1,
-                **extra,
-            )
-        )
-        answer = (response.choices[0].message.content or "").strip()
+        messages = [
+            {"role": "system", "content": QWEN_RAG_SYSTEM_PROMPT},
+            {"role": "user", "content": userContent},
+        ]
+
+        def complete():
+            response = client.chat.completions.create(model=use_model, messages=messages, temperature=0.1, **extra)
+            choice = next(iter(response.choices), None)
+            return (choice.message.content or "").strip() if choice else ""
+
+        if client_type == "hy4":
+            answer = complete()
+            if not cited_references(answer, references):
+                first_answer = answer
+                messages.append({"role": "user", "content": "请重新给出完整答案，每个结论或表格行使用资料中实际存在的 [序号]，只输出答案正文。"})
+                try:
+                    answer = complete() or first_answer
+                except APITimeoutError:
+                    if not first_answer:
+                        raise
+                    logger.warning("Hy4 问答补引用超时，保留原正文")
+                    answer = first_answer
+        else:
+            answer = _retry_call(complete)
         if not answer:
             return {"answer": "模型未返回回答内容，请重试或切换问答模式。",
-                    "references": references, "queries": queries, "error": True}
-        return {"answer": answer, "references": references, "queries": queries, "error": False}
+                    "references": references, "queries": queries, "error": True, "status": "model_empty"}
+        status = "success" if cited_references(answer, references) else "missing_citations"
+        return {"answer": answer, "references": references, "queries": queries, "error": False, "status": status}
+    except APITimeoutError:
+        return {"answer": "本地检索已完成，但模型生成回答超时。下方可查看已召回的条款。",
+                "references": references, "queries": queries, "error": True, "status": "model_timeout"}
     except Exception as e:
         return {
             "answer": f"知识库问答调用失败：{type(e).__name__}: {str(e)[:200]}",
             "references": references,
             "queries": queries,
             "error": True,
+            "status": "model_error",
         }
     finally:
         _close_client(client)
@@ -756,15 +496,16 @@ def local_rag_answer(question, topK=10, model=CHAT_MODEL, station="",
 
 def local_model_rag_answer(question, topK=8):
     """知识库+本地大模型：检索走本地知识库，生成走本机 llama.cpp 服务。"""
-    userContent, references, error = _local_rag_context(question, topK)
-    if error:
-        return error
     if not local_server_available():
         return {
             "answer": "本地大模型服务未启动，请先运行本地模型启动脚本。",
-            "references": references,
+            "references": [],
             "error": True,
+            "status": "model_unavailable",
         }
+    userContent, references, error = _local_rag_context(question, topK)
+    if error:
+        return error
 
     conf = get_local_config()
     try:
@@ -780,11 +521,19 @@ def local_model_rag_answer(question, topK=8):
             stream=False,
             extra_body={"chat_template_kwargs": {"enable_thinking": False}},
         )
-        answer = response.choices[0].message.content or ""
-        return {"answer": answer.strip(), "references": references, "error": False}
+        answer = (response.choices[0].message.content or "").strip() if response.choices else ""
+        if not answer:
+            return {"answer": "本地模型未返回回答正文。下方可查看已召回的条款。",
+                    "references": references, "error": True, "status": "model_empty"}
+        status = "success" if cited_references(answer, references) else "missing_citations"
+        return {"answer": answer, "references": references, "error": False, "status": status}
+    except APITimeoutError:
+        return {"answer": "本地检索已完成，但本地模型生成回答超时。下方可查看已召回的条款。",
+                "references": references, "error": True, "status": "model_timeout"}
     except Exception as e:
         return {
             "answer": f"本地大模型问答调用失败：{type(e).__name__}: {str(e)[:200]}",
             "references": references,
             "error": True,
+            "status": "model_error",
         }

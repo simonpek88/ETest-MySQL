@@ -68,10 +68,12 @@ def displaySource(code):
 _HTML_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 
 
-def displayifyText(text):
+def displayifyText(text, source_names=None):
     """展示层替换：<br> → Markdown 硬换行；TJ-1235 → 天津站-1235；只作用于显示字符串，不改原文。"""
-    names = getSourceDisplayNames()
     value = _HTML_BR_RE.sub("  \n", str(text or ""))
+    if not _EVIDENCE_CODE_RE.search(value):
+        return value
+    names = getSourceDisplayNames() if source_names is None else source_names
     return _EVIDENCE_CODE_RE.sub(
         lambda m: f"{names[m.group(1)]}-{m.group(2)}" if m.group(1) in names else m.group(0),
         value,
@@ -208,6 +210,16 @@ def index_status():
         return {"available": False, "chunks": 0, "dimension": 0}
 
 
+def loaded_index_id():
+    """服务内存里的索引版本，用于确认实时回答实际使用的版本。"""
+    try:
+        resp = httpx.get(f"{RAG_URL}/v1/index_count", timeout=0.8, trust_env=False)
+        resp.raise_for_status()
+        return str(resp.json().get("index_id") or "")
+    except (httpx.HTTPError, ValueError):
+        return ""
+
+
 def _request_search(payload, timeout=TIMEOUT):
     try:
         resp = httpx.post(f"{RAG_URL}/v1/search", json=payload, timeout=timeout, trust_env=False)
@@ -264,14 +276,19 @@ def retrieve_open(question, chapter="", top_k=8, weights=None):
                             max_supplement=None)
 
 
-def retrieve_open_checklist(question, top_k, weights, source):
-    """获取首轮检索结果和服务端能完整核对的检查表依据。"""
-    response = _request_search({
+def search_qa_evidence(question, top_k, weights, checklist_source=""):
+    """取自由问答的原始召回。None 表示服务失败，空列表表示正常无召回。"""
+    payload = {
         "question": question, "mode": "", "top_k": top_k,
-        "weights": weights, "checklist_source": source,
-    })
-    _, first_refs = build_context(response.get("results", []))
-    return first_refs, response.get("checklist_context") or []
+        "weights": weights,
+    }
+    if checklist_source:
+        payload["checklist_source"] = checklist_source
+    response = _request_search(payload)
+    refs = response.get("results")
+    if not isinstance(refs, list):
+        return None
+    return refs, response.get("checklist_context") or []
 
 
 def retrieve_for_practice(question, station, chapter="", top_k=8, chapter_hint="",

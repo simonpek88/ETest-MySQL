@@ -14,6 +14,7 @@ from app.state import K
 from commFunc import execute_sql, execute_sql_and_commit, getParam, quote_identifier
 
 AI_MODE_PARAM = "A.I.运行模式"
+KNOWLEDGE_LIVE_PARAM = "知识库实时更新"
 LOCAL_MODE = "本地"
 ONLINE_MODE = "在线"
 AI_MODES = (ONLINE_MODE, LOCAL_MODE)
@@ -44,6 +45,51 @@ def get_ai_mode(station=None):
 def is_local_mode():
     """是否处于本地模式。按当前站室读取；本地服务探活失败时严格禁用，不回落在线。"""
     return get_ai_mode() == LOCAL_MODE
+
+
+def can_set_knowledge_live():
+    return st.session_state.get(K.userType) in ("admin", "supervisor")
+
+
+def get_knowledge_live(station=None):
+    station = station or st.session_state.get(K.StationCN, "默认")
+    _, cur = session()
+    table = quote_identifier(f"setup_{station}")
+    rows = execute_sql(cur, f"SELECT param FROM {table} WHERE paramName=%s AND paramType='others' "
+                       "ORDER BY ID DESC LIMIT 1", (KNOWLEDGE_LIVE_PARAM,))
+    return bool(rows and str(rows[0][0]) == "1")
+
+
+def set_knowledge_live(enabled):
+    if not can_set_knowledge_live():
+        raise PermissionError("当前账号无权切换知识库实时更新")
+    from app.audit import updateKeyAction
+
+    station = st.session_state.get(K.StationCN, "默认")
+    table = quote_identifier(f"setup_{station}")
+    conn, cur = session()
+    cur.execute("SELECT SHA2(CONCAT(DATABASE(), ':knowledge_live:', %s), 256)", (station,))
+    lock_name = cur.fetchone()[0]
+    cur.execute("SELECT GET_LOCK(%s,3)", (lock_name,))
+    if not cur.fetchone()[0]:
+        raise RuntimeError("本站室的知识库实时更新设置正在保存")
+    try:
+        # setup_* 没有参数唯一索引，串行处理两个页面的首次保存。
+        cur.execute(f"SELECT ID FROM {table} WHERE paramName=%s AND paramType='others' LIMIT 1",
+                    (KNOWLEDGE_LIVE_PARAM,))
+        if cur.fetchall():
+            cur.execute(f"UPDATE {table} SET param=%s WHERE paramName=%s AND paramType='others'",
+                        (int(enabled), KNOWLEDGE_LIVE_PARAM))
+        else:
+            cur.execute(f"INSERT INTO {table}(paramName,param,paramType) VALUES(%s,%s,'others')",
+                        (KNOWLEDGE_LIVE_PARAM, int(enabled)))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cur.execute("SELECT RELEASE_LOCK(%s)", (lock_name,))
+    updateKeyAction(f"{'开启' if enabled else '关闭'}知识库实时更新")
 
 
 def set_ai_mode(mode, station=None):

@@ -134,14 +134,14 @@ def page_knowledge_gaps():
             with st.expander("问答缺口候选（重复提问/弃答）", expanded=False):
                 st.caption("同一问题被问两次以上或出现弃答时才出现；登记前请选择原因并填写章节，章节为空的补充不会进入知识库。")
                 for row in qaCandidates:
-                    norm, question, qstation, asked, followup, abandoned, lastAsked, last_log_id, old_reason = row
+                    question_key, question, qstation, asked, followup, abandoned, lastAsked, last_log_id, old_reason = row
                     cols = st.columns([5, 2])
                     cols[0].write(
                         f"**{str(question or '')[:80]}**  \n"
                         f":gray[提问 {asked} 次 · 追问 {followup} 次 · 弃答 {'是' if abandoned else '否'} · "
                         f"{qstation or '未标站室'} · 最近 {lastAsked}]"
                     )
-                    key = hashlib.md5(f"{norm}|{qstation}".encode("utf-8")).hexdigest()[:10]
+                    key = hashlib.md5(f"{question_key}|{qstation}".encode("utf-8")).hexdigest()[:10]
                     with st.expander(f"登记为缺口：{str(question or '')[:30]}", key=f"qa_gap_box_{key}"):
                         reasonOptions = [""] + list(QA_CANDIDATE_REASONS)
                         reasonIndex = reasonOptions.index(old_reason) if old_reason in reasonOptions else 0
@@ -171,9 +171,11 @@ def page_knowledge_gaps():
                                     f"qa_log:{last_log_id}", source="qa_log",
                                     clause=gapClause.strip(),
                                 )
-                                mark_qa_gap(norm, qstation or "", gid, reason)
-                                st.session_state["kg_add_notice"] = f"已将问答候选登记为缺口（ID={gid}）。"
-                                st.rerun()
+                                if gid:
+                                    mark_qa_gap(question_key, qstation or "", gid, reason)
+                                    st.session_state["kg_add_notice"] = f"已将问答候选登记为缺口（ID={gid}）。"
+                                    st.rerun()
+                                st.error("登记知识缺口失败，请重试。")
 
         filterVersion = st.session_state.get("kg_filter_version", 0)
         station = st.selectbox("站室", options=["全部"] + stations, key=f"kg_station_filter_{filterVersion}")

@@ -1,19 +1,19 @@
 # ETest-MySQL 项目概览
 
 > 本文件随代码一起版本化（`.serena/memories/`）。结构或约定变更后必须同步更新再 push，其他电脑 clone/pull 后即可获得最新项目认知。
-> 2026-12-25 补充（主版本升至 1.16，CHANGELOG 最新 1.16.5334，README 徽章同步）：`commModules.normalize_q_option()` 统一 qOption 格式化（AI 出题、Word 导入、审核保存、修改保存均接入，选项文本内分号改中文逗号）；`ai_judge.py` 的 `verify_option_analysis`/`_map_answer_to_option_letter` 改为复用 `rag_client.choice_options`，全库统一只按 `[;；]` 或字母行首切分（修复中文逗号导致「逐项不完整 4/5」误判存疑），`choice_options` 仅多行才按字母行首切（修复 `A、` 开头单行题误拆）；`rag_client._build_context_block` 新增 `_context_scope_label()` 在背景材料头补所属规程/表格名；`displayifyText()` 增加 `<br\s*/?>` → Markdown 硬换行；`AI_ANALYSIS_BLIND_PROMPT`/`OPTION_ANALYSIS_SCHEMA_NOTE` 补判题口径（按指定规程锁定依据、概括表述不抠字眼、否定式题结论与逐项一致），`QWEN_RAG_SYSTEM_PROMPT` 禁 HTML 标签。同日再补：`project_rag.local_rag_answer` 默认 `thinking=False`（Hy4 实测思考开 11.16s/2782 字推理 vs 关 1.12s，且思考开可能正文为空；空正文现在返回 `error=True` 提示重试），`knowledge_qa.py` 调用显式传 `thinking=False` 并去掉「深度思考较慢」欢迎语；`app/db.py` 新增 `invalidate_session()`，`execute_sql_and_commit` 对 `autocommit=True` 时 `commit()` 报 `read of closed file` 的连接回收场景吞异常并丢弃缓存连接（返回成功）；`etest.py` 与 `local_rag/app/main.py` 新增 `_patchProactorConnReset()` 过滤 Windows asyncio Proactor 的 WinError 10054 `ConnectionResetError` 日志并保留关闭清理。北京站随机 50 题评测：Hit@8 50/50、MRR@8 0.870、一致 45/50，5 道不一致题逐题复盘（1339 靠章节标签转一致、1295 题干改写「过滤器」后转一致；260/1295/1867 补人工解析并恢复审核；11/1867 的精确依据分别被 `max_supplement=1` 与附件章节软加权挤出 Top8，属后续 ③ 待办）。同日 13:31 之后（提交 `5fa3556`）：知识库检查表问答优化——`local_rag/app/checklist_context.py`、`/v1/search` 新增 `checklist_source` 参数返回 `checklist_context`、`rag_client.retrieve_open_checklist`、`project_rag._online_rag_context/_format_rag_context`（检查表类问题直接用该站完整检查表上下文，不走多路改写）；`knowledge_qa.py` 的 Hy4 问答改为 `thinking=client_type == "hy4"`（Hy4 重新开启思考，DeepSeek/Qwen 保持关闭），`local_rag_answer` 函数默认仍为 `thinking=False`。系统名统一改为「安全生产业务综合考培系统」（`app/config.py` 的 `APPNAME_CN`、`etest.py` 的 `page_title`、README、`project_rag.SYSTEM_PROMPT`、`Project_Overview/project_qa_kb.json`）。
+> 2026-12-25 历史：主版本升至 1.16；统一题目选项格式与引用显示，增加检查表问答分支。北京站随机 50 题评测 Hit@8 50/50、MRR@8 0.870、答案一致 45/50；检索细节见 `mem:local_rag`。
 > 最近一次全面核对：2026-12-24（同日补充：个人画像「选择分析模型」改为从 `setup_*` 读并默认选中 `param=1`，见 `study.py` 行；北京站 SOP 全量 767 题盲测评测见 `mem:local_rag`）。P0–P3 检索/解析路线图全部落地：**选项级补充召回**`options/option_recall`（47 题 A/B 全面正向）、**重排候选池满额补齐**`_fill_rerank_pool`、**父表归并**`_parent_merge_final`（同 parent_id 多行只占一个 TopN 名额，`evidence_ids` 保留出处）、**上下文预算管理**`build_context`（超预算截短保留开头，实际引用与校验依据统一）、**`_structCheck` 纳入存疑判定**、**证据不足二次检索**`missing_targets_from_result/retrieve_supplement`、**自动审核多选要求全选项覆盖**`_multi_option_full`、**章节权重 cw=0.1** 写入本机 settings（47 题一致率 46/47 最高）、**Reranker 专用指令**已实现但 47 题复测净负面（MRR 0.9085→0.8128、一致率 46/47→44/47）→ 默认关闭并显式 `rerank_instruction: false`；P3 阶段诊断：正确证据进候选池后 100% 进 Top8，dense 30/41、bm25 40/41、rrf/pool 41/41 → Dense/BM25/RRF 不调参；随机 100 题复测 Hit@8 96/100、一致率 92/100，4 道资料侧不一致题 12/17/1632/1811 转未审核；8765 需重启加载新代码）。此前 12-23（`ingest.py` 修复内嵌应急预案 `plan_label` 串标 + **表格脚注随行、短标题不单独成片**；出处错配 1394→0，方案编号收敛为预案1/2/3；北京站全量 776 题评测 Hit@8 91.8%/MRR 0.7634，未命中 64 道存为回归题集，其中「答案词不在 Top8」22 道已回退为未审核；审核列表站室题库排序改为 `chapterName, doubtFlag DESC, ID`；新增 `local_rag/tools/set_aikey.py`；**重建/重载索引由用户自己执行**；检索侧 text 去重已验证待实现；ima/腾讯云 ADP 对话接口已实测但未接入，ADP 批量生成解析暂搁置）。此前 12-22：练习解析 A.I. 模型新增「Hy4-Flash」在线选项并写入全部 `setup_*` 表，沿用 `aikeys.tencent_tokenhub`；显示名一律由 `setup_*` 的 paramName 去掉"大模型"派生，各站室统一 `Qwen大模型`/`DeepSeek大模型`/`Hy4-Flash大模型`；AI 出题接入 `hy4_AI_GenerQues`（no-thinking），出题页模型选项从 `setup_*` 读、Word 文件名与目标章节大致匹配不一致时二次确认防传错；企业知识库问答新增「知识库+Hy4-Flash」「知识库+DeepSeek」两个在线模式，经腾讯云 TokenHub OpenAI 兼容接口；顶层建列 `_ensure_audit_schema` 连接失败重试、删除解析 popover 动态 key 收起；`Demo/` 重命名为 `Project_Overview/`，项目问答知识库内容更新并重建索引；`app/paths.py` 常量改为 `PROJECT_OVERVIEW`；会话空闲超时 3 小时。此前 12-21 核对：解析质量三步校验、知识缺口闭环、企业知识库问答留痕与依据治理、补充知识点生效、版本号 1.15.5252；12-19 核对：本地大模型、加密标准、企业知识库三模式、菜单命名（版本号 1.15.5202）；12-16 核对：本地 RAG 程序迁入项目 `local_rag/`，配置/模型/索引留本机；docs_root 相对路径；空壳标题块切片侧过滤；新增 `Test/rag_evals/`。
 > 跨机路径口径：`D:/Local_RAG`、`D:/Local_LLM` 两台电脑目录一致（见 `mem:conventions`）。
 
 ## 用途
-安全生产业务学习考试系统（E-Test）。Streamlit Web 应用，提供账号/人脸登录、考试、普通与智能练习、题库管理与审核、错题/关注题集、规章学习、职鉴学习/实操、企业知识库问答、A.I. 出题与解析、学习画像、排行/证书徽章、培训看板、系统管理、数据库备份。系统名已去掉「调控中心」，使用手册仍暂未同步改名。
+安全生产业务综合考培系统（E-Test）。Streamlit Web 应用，提供账号/人脸登录、考试、普通与智能练习、题库管理与审核、错题/关注题集、规章学习、职鉴学习/实操、企业知识库问答、A.I. 出题与解析、学习画像、排行/证书徽章、培训看板、系统管理、数据库备份。系统名已去掉「调控中心」，使用手册仍暂未同步改名。
 - `etest.py`：入口（ROUTES 映射页面）+ 答题簇 + 7 个 `page_*` 路由目标；练习解析区支持本地 RAG 盲测、三步校验存疑入库与本地大模型可选。练习解析模型选项由 `setup_*` 的 `%大模型` paramName 动态生成（显示名=paramName 去"大模型"，`family` 内部键仍为"通义千问"/"DeepSeek"/"Hy4-Flash" 供 `_callAIModelJson` 查表）；`xxx解析模式` 行只写不读（每会话默认回到首个便宜子模式省 token）；顶层 `_ensure_audit_schema()` 对连接失效重试一次。
 - `README.md`：对外说明；`Handoff.md`：本地知识库改造及各阶段工作交接文档，勿当空文件忽略。
 
 ## 技术栈
 Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `mem:tech_stack`。加密标准见 `mem:crypto`：aikeys Fernet、用户密码 Argon2id、备份用 `.fernet.key` 派生子密钥。
 
-## 代码结构（2026-12-19 核对）
+## 代码结构
 ### 入口与基础设施
 - `etest.py`（约 1662 行）：登录门禁 → 侧边栏 `sac.menu` → `ROUTES` 映射页面。答题簇仍在此文件：作答先写内存缓存，切题/交卷才落库；练习交卷额外写 `trainingresult`。练习解析区 `retrieve_context()` 检索本地 RAG、`save_doubt_analysis()` 存疑入库、三步校验标记存疑（`_structCheck` 已纳入存疑判定 `structOk`）、证据不足二次检索 `missing_targets_from_result()/retrieve_supplement()` 自动补检重答；本地模型只在登录时探活成功后可选。
 - 菜单：考试模式一级目录「考试」（选择考试/开始考试）；练习模式一级目录「练习与培训」（生成题库/题库练习/规章学习/职鉴理论学习/职鉴实操模拟/企业知识库）；管理端一级目录「系统维护」（参数设置/知识库检索设置/数据库备份/信息查询/用户状态/操作日志），原「查询」菜单取消并入。无 Demo 菜单；旧「密码加密」入口已删。
@@ -30,7 +30,8 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 | `login.py` | 514 | token 恢复、登录/登出、人脸录入与比对（单独同意+PIA）、用户画像、密码校验、登录时本地模型探活、考试入口人脸门禁 |
 | `query.py` | 423 | 信息查询、用户状态管理、答题记录/成绩查询 |
 | `demo.py` | 80 | 仅 A.I. 填空/简答判题演示；企业知识库问答已迁出 |
-| `knowledge_qa.py` | ~450 | 企业知识库问答（项目问答 / 知识库+Qwen / 知识库+Hy4-Flash / 知识库+DeepSeek / 知识库+本地大模型），问答留痕、参数题先分析后检索；各在线模式独立对话历史 |
+| `knowledge_qa.py` | — | 企业知识库问答、最近回答的推荐问题、历史答案与引用展示；四个模型各自保留对话历史 |
+| `knowledge_qa_settings.py` | — | 「企业知识库」和「A.I.设置」共用的站室「知识库实时更新」控件 |
 | `knowledge_gaps.py` | 247 | 知识点补充管理页：缺口逐条审核 + 手工新增分区 |
 | `rag_settings.py` | 251 | 知识库检索设置页（权重、开关） |
 | `questions.py` | ~890 | 题库录入（Word/AI）、试题修改与审核（含 doubtFlag 存疑复核）、章节权重；AI 出题模型选项从当前站室 `setup_*` 的 `%大模型` 行读取（显示名=去"大模型"），分派 DeepSeek/Qwen/Hy4-Flash 三出题函数；点生成时用 `_rough_chapter_match` 比对 Word 文件名与目标章节（下拉/新输入都算），不一致弹二次确认（`ai_gener_confirm`）防传错 |
@@ -48,18 +49,19 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `ai_http.py`（25 行）：OpenAI 兼容客户端构造与缓存客户端。
 - `crypto.py`（73 行）：Fernet 配置加解密、Argon2id 密码哈希、备份专用 HKDF 子密钥。
 - `ability_profile.py`（325 行）：用户能力画像簇。
-- `rag_client.py`（约 343 行）：本地知识库检索 HTTP 客户端 `retrieve_context()` / `retrieve_for_practice()` / `retrieve_open()` / `index_status()`，显示层 `displaySource()`/`displayifyText()`；上下文预算 `build_context()`/`format_context()`；选项补充检索参数 `options`/`option_recall`；证据不足二次检索 `missing_targets_from_result()`/`retrieve_supplement()`。
-- `ai_mode.py`（69 行）：A.I. 在线/本地切换开关（按站室存 `setup_*`「A.I.运行模式」）。
+- `rag_client.py`：检索服务 HTTP 客户端，练习用 `retrieve_context`，自由问答用 `search_qa_evidence`；负责实际加载的索引版本、召回状态和引用显示转换。
+- `ai_mode.py`：按站室读写 `setup_*` 的「A.I.运行模式」和「知识库实时更新」。
 - `auto_audit.py`（约 268 行）：本地知识库+规则自动审核；`high_confidence` 多选题用 `_multi_option_full` 要求 Top 结果覆盖全部正确选项（避免部分命中即放行）。
 - `knowledge_gap.py`（501 行）：知识缺口 `knowledge_gaps` 表 CRUD、去重合并、补充 md 导出。
-- `qa_log.py`（195 行）：企业知识库问答留痕 `qa_log` 表。
+- `qa_log.py`：`qa_log` 表、最近问答、历史同题复用/更新与缺口候选。
+- `qa_evidence.py`：问题匹配键、通用/站室适用范围、引用校验、受索引更新影响的答案失效。详见 `mem:knowledge_qa`。
 
 ### 根目录模块
 - `commFunc.py`：Fernet 密钥读取 `getEncryptKeys()`、规范化答案比对 `answers_equal()`、A.I. 出题三函数 `deepseek_AI_GenerQues`/`tongyi_AI_GenerQues`/`hy4_AI_GenerQues`（共用 `build_gener_prompt`，Hy4 走 TokenHub `tencent_tokenhub` 且默认 no-thinking）、组卷/自适应组卷、动态考试表 `CreateExamTable`、SQL helper、共享 helper。旧 AES `encrypt/decrypt` 仅迁移工具使用，业务不要再引。
 - `commModules.py`（290 行）：`getVerInfo`、表清理/去重、题目规范化、站室列表、`get_update_content`。
 - `regFunc.py`（578 行）/ `regUI.py`（524 行）：规章学习模块，自动建表 `reg_category`/`regulations`/`reg_points`/`reg_questions`；通过参数接收 `conn, cur`，自身不建连接。
 - `face_login.py`（227 行）：摄像头/WebRTC 人脸比对登录与录入，照片 SHA256 去重，写 `users_face_data`。
-- `project_rag.py`：三入口——`rag_answer()` 是旧项目文档在线 RAG（text-embedding-v4 + qwen-max，代码保留但 UI 已删）；`local_rag_answer()` 是企业知识库在线问答，经 `client_type`（`qwen`/`hy4`/`deepseek`）与 `thinking` 参数复用于「知识库+Qwen」(qwen-max)、「知识库+Hy4-Flash」(`hy4-flash`)、「知识库+DeepSeek」(`deepseek/deepseek-flash`)；后两者走腾讯云 TokenHub OpenAI 兼容接口 `https://tokenhub.tencentmaas.com/v1`，密钥 `aikeys.tencent_tokenhub`（`TOKENHUB_BASE_URL` / `TOKENHUB_KEY_NAME`），用 `extra_body={"thinking":{"type":"enabled"/"disabled"}}` 控推理；`local_model_rag_answer()` 是「知识库+本地大模型」（8765 检索 + 8766 生成）。含问答先分析后检索、参数口径展开、依据排序与补充知识点优先。三模型同题对比（2026-12-22）：qwen-max 6.4s 无推理、hy4-flash 29.4s、deepseek-flash 50.4s，deepseek 最准、qwen 最快；用户决定保留 DeepSeek 模式。
+- `project_rag.py`：企业知识库实时问答编排。`local_rag_answer` 支持 Qwen、Hy4-Flash、DeepSeek，`local_model_rag_answer` 调用本机模型；共用本地知识库，包含参数多路检索与单站检查表分支。旧项目问答索引与生成入口已移除。
 - `mysql_pool.py`（24 行，已被 .gitignore 忽略但历史曾跟踪）：PooledDB 连接池，本机 MySQL 3001，库 `etest-mysql`；密码硬编码，勿提交。
 - `db_tool.py`（311 行）：备份/恢复 CLI，仅 `backup`/`restore`；mysqldump → gzip(6) → Fernet，文件头 `ETESTBK01`，输出 `DB/MySQL_Backup/*.sql.enc`。密钥来自 `.fernet.key` 派生的备份子密钥；无 `init`、无备份密码、无 `aikeys.bskey`。CLI 直接 `mysql_pool.get_connection()`，不经 `app.db.session()`。备份产物与同名 `.sha256` 纳入 Git 追踪。
 - `gen_badges.py`（98 行）：pybadges 生成 SVG 徽章到 `Images/badges/`，用 `package_info` 去重。
@@ -95,7 +97,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 
 ## 数据库约定
 - 业务连接统一 `app.db.session()`；命令行工具（`db_tool.py`）直接用 `mysql_pool.get_connection()`。MCP 用 `.mcp.json`，备份 CLI 可用 `.mysql.cnf`。不要记录或提交明文密码。
-- 主要表：`users`、`users_face_data`、`aikeys`、`verinfo`、`keyactionlog`、`login_rec`、`questions`、`commquestions`、`morepractise`、`favques`、`studyinfo`、`trainingresult`、`questionaff`、`stations`、`setup_<站名>`/`setup_默认`、`examidd`、`examresult`、动态 `exam_*`/`exam_final_*`、`user_ability_profile`、`package_info`、`rag_config`、`knowledge_gaps`（知识缺口）、`qa_log`（企业知识库问答留痕）、`练习评测样本`、规章表。2026-12-18 已删除 `hf_cn_city` 表和 `stations.location_id` 列。
+- 主要表：`users`、`users_face_data`、`aikeys`、`verinfo`、`keyactionlog`、`login_rec`、`questions`、`commquestions`、`morepractise`、`favques`、`studyinfo`、`trainingresult`、`questionaff`、`stations`、`setup_<站名>`/`setup_默认`、`examidd`、`examresult`、动态 `exam_*`/`exam_final_*`、`user_ability_profile`、`package_info`、`rag_config`、`knowledge_gaps`（知识缺口）、`gap_questions`（缺口与来源问题的关联）、`qa_log`（问答、历史复用和诊断）、`练习评测样本`、规章表。2026-12-18 已删除 `hf_cn_city` 表和 `stations.location_id` 列。
 - 加密：`aikeys.aikey` 是 Fernet token；`users.userPassword` 是 Argon2id 哈希；`aikeys` 已无 `bskey`。`.fernet.key` 丢失会导致配置与备份无法解密，必须备份。详见 `mem:crypto`。
 - `verinfo` 双重用途：版本/building 统计与杂项状态，故 `SUM(pyMC)` 含这些计数。
 - 多处运行时自动迁移/补列。新题默认 `未审核`，组卷只取 `已审核`。
