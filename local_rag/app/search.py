@@ -8,7 +8,9 @@ import os
 import re
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
+from threading import Lock
 
 import jieba
 import numpy as np
@@ -20,6 +22,21 @@ from .ingest import build_chunks_with_parents, load_table_parents, save_table_pa
 from .models import get_models
 
 logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def _qa_search_phase(phase, enabled):
+    if not enabled:
+        yield
+        return
+    started_at = time.perf_counter()
+    status = "error"
+    try:
+        yield
+        status = "ok"
+    finally:
+        logger.info("knowledge_qa phase=%s duration_ms=%.1f status=%s",
+                    phase, (time.perf_counter() - started_at) * 1000, status)
 
 TOKEN_RE = re.compile(r"\d+(?:\.\d+)*\s*[a-zA-Z%℃]*|[a-zA-Z]+|[\u4e00-\u9fff]+")
 _CONFIG_DIR = CONFIG_DIR
@@ -440,6 +457,7 @@ class Index:
     def __init__(self):
         chunks, vectors, meta = _load_index_snapshot()
         self.chunks, self.vectors, self.meta = chunks, vectors, meta
+        self._load_id = uuid.uuid4().hex
         self.tokenizer = TokenizerSnapshot()
         tokenized = [self.tokenizer.tokenize(chunk_index_text(c)) for c in self.chunks]
         self.bm25 = BM25Okapi(tokenized)
@@ -468,6 +486,16 @@ class Index:
                 "index_id": self.meta.get("index_id", ""),
                 "built_at": self.meta.get("built_at", ""),
                 "tokenizer": self.tokenizer.info()}
+
+    def qa_retrieval_version(self):
+        """由实际加载的索引、运行时配置和本次载入标识决定。"""
+        settings = json.dumps(
+            [SETTINGS["retrieval"], SETTINGS["models"], SETTINGS["sources"],
+             SETTINGS["source_rank"], _SYNONYM_GROUPS],
+            sort_keys=True,
+        )
+        fingerprint = hashlib.sha256(settings.encode("utf-8")).hexdigest()
+        return f"{self.meta.get('index_id', '')}:{self._load_id}:{fingerprint}"
 
     def _allowed_mask(self, mode, source, sources, weights=None):
         n = len(self.chunks)
@@ -631,7 +659,8 @@ class Index:
                  use_dedup=True, use_reranker=None, query_vec=None, include_debug=False,
                  chapter="", evidence_only=False, max_supplement=None,
                  chapter_hint="", chapter_weight=None, chapter_bonus=None,
-                 expand_table_parents=None, options=None, option_recall=None):
+                 expand_table_parents=None, options=None, option_recall=None,
+                 qa_diagnostics=False):
         conf = SETTINGS["retrieval"]
         top_k = conf["final_top_k"] if top_k is None else int(top_k)
         if top_k < 0:
@@ -668,7 +697,8 @@ class Index:
         dense_idx, dense_scores = [], {}
         if use_dense:
             if query_vec is None:
-                query_vec = models.encode_query(retrieval_query)
+                with _qa_search_phase("vector_encode", qa_diagnostics):
+                    query_vec = models.encode_query(retrieval_query)
             qvec = np.asarray(query_vec, dtype=np.float32)
             if np.isfinite(qvec).all():
                 raw = self.vectors @ qvec
@@ -814,7 +844,8 @@ class Index:
                     if parent_text:
                         text = f"{text}\n{parent_text}" if text else parent_text
                 rerank_texts.append(text)
-            rr = models.rerank(rerank_query, rerank_texts)
+            with _qa_search_phase("rerank", qa_diagnostics):
+                rr = models.rerank(rerank_query, rerank_texts)
             # 来源权重残差偏置：CrossEncoder 分数相近时让高权重来源靠前，避免重排把
             # 来源优先级完全反转；w=1 无偏置，w 越小扣得越多（rerank_source_weight=0 关闭）。
             rerank_strength = float(conf.get("rerank_source_weight", 1.0) or 0.0)
@@ -951,12 +982,15 @@ class Index:
 
 
 _INDEX = None
+_INDEX_LOAD_LOCK = Lock()
 
 
 def get_index():
     global _INDEX
     if _INDEX is None:
-        _INDEX = Index()
+        with _INDEX_LOAD_LOCK:
+            if _INDEX is None:
+                _INDEX = Index()
     return _INDEX
 
 
@@ -965,5 +999,6 @@ def reload_index(expected_index_id=None):
     new_index = Index()
     if expected_index_id is not None and new_index.info()["index_id"] != expected_index_id:
         raise ValueError("项目索引版本已变化，请确认同步完成后重试")
-    _INDEX = new_index
-    return _INDEX
+    with _INDEX_LOAD_LOCK:
+        _INDEX = new_index
+    return new_index

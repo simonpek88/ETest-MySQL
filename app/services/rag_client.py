@@ -7,13 +7,23 @@
 import logging
 import re
 import time
+from collections import OrderedDict
+from copy import deepcopy
+from threading import Lock
 
 import httpx
+
+from app.services.qa_timing import log_qa_phase
 
 RAG_URL = "http://127.0.0.1:8765"
 TIMEOUT = 15.0
 OPTION_RECALL_TIMEOUT = 30.0
 MAX_CONTEXT_CHARS = 4000
+_QA_CACHE_MAX_ENTRIES = 128
+_qa_cache = OrderedDict()
+_qa_cache_lock = Lock()
+_qa_http_client = None
+_qa_http_client_lock = Lock()
 
 logger = logging.getLogger(__name__)
 
@@ -210,24 +220,45 @@ def index_status():
         return {"available": False, "chunks": 0, "dimension": 0}
 
 
+def _get_qa_http_client():
+    global _qa_http_client
+    with _qa_http_client_lock:
+        if _qa_http_client is None:
+            _qa_http_client = httpx.Client(trust_env=False)
+        return _qa_http_client
+
+
+def _loaded_index_info():
+    try:
+        resp = _get_qa_http_client().get(f"{RAG_URL}/v1/index_count", timeout=0.8)
+        resp.raise_for_status()
+        info = resp.json()
+        return info if isinstance(info, dict) else {}
+    except (httpx.HTTPError, ValueError):
+        return {}
+
+
 def loaded_index_id():
     """服务内存里的索引版本，用于确认实时回答实际使用的版本。"""
-    try:
-        resp = httpx.get(f"{RAG_URL}/v1/index_count", timeout=0.8, trust_env=False)
-        resp.raise_for_status()
-        return str(resp.json().get("index_id") or "")
-    except (httpx.HTTPError, ValueError):
-        return ""
+    return str(_loaded_index_info().get("index_id") or "")
 
 
-def _request_search(payload, timeout=TIMEOUT):
+def _request_search(payload, timeout=TIMEOUT, *, qa=False):
     try:
-        resp = httpx.post(f"{RAG_URL}/v1/search", json=payload, timeout=timeout, trust_env=False)
+        url = f"{RAG_URL}/v1/search"
+        if qa:
+            resp = _get_qa_http_client().post(url, json=payload, timeout=timeout)
+        else:
+            resp = httpx.post(url, json=payload, timeout=timeout, trust_env=False)
         if resp.status_code == 200:
             result = resp.json()
             return result if isinstance(result, dict) else {}
+        if qa:
+            resp.raise_for_status()
         logger.warning("RAG 检索失败: HTTP %s", resp.status_code)
     except Exception as e:
+        if qa:
+            raise
         logger.warning("RAG 服务不可用: %s", e)
     return {}
 
@@ -276,19 +307,52 @@ def retrieve_open(question, chapter="", top_k=8, weights=None):
                             max_supplement=None)
 
 
-def search_qa_evidence(question, top_k, weights, checklist_source=""):
+def search_qa_evidence(question, top_k, weights, checklist_source="", *, phase="retrieval"):
     """取自由问答的原始召回。None 表示服务失败，空列表表示正常无召回。"""
+    started_at = time.monotonic()
+    status = "error"
     payload = {
         "question": question, "mode": "", "top_k": top_k,
-        "weights": weights,
+        "weights": weights, "qa_diagnostics": True,
     }
     if checklist_source:
         payload["checklist_source"] = checklist_source
-    response = _request_search(payload)
-    refs = response.get("results")
-    if not isinstance(refs, list):
+    try:
+        # 重排指令可能按传入顺序取站室提示，权重项也按原顺序区分。
+        key = (RAG_URL, question, top_k, tuple((weights or {}).items()), checklist_source)
+        with _qa_cache_lock:
+            cached = _qa_cache.get(key)
+        # 每个检索请求只保留一个版本，通过当前运行版本校验命中。
+        if cached is not None and cached[0] == _loaded_index_info().get("qa_retrieval_version"):
+            with _qa_cache_lock:
+                if _qa_cache.get(key) is cached:
+                    _qa_cache.move_to_end(key)
+            status = "cache_hit"
+            return deepcopy(cached[1])
+
+        response = _request_search(payload, qa=True)
+        refs = response.get("results")
+        checklist = response.get("checklist_context") or []
+        if not isinstance(refs, list) or not isinstance(checklist, list):
+            return None
+        result = refs, checklist
+        # 以服务端实际执行本轮检索的版本存储，冷请求无需先探测版本。
+        version = response.get("qa_retrieval_version")
+        if version:
+            with _qa_cache_lock:
+                _qa_cache[key] = (version, deepcopy(result))
+                _qa_cache.move_to_end(key)
+                if len(_qa_cache) > _QA_CACHE_MAX_ENTRIES:
+                    _qa_cache.popitem(last=False)
+        status = "ok" if refs or checklist else "empty"
+        return result
+    except httpx.TimeoutException:
+        status = "timeout"
         return None
-    return refs, response.get("checklist_context") or []
+    except (httpx.HTTPError, ValueError):
+        return None
+    finally:
+        log_qa_phase(phase, started_at, status)
 
 
 def retrieve_for_practice(question, station, chapter="", top_k=8, chapter_hint="",

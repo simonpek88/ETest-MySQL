@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from functools import cache
+from typing import NamedTuple
 
 from app.db import session
 from app.services.qa_evidence import (
@@ -31,6 +32,7 @@ _QA_ANSWER_COLUMNS = {
     "last_attempt_abandoned": "TINYINT NULL",
     "last_provider": "VARCHAR(24) NOT NULL DEFAULT ''",
     "last_result_status": "VARCHAR(32) NOT NULL DEFAULT ''",
+    "last_reuse_status": "VARCHAR(32) NOT NULL DEFAULT ''",
     "last_duration_ms": "INT UNSIGNED NULL",
 }
 _NORMALIZED_QUESTION_SQL = (
@@ -38,6 +40,11 @@ _NORMALIZED_QUESTION_SQL = (
     "'^请问[，,：: ]*',''), '[？?。！! ]+$','')"
 )
 _QUESTION_KEY_SQL = f"COALESCE(reuse_key, SHA2({_NORMALIZED_QUESTION_SQL},256))"
+_PARAMETER_QUESTION_ENDINGS = ("是多少", "为多少", "有多少", "多少")
+_PARAMETER_NAME_ENDING = re.compile(
+    r"(?:流量|流速|压力|压差|温度|液位|功率|处理能力|通过能力|容量|容积|"
+    r"浓度|电压|电流|数量|周期|时长|距离|长度|宽度|高度|厚度|直径|限值|上限|下限|阈值)$"
+)
 
 
 def _norm_question(question):
@@ -100,19 +107,7 @@ def _reuse_key(question):
     return hashlib.sha256(normalize_qa_question(question).encode("utf-8")).hexdigest()
 
 
-def get_cached_qa(question, station):
-    if not normalize_qa_question(question):
-        return None
-    ensure_qa_log_table()
-    _, cur = session()
-    scope, can_share = question_scope(question, station)
-    rows = execute_sql(
-        cur,
-        "SELECT ID, answer, references_json, answer_scope, answered_at FROM qa_log "
-        "WHERE reuse_key=%s AND answer_scope IN (%s,%s) AND abandoned=0 AND answered_at IS NOT NULL "
-        "AND references_json IS NOT NULL ORDER BY answer_scope=%s DESC",
-        (_reuse_key(question), scope, SHARED_SCOPE if can_share else scope, scope),
-    )
+def _verified_cached_qa(rows, scope):
     for log_id, answer, payload, saved_scope, answered_at in rows:
         try:
             stored = json.loads(payload)
@@ -127,6 +122,65 @@ def get_cached_qa(question, station):
         if saved_scope == scope:
             return None
     return None
+
+
+def _parameter_question_subject(question):
+    """只去掉参数询问的句尾，保留站室、位号、数值和限定条件。"""
+    text = normalize_qa_question(question)
+    for ending in _PARAMETER_QUESTION_ENDINGS:
+        if text.endswith(ending):
+            text = text.removesuffix(ending).rstrip()
+            break
+    return text if _PARAMETER_NAME_ENDING.search(text) else ""
+
+
+def _get_similar_qa(cur, question, scope, alternate_scope):
+    subject = _parameter_question_subject(question)
+    if not subject:
+        return None
+    keys = tuple(dict.fromkeys(
+        _norm_question(prefix + subject + suffix)
+        for prefix in ("", "请问")
+        for suffix in ("", *_PARAMETER_QUESTION_ENDINGS)
+    ))
+    placeholders = ",".join(["%s"] * len(keys))
+    rows = execute_sql(
+        cur,
+        "SELECT ID, answer, references_json, answer_scope, answered_at, question FROM qa_log "
+        f"WHERE normalized_question IN ({placeholders}) AND answer_scope IN (%s,%s) "
+        "AND reuse_key IS NOT NULL AND abandoned=0 AND answered_at IS NOT NULL "
+        "AND references_json IS NOT NULL",
+        (*keys, scope, alternate_scope),
+    )
+    # normalized_question 只用于索引查找，候选仍需用原文确认小数点、编号等完全一致。
+    matches = [row for row in rows if _parameter_question_subject(row[5]) == subject]
+    preferred = [row for row in matches if row[3] == scope] or matches
+    if len(preferred) != 1:
+        return None
+    row = preferred[0]
+    cached = _verified_cached_qa([row[:5]], scope)
+    if cached:
+        cached["matched_question"] = row[5]
+    return cached
+
+
+def get_cached_qa(question, station):
+    if not normalize_qa_question(question):
+        return None
+    ensure_qa_log_table()
+    _, cur = session()
+    scope, can_share = question_scope(question, station)
+    alternate_scope = SHARED_SCOPE if can_share else scope
+    rows = execute_sql(
+        cur,
+        "SELECT ID, answer, references_json, answer_scope, answered_at FROM qa_log "
+        "WHERE reuse_key=%s AND answer_scope IN (%s,%s) AND abandoned=0 AND answered_at IS NOT NULL "
+        "AND references_json IS NOT NULL ORDER BY answer_scope=%s DESC",
+        (_reuse_key(question), scope, alternate_scope, scope),
+    )
+    if rows:
+        return _verified_cached_qa(rows, scope)
+    return _get_similar_qa(cur, question, scope, alternate_scope)
 
 
 def record_qa_hit(log_id):
@@ -159,8 +213,39 @@ def recent_qa_questions(station, limit=6):
     return [row[0] for row in rows]
 
 
+class QASaveResult(NamedTuple):
+    log_id: int
+    reuse_status: str
+
+
+def _verified_qa_answer(question, station, answer, references, index_id, index_id_after,
+                        abandoned, result_status):
+    if result_status == "missing_citations":
+        return "", None, "missing_citations"
+    if abandoned or not answer.strip():
+        return "", None, "answer_ineligible"
+    if not index_id or index_id_after == "":
+        return "", None, "index_unavailable"
+    if index_id_after is not None and index_id != index_id_after:
+        return "", None, "index_changed"
+
+    cited = cited_references(answer, references)
+    if not cited:
+        return "", None, "missing_citations"
+    scope = answer_scope(question, station, answer, cited)
+    if not scope:
+        return "", None, "scope_mismatch"
+    version = evidence_signature(cited, scope, verify_ids=True)
+    if not version:
+        return "", None, "evidence_unverified"
+    if index_id != version[0]:
+        return "", None, "published_index_mismatch"
+    payload = json.dumps({"references": cited, "evidence_signature": version[1]}, ensure_ascii=False)
+    return scope, payload, "reusable"
+
+
 def log_qa(question, answer, queries=None, references=None, station="", user="", abandoned=False, gapId=0,
-           index_id="", provider="", result_status="", duration_ms=None):
+           index_id="", provider="", result_status="", duration_ms=None, *, index_id_after=None):
     """同题同范围更新一条记录，生成失败仍保留已核对的答案。"""
     ensure_qa_log_table()
     normalized = _norm_question(question)
@@ -169,14 +254,10 @@ def log_qa(question, answer, queries=None, references=None, station="", user="",
     reuse_key = _reuse_key(question)
     refs = references or []
     scope, can_share = question_scope(question, station)
-    payload = None
-    if index_id and not abandoned and answer.strip():
-        cited = cited_references(answer, refs)
-        verified_scope = answer_scope(question, station, answer, cited) if cited else ""
-        version = evidence_signature(cited, verified_scope, verify_ids=True) if verified_scope else None
-        if version and index_id == version[0]:
-            scope = verified_scope
-            payload = json.dumps({"references": cited, "evidence_signature": version[1]}, ensure_ascii=False)
+    verified_scope, payload, reuse_status = _verified_qa_answer(
+        question, station, answer, refs, index_id, index_id_after, abandoned, result_status,
+    )
+    scope = verified_scope or scope
     evidence_ids = [str(ref.get("id") or ref.get("evidence_id")) for ref in refs[:8]
                     if ref.get("id") or ref.get("evidence_id")]
     scores = [str(r.get("score", "")) for r in refs[:8]]
@@ -185,7 +266,7 @@ def log_qa(question, answer, queries=None, references=None, station="", user="",
         json.dumps(queries or [], ensure_ascii=False), ",".join(evidence_ids), ",".join(scores),
         answer, int(abandoned), payload, index_id if payload else "", str(user or "")[:50],
     )
-    diagnostics = (provider, result_status, duration_ms)
+    diagnostics = (provider, result_status, reuse_status, duration_ms)
     conn, cur = session()
     # 串行认领旧记录，并保护同题并发刷新时的追问次数及原有缺口关联。
     lock_name = f"qa:{reuse_key[:61]}"
@@ -221,7 +302,8 @@ def log_qa(question, answer, queries=None, references=None, station="", user="",
                 new_link = linked if not old_gap and saved_scope in ("", scope) else 0
                 cur.execute(
                     "UPDATE qa_log SET followup_count=followup_count+1,last_asked_at=NOW(),"
-                    "last_attempt_abandoned=%s,last_provider=%s,last_result_status=%s,last_duration_ms=%s,"
+                    "last_attempt_abandoned=%s,last_provider=%s,last_result_status=%s,"
+                    "last_reuse_status=%s,last_duration_ms=%s,"
                     "candidate_reason=IF(%s,'知识库问答',candidate_reason),"
                     "resolved=IF(%s,%s,resolved),gap_id=IF(%s,%s,gap_id) WHERE ID=%s",
                     (int(abandoned), *diagnostics, new_link, new_link, resolved, new_link, new_link, log_id),
@@ -232,7 +314,7 @@ def log_qa(question, answer, queries=None, references=None, station="", user="",
                                   answer_scope=%s,search_queries=%s,top_evidence_ids=%s,top_scores=%s,
                                   answer=%s,abandoned=%s,references_json=%s,index_id=%s,user_name=%s,
                                   answered_at=IF(%s,NOW(),NULL),last_attempt_abandoned=%s,last_asked_at=NOW(),
-                                  last_provider=%s,last_result_status=%s,last_duration_ms=%s,
+                                  last_provider=%s,last_result_status=%s,last_reuse_status=%s,last_duration_ms=%s,
                                   resolved=IF(gap_id=0,%s,resolved),
                                   followup_count=followup_count+1,gap_id=%s,
                                   candidate_reason=IF(gap_id>0 AND candidate_reason='', '知识库问答', candidate_reason)
@@ -240,20 +322,21 @@ def log_qa(question, answer, queries=None, references=None, station="", user="",
                     (*values, bool(payload), int(abandoned), *diagnostics, resolved, old_gap or linked, log_id),
                 )
             conn.commit()
-            return log_id
+            return QASaveResult(log_id, reuse_status)
         cur.execute(
             """INSERT INTO qa_log (question,normalized_question,reuse_key,answer_scope,
                           search_queries,top_evidence_ids,top_scores,answer,abandoned,references_json,index_id,
                           user_name,answered_at,last_attempt_abandoned,last_asked_at,
-                          last_provider,last_result_status,last_duration_ms,station,gap_id,candidate_reason,resolved)
+                          last_provider,last_result_status,last_reuse_status,last_duration_ms,
+                          station,gap_id,candidate_reason,resolved)
                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,IF(%s,NOW(),NULL),%s,NOW(),
-                                  %s,%s,%s,%s,%s,%s,%s)""",
+                                   %s,%s,%s,%s,%s,%s,%s,%s)""",
             (*values, bool(payload), int(abandoned), *diagnostics, station, linked,
              "知识库问答" if linked else "", resolved),
         )
         log_id = cur.lastrowid
         conn.commit()
-        return log_id
+        return QASaveResult(log_id, reuse_status)
     except Exception:
         conn.rollback()
         raise

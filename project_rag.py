@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from openai import APITimeoutError
 
@@ -10,10 +11,12 @@ import commFunc
 from app.services.ai_http import make_cached_openai_client, make_openai_client
 from app.services.ai_local import get_local_config, local_server_available
 from app.services.qa_evidence import cited_references
+from app.services.qa_timing import log_qa_phase
 from app.services.rag_client import displaySource, search_qa_evidence
 from local_rag.app.checklist_context import filter_checklist_device
 
 logger = logging.getLogger(__name__)
+_NOT_SEARCHED = object()
 
 _STATION_CODES = {
     "北京站": "BJ", "天津站": "TJ", "武清站": "WQ",
@@ -189,7 +192,9 @@ def _parse_query_plan(text, question):
 
 
 def _plan_rag_queries(question):
-    """用 Qwen 先分析用户问题，生成多路检索词。"""
+    """用 Qwen 分析用户问题，生成多路检索词。"""
+    started_at = time.monotonic()
+    status = "error"
     client = None
     try:
         client = _get_client()
@@ -205,12 +210,18 @@ def _plan_rag_queries(question):
                 stream=False,
             )
         )
-        return _parse_query_plan(response.choices[0].message.content or "", question)
+        queries = _parse_query_plan(response.choices[0].message.content or "", question)
+        status = "original_only" if queries == [question] else "ok"
+        return queries
+    except APITimeoutError:
+        status = "timeout"
+        return [question]
     except Exception as e:
         logger.warning("查询规划调用失败，改用原问题: %s", e)
         return [question]
     finally:
         _close_client(client)
+        log_qa_phase("query_plan", started_at, status)
 
 
 RAG_STATIONS = ("北京站", "天津站", "武清站", "总控室", "调控中心")
@@ -271,7 +282,8 @@ def _refine_queries(question, refs):
 
 
 def _local_rag_context(question, topK=8, queries=None, refine=False,
-                       weights=None, max_context_chars=6000, first_refs=None):
+                       weights=None, max_context_chars=6000, first_search=_NOT_SEARCHED,
+                       on_progress=None):
     """本地知识库检索，返回 (提问内容, 引用列表, 错误结果)。"""
     rawRefs = []
     seen = set()
@@ -286,22 +298,29 @@ def _local_rag_context(question, topK=8, queries=None, refine=False,
             rawRefs.append(item)
 
     for index, query in enumerate(queries or [question]):
-        if index == 0 and first_refs is not None:
-            refs = first_refs
+        if index == 0 and first_search is not _NOT_SEARCHED:
+            result = first_search
         else:
-            result = search_qa_evidence(query, topK if index == 0 else 4, weights)
-            if result is None:
-                search_failed = True
-                continue
-            refs, _ = result
+            result = search_qa_evidence(
+                query, topK if index == 0 else 4, weights, phase=f"retrieval_round_{index + 1}",
+            )
+        if result is None:
+            search_failed = True
+            continue
+        refs, _ = result
         add_refs(refs)
         # 前两路必跑：原问题 + 参数类通用维度词，避免第一路占满后漏掉参数表
         if len(rawRefs) >= topK and index >= 1:
             break
 
     if refine and rawRefs:
-        for query in _refine_queries(question, rawRefs):
-            result = search_qa_evidence(query, 4, weights)
+        refine_started_at = time.monotonic()
+        refine_queries = _refine_queries(question, rawRefs)
+        log_qa_phase("refine_plan", refine_started_at, "ok" if refine_queries else "empty")
+        if refine_queries and on_progress:
+            on_progress("refining")
+        for index, query in enumerate(refine_queries, 1):
+            result = search_qa_evidence(query, 4, weights, phase=f"refine_round_{index}")
             if result is None:
                 continue
             refs, _ = result
@@ -395,25 +414,44 @@ def _format_rag_context(question, rawRefs, max_context_chars, *, checklist=False
     return context + "\n\n".join(contextLines), references
 
 
-def _online_rag_context(question, top_k, station):
+def _online_rag_context(question, top_k, station, *, on_progress=None):
     max_context_chars = 12000
     weights = _station_bias(question, station)
     stations = [name for name in _STATION_CODES if name in question]
     parameter_question = _is_param_question(question)
-    first_refs = None
+    first_search = _NOT_SEARCHED
     if len(stations) == 1 and not parameter_question and filter_checklist_device(question, stations[0]):
+        if on_progress:
+            on_progress("checklist")
         result = search_qa_evidence(
-            question, top_k, weights, _STATION_CODES[stations[0]],
+            question, top_k, weights, _STATION_CODES[stations[0]], phase="checklist",
         )
-        first_refs, checklist = result if result is not None else (None, [])
-        if checklist:
-            context, refs = _format_rag_context(
-                question, checklist, max_context_chars, checklist=True,
-            )
-            if len(refs) == len(checklist):
-                return context, refs, None, [question]
+        if result is not None:
+            first_search = result
+            _, checklist = result
+            if checklist:
+                context, refs = _format_rag_context(
+                    question, checklist, max_context_chars, checklist=True,
+                )
+                if len(refs) == len(checklist):
+                    return context, refs, None, [question]
 
-    queries = _plan_rag_queries(question)
+    if first_search is _NOT_SEARCHED:
+        if on_progress:
+            on_progress("planning_and_searching")
+        # 只有 HTTP 检索进入工作线程，读取模型配置和更新页面仍由当前会话负责。
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            first = executor.submit(search_qa_evidence, question, top_k, weights, phase="retrieval_round_1")
+            queries = _plan_rag_queries(question)
+            if on_progress:
+                on_progress("searching")
+            first_search = first.result()
+    else:
+        if on_progress:
+            on_progress("planning")
+        queries = _plan_rag_queries(question)
+        if on_progress:
+            on_progress("searching")
     queries = [question] + [q for q in queries if q != question][:2]
     if parameter_question:
         generic_query = f"{question} 性能指标 参数表 范围"
@@ -421,13 +459,13 @@ def _online_rag_context(question, top_k, station):
             queries.insert(1, generic_query)
     context, refs, error = _local_rag_context(
         question, top_k, queries=queries, refine=True, weights=weights,
-        max_context_chars=max_context_chars, first_refs=first_refs,
+        max_context_chars=max_context_chars, first_search=first_search, on_progress=on_progress,
     )
     return context, refs, error, queries
 
 
 def local_rag_answer(question, topK=10, model=CHAT_MODEL, station="",
-                     client_type="qwen", thinking=False):
+                     client_type="qwen", thinking=False, *, on_progress=None):
     """知识库+Qwen / 知识库+Hy4-Flash：从本地 RAG 检索条款，再用在线模型生成带引用的答案。"""
     try:
         from app.services.ai_mode import is_local_mode
@@ -436,11 +474,15 @@ def local_rag_answer(question, topK=10, model=CHAT_MODEL, station="",
                     "references": [], "queries": [], "error": True, "status": "local_mode"}
     except ImportError:
         pass
-    userContent, references, error, queries = _online_rag_context(question, topK, station)
+    userContent, references, error, queries = _online_rag_context(question, topK, station, on_progress=on_progress)
     if error:
         error["queries"] = queries
         return error
 
+    if on_progress:
+        on_progress("generating")
+    started_at = time.monotonic()
+    status = "model_error"
     client = None
     try:
         client = _get_client(client_type)
@@ -475,26 +517,29 @@ def local_rag_answer(question, topK=10, model=CHAT_MODEL, station="",
         else:
             answer = _retry_call(complete)
         if not answer:
+            status = "model_empty"
             return {"answer": "模型未返回回答内容，请重试或切换问答模式。",
-                    "references": references, "queries": queries, "error": True, "status": "model_empty"}
+                    "references": references, "queries": queries, "error": True, "status": status}
         status = "success" if cited_references(answer, references) else "missing_citations"
         return {"answer": answer, "references": references, "queries": queries, "error": False, "status": status}
     except APITimeoutError:
+        status = "model_timeout"
         return {"answer": "本地检索已完成，但模型生成回答超时。下方可查看已召回的条款。",
-                "references": references, "queries": queries, "error": True, "status": "model_timeout"}
+                "references": references, "queries": queries, "error": True, "status": status}
     except Exception as e:
         return {
             "answer": f"知识库问答调用失败：{type(e).__name__}: {str(e)[:200]}",
             "references": references,
             "queries": queries,
             "error": True,
-            "status": "model_error",
+            "status": status,
         }
     finally:
         _close_client(client)
+        log_qa_phase("generation", started_at, status)
 
 
-def local_model_rag_answer(question, topK=8):
+def local_model_rag_answer(question, topK=8, *, on_progress=None):
     """知识库+本地大模型：检索走本地知识库，生成走本机 llama.cpp 服务。"""
     if not local_server_available():
         return {
@@ -503,10 +548,16 @@ def local_model_rag_answer(question, topK=8):
             "error": True,
             "status": "model_unavailable",
         }
+    if on_progress:
+        on_progress("searching")
     userContent, references, error = _local_rag_context(question, topK)
     if error:
         return error
 
+    if on_progress:
+        on_progress("generating")
+    started_at = time.monotonic()
+    status = "model_error"
     conf = get_local_config()
     try:
         client = make_cached_openai_client(api_key="local", base_url=conf["base_url"])
@@ -523,17 +574,21 @@ def local_model_rag_answer(question, topK=8):
         )
         answer = (response.choices[0].message.content or "").strip() if response.choices else ""
         if not answer:
+            status = "model_empty"
             return {"answer": "本地模型未返回回答正文。下方可查看已召回的条款。",
-                    "references": references, "error": True, "status": "model_empty"}
+                    "references": references, "error": True, "status": status}
         status = "success" if cited_references(answer, references) else "missing_citations"
         return {"answer": answer, "references": references, "error": False, "status": status}
     except APITimeoutError:
+        status = "model_timeout"
         return {"answer": "本地检索已完成，但本地模型生成回答超时。下方可查看已召回的条款。",
-                "references": references, "error": True, "status": "model_timeout"}
+                "references": references, "error": True, "status": status}
     except Exception as e:
         return {
             "answer": f"本地大模型问答调用失败：{type(e).__name__}: {str(e)[:200]}",
             "references": references,
             "error": True,
-            "status": "model_error",
+            "status": status,
         }
+    finally:
+        log_qa_phase("generation", started_at, status)

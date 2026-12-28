@@ -31,7 +31,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 | `login.py` | 514 | token 恢复、登录/登出、人脸录入与比对（单独同意+PIA）、用户画像、密码校验、登录时本地模型探活、考试入口人脸门禁 |
 | `query.py` | 423 | 信息查询、用户状态管理、答题记录/成绩查询 |
 | `demo.py` | 80 | 仅 A.I. 填空/简答判题演示；企业知识库问答已迁出 |
-| `knowledge_qa.py` | — | 企业知识库问答、最近回答的推荐问题、历史答案与引用展示；四个模型各自保留对话历史 |
+| `knowledge_qa.py` | — | 企业知识库问答、推荐问题、匹配的历史问题与引用、实时进度和复用保存状态；各模型保留各自对话 |
 | `knowledge_qa_settings.py` | — | 「企业知识库」和「A.I.设置」共用的站室「知识库实时更新」控件 |
 | `knowledge_gaps.py` | 247 | 知识点补充管理页：缺口逐条审核 + 手工新增分区 |
 | `rag_settings.py` | 229 | 知识库检索设置页（按站室来源权重） |
@@ -52,19 +52,20 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - `ai_http.py`（25 行）：OpenAI 兼容客户端构造与缓存客户端。
 - `crypto.py`（73 行）：Fernet 配置加解密、Argon2id 密码哈希、备份专用 HKDF 子密钥。
 - `ability_profile.py`（325 行）：用户能力画像簇。
-- `rag_client.py`：检索服务 HTTP 客户端，练习用 `retrieve_context`，自由问答用 `search_qa_evidence`；负责实际加载的索引版本、召回状态和引用显示转换。
+- `rag_client.py`：检索服务 HTTP 客户端，练习用 `retrieve_context`，自由问答用 `search_qa_evidence`；自由问答复用 HTTP 连接，按实际检索版本缓存原始召回结果。
 - `ai_mode.py`：按站室读写 `setup_*` 的「A.I.运行模式」和「知识库实时更新」。
 - `auto_audit.py`（约 268 行）：本地知识库+规则自动审核；`high_confidence` 多选题用 `_multi_option_full` 要求 Top 结果覆盖全部正确选项（避免部分命中即放行）。
 - `knowledge_gap.py`（501 行）：知识缺口 `knowledge_gaps` 表 CRUD、去重合并、补充 md 导出。
-- `qa_log.py`：`qa_log` 表、最近问答、历史同题复用/更新与缺口候选。
+- `qa_log.py`：`qa_log` 表、历史答案精确及参数题简写匹配、答案更新、复用保存诊断和缺口候选。
 - `qa_evidence.py`：问题匹配键、通用/站室适用范围、引用校验、受索引更新影响的答案失效。详见 `mem:knowledge_qa`。
+- `qa_timing.py`：问答阶段、耗时与状态日志，供页面、实时问答编排和检索客户端共用。
 
 ### 根目录模块
 - `commFunc.py`：Fernet 密钥读取 `getEncryptKeys()`、规范化答案比对 `answers_equal()`、A.I. 出题三函数 `deepseek_AI_GenerQues`/`tongyi_AI_GenerQues`/`hy4_AI_GenerQues`（共用 `build_gener_prompt`，Hy4 走 TokenHub `tencent_tokenhub` 且默认 no-thinking）、组卷/自适应组卷、动态考试表 `CreateExamTable`、SQL helper、共享 helper。`GenerExam` 已拆出 `_populateExamCandidatePool`/`_selectExamFinalRows`；`examType=="exam"` 且传 `examID` 时表名带场次ID（`exam_{站室}_{用户}_{examID}` / `exam_final_{站室}_{用户}_{examID}`），练习模式沿用旧命名不变。旧 AES `encrypt/decrypt` 仅迁移工具使用，业务不要再引。
 - `commModules.py`（290 行）：`getVerInfo`、表清理/去重、题目规范化、站室列表、`get_update_content`。
 - `regFunc.py`（578 行）/ `regUI.py`（524 行）：规章学习模块，自动建表 `reg_category`/`regulations`/`reg_points`/`reg_questions`；通过参数接收 `conn, cur`，自身不建连接。
 - `face_login.py`（227 行）：摄像头/WebRTC 人脸比对登录与录入，照片 SHA256 去重，写 `users_face_data`。
-- `project_rag.py`：企业知识库实时问答编排。`local_rag_answer` 支持 Qwen、Hy4-Flash、DeepSeek，`local_model_rag_answer` 调用本机模型；共用本地知识库，包含参数多路检索与单站检查表分支。旧项目问答索引与生成入口已移除。
+- `project_rag.py`：企业知识库实时问答编排。`local_rag_answer` 支持 Qwen、Hy4-Flash、DeepSeek，在线通用路径并行执行云端查询规划和首轮本地检索。单站完整检查表可直接组装上下文。`local_model_rag_answer` 调用本机模型。
 - `mysql_pool.py`（24 行，已被 .gitignore 忽略但历史曾跟踪）：PooledDB 连接池，本机 MySQL 3001，库 `etest-mysql`；密码硬编码，勿提交。
 - `db_tool.py`（311 行）：备份/恢复 CLI，仅 `backup`/`restore`；mysqldump → gzip(6) → Fernet，文件头 `ETESTBK01`，输出 `DB/MySQL_Backup/*.sql.enc`。密钥来自 `.fernet.key` 派生的备份子密钥；无 `init`、无备份密码、无 `aikeys.bskey`。CLI 直接 `mysql_pool.get_connection()`，不经 `app.db.session()`。备份产物与同名 `.sha256` 纳入 Git 追踪。
 - `gen_badges.py`（98 行）：pybadges 生成 SVG 徽章到 `Images/badges/`，用 `package_info` 去重。
@@ -74,7 +75,7 @@ Python 3.11+ / Streamlit 1.68；版本锁定见 `requirements.txt`，摘要见 `
 - 模型 `Qwen3.5-4B-Q4_K_M.gguf`，llama.cpp `llama-server.exe` 常驻 127.0.0.1:8766；启动脚本只在本机 `D:/Local_LLM/start_local_llm.bat`，项目内不保留副本、不进 Git。范围仅练习解析可选 + 企业知识库「知识库+本地大模型」问答；不进正式判分/出题/规章。详见 `mem:local_llm`。
 
 ### 本地知识库服务（2026-12-16 迁入项目）
-- `local_rag/app/`：`config.py` 定义构建与发布目录，`index_files.py` 负责快照同步和校验，`ingest.py` 切片，`search.py` 加载索引并检索，`main.py` 提供 HTTP 接口，`models.py` 管理模型。用 `local_rag.app.*` 导入。
+- `local_rag/app/`：`config.py` 定义构建与发布目录，`index_files.py` 负责快照同步和校验，`ingest.py` 切片，`search.py` 加载索引、执行检索并计算实际检索版本，`main.py` 提供 HTTP 接口，`models.py` 管理模型。用 `local_rag.app.*` 导入。
 - `local_rag/tools/`：`build_index.py` 先从数据库导出站室补充材料到 `QuesRefer/`，再重建并发布索引，另提供索引重载命令。`evaluate.py` 负责评测，`audit_chunks.py` 负责切片审计。
 - `D:/Local_RAG/data/` 是本机构建目录，配置、词表和模型也放在 `D:/Local_RAG/`。项目 `local_rag/data/` 是服务读取的发布目录，由 GitHub 在两台电脑间同步，`vectors.npy`、`chunks.json`、`table_parents.json` 使用 Git LFS。`docs_root: QuesRefer` 按项目根解析。详见 `mem:local_rag`。
 

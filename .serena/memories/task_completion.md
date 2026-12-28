@@ -8,7 +8,7 @@
 - 涉及练习解析/盲测存疑：用 Python 脚本验证逻辑（建临时题 → 验 `save_doubt_analysis` 的 doubtFlag/文案/不改审核状态 → 验审核筛选闭环 → 删临时题），**不用 Playwright**；本地知识库服务端 `GET /health` 与 `POST /v1/search` 实测；改索引/检索逻辑后用 `python -m py_compile` 校验并查来源分布；详见 `mem:local_rag`。
 - 涉及解析三步校验（`verify_basis_quotes`/`verify_numbers`/`verify_option_analysis`）：用 Python 脚本喂对抗样本（编造引用号/编造数值/basis_idx 越界/判断题无选项），确认硬失败被抓、warning 不判失败、无标注不误伤；渲染层验新旧格式回退；AST 通过即止。`_structCheck` 已纳入 `etest.py` 存疑判定（`not answerOk or not basisOk or not numberOk or not structOk`），改存疑逻辑时两处（ragHit+manualExists 分支、needDoubt 分支）都要同步。
 - 涉及检索改进（选项补充召回/父表归并/候选池补齐/二次检索/章节权重/重排指令）后的验证：先只读诊断（`/v1/search` 带 `debug=true` 统计 dense/bm25/rrf/pool/final 各阶段正确证据覆盖，判断瓶颈在召回还是重排），再用 `eval_answer_consistency.py` 同批 47 题（`Test/rag_evals/data/test_北京站_50.jsonl`）或随机 100 题（`test_北京站_100.jsonl`）复测；核心指标 Hit@8 + 一致率，MRR 仅参考。结果文件在 `Test/rag_evals/results/`（.gitignore 不入库）。
-- 涉及知识缺口 `knowledge_gaps` 或问答留痕 `qa_log`：脚本建临时记录 → 验去重（精确+bigram 相似合并）、source 隔离、编辑后导出 md（不带题干/空章节归未分类）、查重删除 → 删临时数据；管理页用 `st.testing.v1.AppTest` 验渲染，不用 Playwright。
+- 知识缺口用临时记录验证精确与 bigram 合并、来源隔离、编辑导出和删除。问答留痕用 MySQL 临时表验证历史复用、站室和引用校验、旧行更新与失败保留。管理与问答界面用 `st.testing.v1.AppTest`，具体口径见 `mem:knowledge_qa`。
 - 提交前 `git status` 确认：`mysql_pool.py`、`.key.salt`、`.fernet.key`、`.mysql.cnf`、`ID_Photos/`、`ExamResult/` 等敏感/生成文件未被提交；`DB/MySQL_Backup/*.sql.enc` 与 `.sha256` 可随发布提交。
 - 版本徽章由 `gen_badges.py` 生成，随发布更新；发布前同步 `CHANGELOG.md` 与 README badge。版本由 `scripts/next_version.py` 计算；`app/services/` 改动可能需要手工补 `verinfo`（用户已永久授权）。
 - 详细运行口径见 `mem:suggested_commands`，项目结构见 `mem:project-overview`，加密标准见 `mem:crypto`。

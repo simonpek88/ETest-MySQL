@@ -55,7 +55,8 @@
 
 ## 项目侧接入（etest.py + app/services）
 - `app/services/rag_client.py`：`retrieve_context(question, chapter, top_k=8, source="", mode="filter")` 走 httpx 调 `/v1/search`，MAX_CONTEXT_CHARS=4000，服务不可用/超时返回 ("",[])，调用方降级为无背景解析。`source` 为站室名（rank 模式）或来源代码（filter 模式），`mode` 为 `filter`/`rank`。
-- `project_rag.py`：企业知识库实时问答经 `local_rag_answer`（Qwen、Hy4-Flash、DeepSeek）或 `local_model_rag_answer`（本机 llama-server）调用生成。两者均使用 8765 检索服务。
+- `project_rag.py` 的在线实时问答将规划和首轮 8765 检索并行，后续各轮串行合并。本机问答也走 8765，正文由本机 llama-server 生成。
+- `/v1/index_count` 返回 `qa_retrieval_version`，由索引 ID、本次载入标识及运行中的检索、模型、来源和同义词配置决定。`/v1/search` 在 `qa_diagnostics=true` 时记录向量编码、重排耗时并回传该轮实际检索版本。自由问答客户端用它校验缓存命中，服务重启或索引重载会使原缓存失效。
 - 企业知识库页面 `app/ui/knowledge_qa.py` 的站室开关、复用范围、引用失效和留痕约定见 `mem:knowledge_qa`。
 - `etest.py` 解析区：知识库背景检索固定开启，不再有页面开关；每次解析都按当前站室权重检索作为背景材料，检索为空时统一提示"未检索到相关条款，请确认服务已启动并建立索引"。**不在切题时轮询 `/health`**（用户明确要求：检测慢且状态显示不准），不做运行时服务检查。解析下方 expander 展示"本次引用的条款"（文件名/条款号）。
 - `app/state.py`：`K.analysis_rag` 已删除；保留 `K.project_local_messages`、`K.project_local_llm_messages`、`K.local_llm_available` 键。

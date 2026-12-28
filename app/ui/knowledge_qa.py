@@ -7,6 +7,7 @@ from datetime import datetime
 
 import streamlit as st
 import streamlit_antd_components as sac
+from streamlit.logger import get_logger
 
 import project_rag
 from app.services.ai_local import local_server_available
@@ -18,11 +19,13 @@ from app.services.qa_log import (
     recent_qa_questions,
     record_qa_hit,
 )
+from app.services.qa_timing import log_qa_phase
 from app.services.rag_client import displayifyText, displaySource, loaded_index_id
 from app.state import K
 from app.ui.knowledge_qa_settings import render_knowledge_live_setting
 
 logger = logging.getLogger(__name__)
+get_logger("app.services.qa_timing")
 
 _LOCAL_MODEL_MODE = "知识库+本地大模型"
 _MODEL_MODES = {
@@ -30,6 +33,15 @@ _MODEL_MODES = {
     "知识库+Hy4-Flash": ("hy4", "Hy4-Flash", K.project_hy4_messages),
     "知识库+DeepSeek": ("deepseek", "DeepSeek", K.project_ds_messages),
     _LOCAL_MODEL_MODE: ("local", "本地大模型", K.project_local_llm_messages),
+}
+
+_REUSE_FAILURE_MESSAGES = {
+    "answer_ineligible": "本次答复未能覆盖所问内容",
+    "index_unavailable": "未能确认检索前后的知识库版本",
+    "index_changed": "问答期间运行中的知识库索引发生变化",
+    "scope_mismatch": "引用来源超出了答案的适用站室",
+    "evidence_unverified": "引用切片无法在已发布的知识库中核验",
+    "published_index_mismatch": "运行中的索引与已发布索引版本不同",
 }
 
 # 模型自报"目标参数/资料缺失"或"相关参数不等同"的标记，语义级判断，优先于词项匹配
@@ -124,49 +136,72 @@ def page_knowledge_qa():
         question = str(question or "").strip()
         if not question or model_blocked:
             return
+        submitted_at = time.monotonic()
         client_type, modelLabel, messages_key = _MODEL_MODES[mode]
         station = str(st.session_state.get(K.StationCN, "") or "")
+        cached = None
+        history_status = "skipped"
         if not force_live:
-            cached = None
             try:
                 cached = get_cached_qa(question, station)
+                history_status = "hit" if cached else "miss"
                 if cached:
                     record_qa_hit(cached["id"])
             except Exception:
+                history_status = "hit" if cached else "error"
                 logger.exception("读取历史问答或记录命中失败")
-            if cached:
-                st.session_state[messages_key].extend([
-                    {"role": "user", "content": question},
-                    {"role": "assistant", "content": cached["answer"],
-                     "references": cached["references"], "answered_at": cached["answered_at"],
-                     "answer_origin": "历史答案", "scope": cached["scope"]},
-                ])
-                st.rerun()
+        log_qa_phase("history", submitted_at, history_status)
+        if cached:
+            st.session_state[messages_key].extend([
+                {"role": "user", "content": question},
+                {"role": "assistant", "content": cached["answer"],
+                 "references": cached["references"], "answered_at": cached["answered_at"],
+                 "answer_origin": "历史答案", "scope": cached["scope"],
+                 "matched_question": cached.get("matched_question"),
+                 "_submission_timing": (submitted_at, "history_hit")},
+            ])
+            st.rerun()
 
         started_at = time.monotonic()
         index_id = ""
-        with st.spinner(f"正在检索本地知识库并调用 {modelLabel} 生成回答..."):
-            try:
-                index_id = loaded_index_id()
-                if client_type == "local":
-                    result = project_rag.local_model_rag_answer(question)
-                else:
-                    result = project_rag.local_rag_answer(question, station=station, client_type=client_type)
-            except Exception:
-                logger.exception("知识库问答流程失败")
-                result = {"answer": "本次知识库问答未完成，请稍后重试。", "error": True, "status": "request_error"}
+        progress = st.status("正在确认知识库版本…")
+        labels = {
+            "checklist": "正在查找检查表原文…",
+            "planning_and_searching": "正在规划检索词，同时检索原问题…",
+            "planning": "正在规划检索词…",
+            "searching": "正在检索并重排知识库条款…",
+            "refining": "正在补充检索相关条款…",
+            "generating": f"正在使用 {modelLabel} 生成带引用的回答…",
+        }
+
+        def show_progress(stage):
+            progress.update(label=labels[stage])
+
+        try:
+            index_id = loaded_index_id()
+            if client_type == "local":
+                result = project_rag.local_model_rag_answer(question, on_progress=show_progress)
+            else:
+                result = project_rag.local_rag_answer(
+                    question, station=station, client_type=client_type, on_progress=show_progress,
+                )
+        except Exception:
+            logger.exception("知识库问答流程失败")
+            result = {"answer": "本次知识库问答未完成，请稍后重试。", "error": True, "status": "request_error"}
         answer = result.get("answer", "")
         references = result.get("references", [])
         error = bool(result.get("error"))
         status = result.get("status", "request_error" if error else "success")
+        progress.update(label="正在核对依据并保存本次问答…")
         gap_error = error or status == "missing_citations"
         gapId = registerGap(question, station, references, answer, gap_error)
         abandoned = status != "success" or not answer.strip() or answerSaysGap(answer)
-        if not index_id or abandoned or index_id != loaded_index_id():
-            index_id = ""
+        index_id_after = loaded_index_id() if index_id and not abandoned else None
+        save_started_at = time.monotonic()
         save_failed = False
+        reuse_status = ""
         try:
-            log_qa(
+            saved = log_qa(
                 question, answer,
                 queries=result.get("queries"),
                 references=references,
@@ -175,13 +210,17 @@ def page_knowledge_qa():
                 abandoned=abandoned,
                 gapId=gapId,
                 index_id=index_id,
+                index_id_after=index_id_after,
                 provider=client_type,
                 result_status=status,
                 duration_ms=round((time.monotonic() - started_at) * 1000),
             )
+            if saved:
+                reuse_status = saved.reuse_status
         except Exception:
             save_failed = True
             logger.exception("保存实时问答失败")
+        log_qa_phase("history_save", save_started_at, "error" if save_failed else reuse_status or "skipped")
         st.session_state[messages_key].append({"role": "user", "content": question})
         st.session_state[messages_key].append({
             "role": "assistant",
@@ -193,6 +232,8 @@ def page_knowledge_qa():
             "answer_origin": "实时生成" if not error else "",
             "answered_at": datetime.now(),
             "save_failed": save_failed,
+            "reuse_status": reuse_status,
+            "_submission_timing": (submitted_at, status),
         })
         st.rerun()
 
@@ -231,6 +272,7 @@ def page_knowledge_qa():
     except Exception:
         logger.exception("读取最近回答的问题失败")
         recent_questions = []
+    suggested_question = None
     if recent_questions:
         st.markdown("##### 推荐问题")
         for index, question in enumerate(recent_questions):
@@ -238,7 +280,7 @@ def page_knowledge_qa():
                 columns = st.columns(3)
             with columns[index % 3]:
                 if st.button(question, key=f"knowledge_recent_{index}", width="stretch", disabled=model_blocked):
-                    submit_model_question(question)
+                    suggested_question = question
 
     st.divider()
     messages = st.session_state[messages_key]
@@ -261,14 +303,22 @@ def page_knowledge_qa():
                     st.markdown(":color[已登记知识缺口，管理员审核后可在「知识点补充」中补充材料（ ID=%s ）]{foreground=\"#0B4F9C\"}" % msg["gapId"])
             if msg.get("answer_origin"):
                 parts = [msg["answer_origin"], msg["answered_at"].strftime("%Y-%m-%d %H:%M")]
+                if msg.get("reuse_status") == "reusable":
+                    parts.append("已保存为可复用历史")
                 if msg.get("scope"):
                     scope = msg["scope"]
                     parts.append(f"适用范围 · {'通用' if scope == 'shared' else scope.removeprefix('station:')}")
                 st.caption(" · ".join(parts))
+                if msg.get("matched_question"):
+                    st.caption(f"匹配的历史问题 · {msg['matched_question']}")
             if msg.get("save_failed"):
                 st.caption("本次回答未能写入历史记录。")
-            if msg.get("status") == "missing_citations":
+            if msg.get("status") == "missing_citations" or msg.get("reuse_status") == "missing_citations":
                 st.warning("模型正文未提供可核对的引用。这次回答不进入历史复用，下方仍可查看检索到的原文。")
+            if msg.get("status") == "success":
+                reuse_failure = _REUSE_FAILURE_MESSAGES.get(msg.get("reuse_status"))
+                if reuse_failure:
+                    st.caption(f"本次未保存为可复用历史 · {reuse_failure}。")
             if references:
                 with st.expander(f"召回依据（{len(references)}）", expanded=False):
                     for ref in references:
@@ -281,8 +331,12 @@ def page_knowledge_qa():
                         if ref.get("file") or citation:
                             st.caption(" · ".join(part for part in (ref.get("file"), citation) if part))
                         st.markdown(ref["text"])
+        timing = msg.pop("_submission_timing", None)
+        if timing:
+            submitted_at, status = timing
+            log_qa_phase("submit_to_render", submitted_at, status)
     userQuestion = st.chat_input(
         "请输入要查询的问题", key="project_qa_chat_input", disabled=model_blocked,
     )
-    if userQuestion:
-        submit_model_question(userQuestion)
+    if userQuestion or suggested_question:
+        submit_model_question(userQuestion or suggested_question)

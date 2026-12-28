@@ -29,8 +29,8 @@ def _patchProactorConnReset():
     asyncio 默认回调会打印整段 Traceback 并跳过后续关闭清理；这里吞掉该清理异常。
     """
     try:
-        import socket
         import asyncio.proactor_events as pe
+        import socket
     except Exception:
         return
     cls = getattr(pe, "_ProactorBasePipeTransport", None)
@@ -104,6 +104,7 @@ class SearchRequest(BaseModel):
     option_recall: bool | None = Field(None, description="选项级补充检索开关，默认按服务端配置")
     debug: bool = Field(False, description="为 true 时返回各阶段候选与分数，便于排查")
     checklist_source: str = Field("", max_length=24, description="为该站室检查表问答附带完整结构化依据")
+    qa_diagnostics: bool = Field(False, description="记录问答检索耗时并返回实际检索版本")
 
 
 class HealthResponse(BaseModel):
@@ -194,7 +195,7 @@ def index_count():
     """查看服务内存中当前索引条数（诊断用）。"""
     try:
         index = get_index()
-        return {"status": "ok", **index.info()}
+        return {"status": "ok", **index.info(), "qa_retrieval_version": index.qa_retrieval_version()}
     except FileNotFoundError as e:
         raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:
@@ -214,6 +215,7 @@ def search(req: SearchRequest):
     query = question
     try:
         index = get_index()
+        qa_version = index.qa_retrieval_version() if req.qa_diagnostics else ""
         results, debug = index.retrieve(
             query, req.top_k or None, source=req.source, mode=req.mode,
             sources=req.sources, order=req.order, weights=req.weights,
@@ -223,6 +225,7 @@ def search(req: SearchRequest):
             chapter_bonus=req.chapter_bonus,
             expand_table_parents=req.expand_table_parents,
             options=req.options, option_recall=req.option_recall,
+            qa_diagnostics=req.qa_diagnostics,
         )
     except FileNotFoundError as e:
         raise HTTPException(status_code=503, detail=str(e)) from e
@@ -235,6 +238,8 @@ def search(req: SearchRequest):
     }
     if debug is not None:
         payload["debug"] = debug
+    if qa_version:
+        payload["qa_retrieval_version"] = qa_version
     if req.checklist_source:
         station = SETTINGS["sources"].get(req.checklist_source, "")
         payload["checklist_context"] = inspection_checklist_context(
