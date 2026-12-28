@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """参数设置、数据录入与数据库运维页面。"""
-import datetime
 import io
 import os
 import time
@@ -23,7 +22,7 @@ from app.services.ai_mode import (
     set_ai_mode,
 )
 from app.services.crypto import hash_password
-from app.services.export import examResulttoExcel, questoWord
+from app.services.export import examPaperToWord, examResulttoExcel, questoWord
 from app.state import K
 from app.ui.knowledge_qa_settings import render_knowledge_live_setting
 from commFunc import (
@@ -57,6 +56,8 @@ def delStaticExamTable():
     if tempTable:
         st.subheader("删除静态题库", divider="red")
         for row in tempTable:
+            if row[0].startswith("exam_paper_") or row[0] == "examattempt":
+                continue
             if row[0].count("_") == 2:
                 st.checkbox(f"{row[0]}", key=f"delStaticExamTable_{row[0]}")
                 flagExistTable = True
@@ -69,35 +70,70 @@ def delStaticExamTable():
 def actDelExamTable():
     conn, cur = session()
 
-    for each in st.session_state.keys():
+    for each in list(st.session_state.keys()):
         if each.startswith("delExamTable_"):
             if st.session_state[each]:
-                each = each.replace("delExamTable_", "")
-                execute_sql_and_commit(conn, cur, sql=f"DROP TABLE IF EXISTS {each}")
-                st.info(f"{each} 试卷删除成功")
+                tableName = each.replace("delExamTable_", "")
+                execute_sql_and_commit(conn, cur, sql=f"DROP TABLE IF EXISTS {quote_identifier(tableName)}")
+                if tableName.startswith("exam_paper_"):
+                    try:
+                        examID = int(tableName[len("exam_paper_"):])
+                        execute_sql_and_commit(conn, cur, "DELETE from examattempt where examID = %s", (examID,))
+                    except (TypeError, ValueError):
+                        pass
+                st.info(f"{tableName} 试卷删除成功")
 
 
 def delExamTable():
     _, cur = session()
 
     flagExistTable = False
+    stationCN = st.session_state[K.StationCN]
+    stationPart = normalize_identifier_part(stationCN)
+    isSupervisor = st.session_state[K.userType] == "supervisor"
     sql = ("SELECT TABLE_NAME FROM information_schema.TABLES "
            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE %s")
     tempTable = execute_sql(cur, sql, ('exam_%',))
+    examInfo = {}
+    for row in execute_sql(cur, "SELECT ID, examName, StationCN from examidd"):
+        examInfo[int(row[0])] = (row[1], row[2])
+    paperTables = []
     if tempTable:
-        st.subheader("删除试卷", divider="red")
         for row in tempTable:
-            if row[0].count("_") == 3 or row[0].count("_") == 4:
-                st.checkbox(f"{row[0]}", key=f"delExamTable_{row[0]}")
-                flagExistTable = True
+            tableName = row[0]
+            if tableName == "examattempt" or tableName.startswith("exam_paper_tmp_"):
+                continue
+            if tableName.startswith("exam_paper_"):
+                try:
+                    examID = int(tableName[len("exam_paper_"):])
+                except ValueError:
+                    continue
+                info = examInfo.get(examID)
+                if not isSupervisor and (not info or info[1] != stationCN):
+                    continue
+                sessionLabel = info[0] if info else "未知场次"
+                paperTables.append((tableName, f"{tableName}（共享试卷：{sessionLabel}）"))
+            elif tableName.startswith("exam_final_"):
+                if not isSupervisor and not tableName.startswith(f"exam_final_{stationPart}_"):
+                    continue
+                paperTables.append((tableName, f"{tableName}（考生试卷）"))
+            elif tableName.startswith("exam_") and tableName.count("_") in (3, 4):
+                if not isSupervisor and not tableName.startswith(f"exam_{stationPart}_"):
+                    continue
+                paperTables.append((tableName, tableName))
+    if paperTables:
+        st.subheader("删除试卷", divider="red")
+        for tableName, label in paperTables:
+            st.checkbox(label, key=f"delExamTable_{tableName}")
+            flagExistTable = True
     if flagExistTable:
-        if st.session_state[K.userType] == "supervisor":
+        if st.session_state[K.userType] in ("admin", "supervisor"):
             if st.session_state[K.delExam]:
                 st.button("确认删除", on_click=actDelExamTable)
             else:
                 st.error("试卷正在使用, 无法删除, 请先完成考试或练习后删除")
         else:
-            st.error("仅Supervisor可进行此操作")
+            st.error("仅管理员/督学可进行此操作")
     else:
         st.info("暂无试卷")
 
@@ -302,62 +338,6 @@ def updateCRExam():
             execute_sql_and_commit(conn, cur, sql, (st.session_state[key], upID))
     st.success("章节权重更新成功")
     updateKeyAction("考试章节权重更新")
-
-
-@st.fragment
-def addExamIDD():
-    conn, cur = session()
-
-    flagSuccess, examDateStr = False, ""
-    # 创建一个空的itemArea
-    itemArea = st.empty()
-    with itemArea.container():
-        # 获取考试名称输入
-        examName = st.text_input("考试名称", value="", help="名称不能设置为练习题库(此为保留题库)")
-        # 清理考试名称字符串
-        examName = examName.replace("\n", "").replace("\t", "").strip()
-        # 获取考试有效期输入
-        examDate = st.date_input("请设置考试有效期", min_value=datetime.date.today() + datetime.timedelta(days=1), max_value=datetime.date.today() + datetime.timedelta(days=180), value=datetime.date.today() + datetime.timedelta(days=3), help="考试有效期最短1天, 最长180天, 默认3天")
-        # 检查考试名称和有效期是否有效
-        if examName and examDate and examName != "练习题库":
-            # 创建添加考试场次的按钮
-            buttonSubmit = st.button("添加考试场次")
-            if buttonSubmit:
-                # 将考试日期转换为字符串
-                examDateStr = examDate
-                # 将考试日期转换为时间戳
-                examDate = int(time.mktime(time.strptime(f"{examDate} 23:59:59", "%Y-%m-%d %H:%M:%S")))
-                # 查询数据库中是否已经存在该考试名称和站点
-                sql = "SELECT ID from examidd where examName = %s and StationCN = %s"
-                # 如果不存在，则插入新的考试场次
-                if not execute_sql(cur, sql, (examName, st.session_state[K.StationCN])):
-                    sql = "INSERT INTO examidd(examName, validDate, StationCN) VALUES(%s, %s, %s)"
-                    execute_sql_and_commit(conn, cur, sql, (examName, examDate, st.session_state[K.StationCN]))
-                    # 设置操作成功标志
-                    flagSuccess = True
-                    # 清空itemArea
-                    itemArea.empty()
-                else:
-                    # 如果考试场次已存在，则显示错误信息
-                    st.error(f"[{examName}] 考试场次已存在")
-        else:
-            # 如果考试名称为空，则显示警告信息
-            if not examName:
-                st.warning("请输入考试名称")
-    # 如果操作成功，则进行后续处理
-    if flagSuccess:
-        # 查询数据库中是否成功添加了新的考试场次
-        sql = "SELECT ID from examidd where examName = %s and StationCN = %s"
-        if execute_sql(cur, sql, (examName, st.session_state[K.StationCN])):
-            # 显示成功信息
-            st.success(f"考试场次: [{examName}] 有效期: [{examDateStr} 23:59:59] 添加成功")
-            # 更新关键操作日志
-            updateKeyAction(f"新建考试场次{examName}")
-            # 清空itemArea
-            itemArea.empty()
-        else:
-            # 如果添加失败，则显示错误信息
-            st.error(f"考试场次 [{examName}] 添加失败")
 
 
 def _default_station_params(cur):
@@ -775,17 +755,12 @@ def page_data_entry():
     st.html("<div style='text-align:center'><small>请选择新增类型</small></div>")
     selectFunc = sac.segmented(
         items=[
-            sac.SegmentedItem(label="考试场次", icon="calendar2"),
             sac.SegmentedItem(label="站室", icon="house"),
             sac.SegmentedItem(label="用户", icon="people"),
         ],
         align="center", color="red",
     )
-    if selectFunc == "考试场次":
-        buttonAdd = st.button("新增")
-        if buttonAdd:
-            addExamIDD()
-    elif selectFunc == "站室":
+    if selectFunc == "站室":
         buttonAdd = st.button("新增")
         if buttonAdd:
             addStation()
@@ -800,14 +775,17 @@ def page_data_entry():
 def dboutput():
     bc = sac.segmented(
         items=[
-            sac.SegmentedItem(label="题库导出(Word格式)", icon="database-down"),
-            sac.SegmentedItem(label="考试成绩导出(Excel格式)", icon="layout-text-sidebar-reverse"),
+            sac.SegmentedItem(label="题库导出", icon="database-down"),
+            sac.SegmentedItem(label="考试成绩导出", icon="layout-text-sidebar-reverse"),
+            sac.SegmentedItem(label="考试试卷导出", icon="file-earmark-word"),
         ], color="green", align="center"
     )
-    if bc == "题库导出(Word格式)":
+    if bc == "题库导出":
         questoWord()
-    elif bc == "考试成绩导出(Excel格式)":
+    elif bc == "考试成绩导出":
         examResulttoExcel()
+    elif bc == "考试试卷导出":
+        examPaperToWord()
     if bc is not None:
         updateActionUser(st.session_state[K.userName], bc, st.session_state[K.loginTime])
 

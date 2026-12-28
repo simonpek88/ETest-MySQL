@@ -14,6 +14,7 @@ from app.services.ability_profile import (
 )
 from app.state import K
 from app.ui.common import clearAnswerWidgetState
+from app.ui.exam_session import renderExamSessionPage
 from commFunc import (
     GenerAdaptiveExam,
     GenerExam,
@@ -227,6 +228,9 @@ def applyGeneratedExamSession(genResult, actionName):
 
 
 def training():
+    if st.session_state[K.examType] == "exam":
+        renderExamSessionPage()
+        return
     conn, cur = session()
 
     flagProc, failInfo = True, ""
@@ -853,12 +857,11 @@ def updateCRTraining():
 
 
 def page_generate():
+    if st.session_state[K.examType] == "exam":
+        renderExamSessionPage()
+        return
     conn, cur = session()
-
-    if st.session_state[K.examType] == "training":
-        st.markdown("### <font face='微软雅黑' color=teal><center>生成练习题库</center></font>", unsafe_allow_html=True)
-    elif st.session_state[K.examType] == "exam":
-        st.markdown("### <font face='微软雅黑' color=red><center>选择考试</center></font>", unsafe_allow_html=True)
+    st.markdown("### <font face='微软雅黑' color=teal><center>生成练习题库</center></font>", unsafe_allow_html=True)
     if not st.session_state[K.examChosen] or not st.session_state[K.calcScore]:
         sql = "UPDATE verinfo set pyLM = 0 where pyFile = 'chapterChosenType'"
         execute_sql_and_commit(conn, cur, sql)

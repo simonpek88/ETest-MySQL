@@ -25,6 +25,7 @@ from commFunc import (
     execute_sql,
     execute_sql_and_commit,
     getParam,
+    quote_identifier,
     updateActionUser,
     updatePyFileinfo,
 )
@@ -83,13 +84,19 @@ def restore_login_from_token():
 def delOutdatedTable():
     conn, cur = session()
     tables_to_drop = []
-    if st.session_state[K.examRandom] and K.examTable in st.session_state:
-        tables_to_drop.append(st.session_state[K.examTable])
-    if K.examFinalTable in st.session_state:
-        tables_to_drop.append(st.session_state[K.examFinalTable])
+    if st.session_state.get(K.examType) == "exam":
+        # 考试模式：保留个人副本供断线/刷新恢复，仅清理候选池
+        pool_table = st.session_state.get(K.examTable)
+        if pool_table:
+            tables_to_drop.append(pool_table)
+    else:
+        if st.session_state.get(K.examRandom) and st.session_state.get(K.examTable):
+            tables_to_drop.append(st.session_state[K.examTable])
+        if st.session_state.get(K.examFinalTable):
+            tables_to_drop.append(st.session_state[K.examFinalTable])
     for table_name in tables_to_drop:
         if is_valid_table_name(table_name):
-            execute_sql_and_commit(conn, cur, sql=f"DROP TABLE IF EXISTS {table_name}")
+            execute_sql_and_commit(conn, cur, sql=f"DROP TABLE IF EXISTS {quote_identifier(table_name)}")
         else:
             raise ValueError(f"Invalid table name detected: {table_name}")
 

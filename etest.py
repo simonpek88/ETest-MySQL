@@ -10,8 +10,8 @@ def _patchProactorConnReset():
     asyncio 默认回调会打印整段 Traceback 并跳过后续关闭清理；这里吞掉该清理异常。
     """
     try:
-        import socket
         import asyncio.proactor_events as pe
+        import socket
     except Exception:
         return
     cls = getattr(pe, "_ProactorBasePipeTransport", None)
@@ -59,88 +59,50 @@ from app.audit import updateKeyAction
 from app.config import APP_VERSION, APPNAME_CN, LOGIN_TOKEN_KEY
 from app.db import close_session, session
 from app.paths import COMPONENTS, IMAGES
-from app.services.ai_judge import (
-    MANUAL_ANALYSIS_MARKER,
-    aiAnalysisJson_AI,
-    analysis_block_options,
-    delete_question_analysis,
-    editable_analysis_text,
-    get_question_analysis,
-    is_answer_consistent,
-    normalize_markdown_text,
-    render_option_analysis_markdown,
-    save_manual_analysis,
-    save_question_analysis,
-    save_rag_analysis,
-)
+from app.services.ai_judge import (MANUAL_ANALYSIS_MARKER, aiAnalysisJson_AI,
+                                   analysis_block_options,
+                                   delete_question_analysis,
+                                   editable_analysis_text,
+                                   get_question_analysis, is_answer_consistent,
+                                   normalize_markdown_text,
+                                   render_option_analysis_markdown,
+                                   save_manual_analysis,
+                                   save_question_analysis, save_rag_analysis)
 from app.services.ai_mode import is_local_mode
 from app.services.auto_audit import _build_eval_q, judge_rag_hit
+from app.services.exam_paper import ensureExamPaperSchema, markExamAttemptSubmitted
 from app.services.knowledge_gap import upsert_gap
-from app.services.rag_client import (
-    displayifyText,
-    displaySource,
-    missing_targets_from_result,
-    retrieve_for_practice,
-    retrieve_supplement,
-)
+from app.services.rag_client import (displayifyText, displaySource,
+                                     missing_targets_from_result,
+                                     retrieve_for_practice,
+                                     retrieve_supplement)
 from app.state import K
 from app.ui.account import changePassword, resetPassword
-from app.ui.common import (
-    ANSWER_WIDGET_PREFIXES,
-    aboutInfo,
-    changelog,
-    displayAppInfo_static,
-    displaySmallClock,
-    displayUserManual,
-    displayVisitCounter_static,
-    getAppVerInfo,
-    ls_remove,
-    ls_set,
-)
+from app.ui.common import (ANSWER_WIDGET_PREFIXES, aboutInfo, changelog,
+                           displayAppInfo_static, displaySmallClock,
+                           displayUserManual, displayVisitCounter_static,
+                           getAppVerInfo, ls_remove, ls_set)
 from app.ui.demo import demo1, demo2
+from app.ui.exam_session import renderExamGenerationPage
 from app.ui.knowledge_gaps import page_knowledge_gaps
 from app.ui.knowledge_qa import page_knowledge_qa
-from app.ui.login import (
-    check_session_timeout,
-    get_users_portrait,
-    login,
-    logout,
-    render_exam_face_gate,
-    restore_login_from_token,
-    touch_session,
-)
+from app.ui.login import (check_session_timeout, get_users_portrait, login,
+                          logout, render_exam_face_gate,
+                          restore_login_from_token, touch_session)
 from app.ui.query import displayKeyAction, page_query, userStatus
-from app.ui.questions import (
-    _ensure_question_audit_column,
-    _ensure_question_manual_verified_column,
-    dbfunc,
-    quesModify,
-)
+from app.ui.questions import (_ensure_question_audit_column,
+                              _ensure_question_manual_verified_column, dbfunc,
+                              quesModify)
 from app.ui.rag_settings import get_rag_enabled, page_rag_settings
-from app.ui.settings import (
-    dbBackup,
-    dboutput,
-    ensureAIModelSubParams,
-    getAllStations,
-    page_data_entry,
-    page_settings,
-    updateAIModelSetting,
-)
+from app.ui.settings import (dbBackup, dboutput, ensureAIModelSubParams,
+                             getAllStations, page_data_entry, page_settings,
+                             updateAIModelSetting)
 from app.ui.study import studyinfo, userRanking, wrongBookAnalysis
-from app.ui.training import (
-    page_generate,
-    recommendedQuestions,
-    saveTrainingResult,
-    smartTraining,
-    trainingDashboard,
-)
-from commFunc import (
-    answers_equal,
-    execute_sql,
-    execute_sql_and_commit,
-    getParam,
-    updateActionUser,
-)
+from app.ui.training import (page_generate, recommendedQuestions,
+                             saveTrainingResult, smartTraining,
+                             trainingDashboard)
+from commFunc import (answers_equal, execute_sql, execute_sql_and_commit,
+                      getParam, updateActionUser)
 
 st.set_page_config(
     page_title=APPNAME_CN,
@@ -315,6 +277,13 @@ def score_dialog(userScore, passScore, correctCount, wrongCount):
         execute_sql_and_commit(conn, cur, sql,
                                (st.session_state[K.userName], st.session_state[K.userCName],
                                 userScore, examDate, flagPass, st.session_state[K.examName]))
+        if st.session_state.get(K.examID):
+            markExamAttemptSubmitted(
+                st.session_state[K.examID],
+                st.session_state[K.userName],
+                st.session_state.get(K.examFinalTable, ""),
+                st.session_state.get(K.examTable, ""),
+            )
         updateKeyAction(f"提交考试({st.session_state[K.examName]}, 成绩{userScore}, {'通过' if flagPass else '未通过'})")
     st.session_state[K.calcScore] = False
     buttonScore = st.button("确定")
@@ -1416,7 +1385,22 @@ def _ensure_audit_schema():
             if attempt == 1:
                 raise
             close_session()
+
+
+def _ensure_exam_paper_schema():
+    """考试场次开始日期列与考试进度表幂等初始化。"""
+    for attempt in range(2):
+        try:
+            ensureExamPaperSchema()
+            return
+        except Exception:
+            if attempt == 1:
+                raise
+            close_session()
+
+
 _ensure_audit_schema()
+_ensure_exam_paper_schema()
 
 if st.session_state.get(K.pending_login_token):
     ls_set(LOGIN_TOKEN_KEY, st.session_state.pop(K.pending_login_token))
@@ -1424,6 +1408,7 @@ if st.session_state.get(K.pending_login_token):
 st.logo(f"{IMAGES}/etest-logo.svg", icon_image=f"{IMAGES}/exam.svg", size="medium")
 
 selected = None
+MENUITEMHIGHT = 460
 if K.logged_in not in st.session_state:
     st.session_state[K.logged_in] = False
 if not st.session_state[K.logged_in]:
@@ -1439,38 +1424,19 @@ if st.session_state[K.logged_in]:
         displaySmallClock()
         if st.session_state[K.examType] == "exam":
             examMenuItems = [
-                sac.MenuItem('主页', icon='house'),
                 sac.MenuItem('考试', icon='grid-3x3-gap', children=[
                     sac.MenuItem('选择考试', icon='list-task'),
                     sac.MenuItem('开始考试', icon='pencil-square'),
                 ]),
-            ]
-            if st.session_state[K.userType] in ("admin", "supervisor"):
-                examMenuItems.append(sac.MenuItem('管理', icon='gear', children=[
-                    sac.MenuItem('培训看板', icon='bar-chart-line-fill'),
-                    sac.MenuItem('数据录入', icon='database-add'),
-                    sac.MenuItem('题库功能', icon='database-gear'),
-                    sac.MenuItem('试题审核', icon='clipboard-check'),
-                    sac.MenuItem('知识点补充', icon='lightbulb'),
-                    sac.MenuItem('文件导出', icon='journal-arrow-down'),
-                    ]))
-                examMenuItems.append(sac.MenuItem('系统维护', icon='gear-wide-connected', children=[
-                    sac.MenuItem('参数设置', icon='gear'),
-                    sac.MenuItem('知识库检索设置', icon='database-fill-gear'),
-                    sac.MenuItem('数据库备份', icon='database-down'),
-                    ]))
-
-            examMenuItems.extend([
                 sac.MenuItem('账户', icon='person-gear', children=[
-                    sac.MenuItem('密码修改', icon='key', disabled=True),
                     sac.MenuItem('登出', icon='box-arrow-right'),
                 ]),
                 sac.MenuItem('关于', icon='layout-wtf', children=[
                     sac.MenuItem('使用手册', icon='question-diamond'),
                     sac.MenuItem('关于...', icon='link-45deg'),
                 ]),
-            ])
-            selected = sac.menu(examMenuItems, open_all=True, height=500)
+            ]
+            selected = sac.menu(examMenuItems, open_all=True, height=MENUITEMHIGHT)
         elif st.session_state[K.examType] == "training":
             if st.session_state[K.userType] == "admin" or st.session_state[K.userType] == 'supervisor':
                 selected = sac.menu([
@@ -1491,10 +1457,11 @@ if st.session_state[K.logged_in]:
                     sac.MenuItem('管理', icon='gear', children=[
                         sac.MenuItem('培训看板', icon='bar-chart-line-fill'),
                         sac.MenuItem('数据录入', icon='database-add'),
+                        sac.MenuItem('生成试卷', icon='file-earmark-plus'),
+                        sac.MenuItem('文件导出', icon='journal-arrow-down'),
                         sac.MenuItem('题库功能', icon='database-gear'),
                         sac.MenuItem('试题审核', icon='clipboard-check'),
                         sac.MenuItem('知识点补充', icon='lightbulb'),
-                        sac.MenuItem('文件导出', icon='journal-arrow-down'),
                         sac.MenuItem('规章管理', icon='journal-text'),
                         sac.MenuItem('职鉴管理', icon='award'),
                     ]),
@@ -1521,7 +1488,7 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('使用手册', icon='question-diamond'),
                         sac.MenuItem('关于...', icon='link-45deg'),
                     ]),
-                ], height=520)
+                ], height=MENUITEMHIGHT)
             elif st.session_state[K.userType] == "user":
                 selected = sac.menu([
                     sac.MenuItem('主页', icon='house'),
@@ -1551,7 +1518,7 @@ if st.session_state[K.logged_in]:
                         sac.MenuItem('使用手册', icon='question-diamond'),
                         sac.MenuItem('关于...', icon='link-45deg'),
                     ]),
-                ], height=520)
+                ], height=MENUITEMHIGHT)
         if st.session_state[K.userType] == "supervisor":
             spv = getAllStations()
             st.session_state[K.StationCN] = st.selectbox("请选择站室", options=spv[0], index=spv[1])
@@ -1573,7 +1540,7 @@ if st.session_state[K.logged_in]:
                 st.session_state[K.examType] = "exam"
                 st.session_state[K.examRandom] = bool(getParam("考试题库每次随机生成", st.session_state[K.StationCN]))
         st.write(f"### 姓名: :orange[{st.session_state[K.userCName]}] 站室: :orange[{st.session_state[K.StationCN]}]")
-        st.caption("📢:red[**考试时请不要刷新页面！**]")
+        st.caption("📢:red[**考试期间请勿切换账号；如断线/刷新，重新进入原场次可继续作答**]")
         verinfo, verLM, likeCM = getAppVerInfo()
         st.caption(f"Ver.{APP_VERSION}.{verinfo}")
     if selected != "密码重置" and selected != "用户状态" and selected != "操作日志":
@@ -1657,6 +1624,7 @@ ROUTES = {
     "主页": page_home,
     "生成题库": page_generate,
     "选择考试": page_generate,
+    "生成试卷": renderExamGenerationPage,
     "规章学习": page_reg_learn,
     "职鉴学习": page_prof_learn,
     "职鉴理论学习": page_prof_learn,

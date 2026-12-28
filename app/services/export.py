@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Word / Excel 导出（考试成绩、题库、答题记录）。"""
+"""Word / Excel 导出（考试成绩、题库、考试场次试卷、答题记录）。"""
 import os
+import re
 import time
 
 import streamlit as st
@@ -14,8 +15,9 @@ from xlsxwriter.workbook import Workbook
 from app.audit import updateKeyAction
 from app.db import session
 from app.paths import EXAM_RESULT, QUES_DOC, ensure_dir
+from app.services.exam_paper import examPaperTableName, formatExamDate, tableExists
 from app.state import K
-from commFunc import execute_sql, getParam
+from commFunc import execute_sql, getParam, quote_identifier
 from commModules import getStationCNALL
 
 
@@ -357,3 +359,160 @@ def questoWord():
                         st.toast("文件已下载至你的默认目录")
             else:
                 st.error(f":red[[{quesTable}]] 题库导出失败")
+
+
+def _safeDocName(name):
+    return re.sub(r'[\\/:*?"<>|\r\n\t]+', "_", str(name or "")).strip() or "未命名"
+
+
+def examPaperToWord():
+    """导出考试场次共享试卷（exam_paper_{场次ID}），与题库导出相互独立。"""
+    _, cur = session()
+    st.subheader("考试场次试卷导出", divider="blue")
+    stationCN = st.session_state[K.StationCN]
+    sessions = execute_sql(
+        cur,
+        "SELECT ID, examName, startDate, validDate from examidd where StationCN = %s order by validDate, ID",
+        (stationCN,),
+    )
+    if not sessions:
+        st.info("当前站室暂无考试场次，请先在「管理 → 生成试卷」中新建考试场次")
+        return
+    sessionMap = {row[0]: row for row in sessions}
+    examID = st.selectbox(
+        "请选择考试场次",
+        options=list(sessionMap.keys()),
+        index=None,
+        format_func=lambda eid: (
+            f"{sessionMap[eid][1]}（开始：{formatExamDate(sessionMap[eid][2])}，截止：{formatExamDate(sessionMap[eid][3])}）"
+        ),
+        key="exam_paper_export_session",
+    )
+    if not examID:
+        return
+    examName = sessionMap[examID][1]
+    templateTable = examPaperTableName(examID)
+    if not tableExists(templateTable):
+        st.info(f"场次「{examName}」尚未生成共享试卷，请先在「管理 → 生成试卷」中生成")
+        return
+    sql = f"SELECT paramName from setup_{stationCN} where paramType = 'questype' order by ID"
+    allType = [row[0] for row in execute_sql(cur, sql)]
+    quesType = st.multiselect("题型", allType, default=allType, key="exam_paper_export_types")
+    showAnswer = st.toggle("附加答案与解析", value=False, key="exam_paper_export_answer")
+    if not quesType:
+        return
+    if not st.button("导出为Word文件", type="primary", key="exam_paper_export_btn"):
+        return
+    updateKeyAction(f"导出考试场次试卷({examName})")
+    headerFS = getParam("抬头字体大小", stationCN)
+    titleFS = getParam("题型字体大小", stationCN)
+    quesFS = getParam("题目字体大小", stationCN)
+    optionFS = getParam("选项字体大小", stationCN)
+    answerFS = getParam("复核信息字体大小", stationCN)
+    quesDOC = Document()
+    quesDOC.styles["Normal"].font.name = "Microsoft YaHei"
+    quesDOC.styles["Normal"]._element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
+    option, radioOption = ["A", "B", "C", "D", "E", "F", "G", "H"], ["正确", "错误"]
+    blank = f"({' ' * 20})"
+    pHeader = quesDOC.add_paragraph()
+    pHeader.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    textHeader = pHeader.add_run(f"{stationCN} {examName} 试卷", 0)
+    textHeader.font.size = Pt(headerFS)
+    textHeader.font.bold = True
+    textHeader.font.color.rgb = RGBColor(40, 106, 205)
+    pScore = quesDOC.add_paragraph()
+    pScore.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    textScore = pScore.add_run("姓名:  _________                       分数:  _________", 0)
+    textScore.font.size = Pt(optionFS)
+    textScore.font.bold = True
+    quotedTemplate = quote_identifier(templateTable)
+    for each in quesType:
+        rows = execute_sql(
+            cur,
+            f"SELECT Question, qOption, qAnswer, qType, ID, SourceType, qAnalysis from {quotedTemplate} "
+            "where qType = %s order by ID",
+            (each,),
+        )
+        if not rows:
+            continue
+        pTitle = quesDOC.add_paragraph()
+        textTitle = pTitle.add_run(f"{each}", 0)
+        textTitle.font.size = Pt(titleFS)
+        textTitle.bold = True
+        i = 1
+        for row in rows:
+            question = row[0] or ""
+            qOption = row[1] or ""
+            qAnswer = row[2] or ""
+            qAnalysis = row[6] or ""
+            pQues = quesDOC.add_paragraph()
+            if each == "填空题":
+                textQues = pQues.add_run(f"第{i}题   {question.replace('()', blank).replace('（）', blank)}", 0)
+            else:
+                textQues = pQues.add_run(f"第{i}题   {question}   ({' ' * 8})", 0)
+            textQues.font.size = Pt(quesFS)
+            aa = qAnswer.replace("；", ";").split(";")
+            if each == "单选题" or each == "多选题":
+                pOption = quesDOC.add_paragraph()
+                qa = qOption.replace("；", ";").split(";")
+                tmp = ""
+                for each2 in qa:
+                    tmp = tmp + f"{option[qa.index(each2)]}. {each2}{' ' * 8}"
+                textOption = pOption.add_run(tmp)
+                textOption.font.size = Pt(optionFS)
+            if showAnswer:
+                answer = ""
+                try:
+                    if each == "单选题" or each == "多选题":
+                        for each3 in aa:
+                            answer = answer + f"{option[int(each3)]}" + ", "
+                    elif each == "判断题":
+                        answer = radioOption[int(aa[0]) ^ 1]
+                    elif each == "填空题":
+                        for index, value in enumerate(aa):
+                            answer = answer + f"{chr(49 + index)}.  [{value}]" + " "
+                except (ValueError, IndexError):
+                    answer = qAnswer
+                if answer.endswith(", "):
+                    answer = answer[:-2]
+                elif answer.endswith(" "):
+                    answer = answer[:-1]
+                pAnswer = quesDOC.add_paragraph()
+                textAnswer = pAnswer.add_run(f"正确答案: {answer}")
+                textAnswer.font.size = Pt(answerFS)
+                textAnswer.font.bold = True
+                textAnswer.font.color.rgb = RGBColor(155, 17, 30)
+                if qAnalysis:
+                    pAnalysis = quesDOC.add_paragraph()
+                    textAnalysis = pAnalysis.add_run(f"解析: [{qAnalysis.replace('**', '')}]")
+                    textAnalysis.font.bold = True
+                    textAnalysis.font.size = Pt(answerFS)
+                    textAnalysis.font.color.rgb = RGBColor(79, 66, 181)
+            i += 1
+    footer = quesDOC.sections[0].footer
+    paragraph = footer.paragraphs[0] if footer.paragraphs else footer.add_paragraph()
+    add_page_number(paragraph)
+    header = quesDOC.sections[0].header.paragraphs[0]
+    header.text = f"{stationCN}\t\t{examName}"
+    header.style = quesDOC.styles["Header"]
+    ensure_dir(QUES_DOC)
+    stamp = time.strftime("%Y%m%d%H%M%S", time.localtime(int(time.time())))
+    suffix = "-带答案" if showAnswer else ""
+    outputFile = (
+        f"{QUES_DOC}/{_safeDocName(stationCN)}-{_safeDocName(examName)}-考试试卷{suffix}_{stamp}.docx"
+    )
+    if os.path.exists(outputFile):
+        os.remove(outputFile)
+    quesDOC.save(outputFile)
+    if os.path.exists(outputFile):
+        with open(outputFile, "rb") as file:
+            content = file.read()
+        buttonDL = st.download_button(
+            "点击下载", content, file_name=outputFile[outputFile.rfind("/") + 1:],
+            icon=":material/download:", type="secondary", key="exam_paper_export_download",
+        )
+        st.success(f":green[[{examName}]] :gray[考试试卷成功导出至程序目录下] :orange[{outputFile[2:]}]")
+        if buttonDL:
+            st.toast("文件已下载至你的默认目录")
+    else:
+        st.error(f":red[[{examName}]] 考试试卷导出失败")
