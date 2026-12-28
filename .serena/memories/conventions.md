@@ -8,7 +8,7 @@
 - SQL helper 在 `commFunc.py`：`execute_sql` / `execute_sql_and_commit`；业务簇不要继续堆回该文件，优先放 `app/services/` 或 `app/ui/`。
 - 加密标准见 `mem:crypto`：aikeys 用 Fernet（`.fernet.key`），用户密码用 Argon2id 哈希，备份用 `.fernet.key` 派生子密钥；不要再引 AES 可逆密码、`getUserEDKeys()`、`aikeys.bskey`、备份密码或 `db_tool.py init`。`.mysql.cnf` / `mysql_pool.py` / `.key.salt` / `.fernet.key` 仍不提交。
 - AI 结构化输出统一 `*Json_AI` + `extractJsonObject` → Markdown；判分/评测/画像在 `app/services/ai_judge.py` 与 `app/services/ability_profile.py`，出题调用仍在 `commFunc.py`。练习解析的盲测 prompt（`AI_ANALYSIS_BLIND_PROMPT`）、选项映射、存疑入库也在 `ai_judge.py`。本地模型有专用短提示词，见 `mem:local_llm`。
-- 练习解析本地知识库：项目侧经 `app/services/rag_client.py` 的 `retrieve_context()` 走 HTTP 调本地知识库服务（127.0.0.1:8765），服务不可用时降级为无背景解析；不要在 etest.py 内直接读文献或引本地模型。练习解析传当前站室 `source` + `mode=rank`，公共题库传空走默认。开 RAG 即盲测（不给标准答案），以代码 `is_answer_consistent` 判定；不一致写 `save_doubt_analysis()` 置 doubtFlag，保持审核状态。详见 `mem:local_rag`。
+- 练习解析本地知识库：项目侧经 `app/services/rag_client.py` 的 `retrieve_for_practice()` 走 HTTP 调本地知识库服务（127.0.0.1:8765），固定检索知识库并盲测（无开关），服务不可用时降级为无背景解析；不要在 etest.py 内直接读文献或引本地模型。练习解析按当前站室 `rag_config` 权重检索，公共题库走通用体系权重。盲测不给标准答案，以代码 `is_answer_consistent` 判定；不一致写 `save_doubt_analysis()` 置 doubtFlag，保持审核状态。详见 `mem:local_rag`。
 - 企业知识库自由问答依问题文字确定检索范围；登录站室与答案适用范围分开保存。复用及缺口测试需同时隔离模型调用、问答落库和自动缺口登记，详见 `mem:knowledge_qa`。
 - 绝对路径禁令：Git 跟踪文件不得含机器绝对路径；资源路径统一从 `app/paths.py` 的 `ROOT` 派生，提示文字用「本地知识库服务」等通用说法而非具体路径。例外：用户明确要求的本机脚本 `D:\Local_LLM\start_local_llm.bat` 不入库；`mem:local_llm` 中记录的 D 盘路径仅作为本地运行口径。
 - 跨机路径口径：随 Git 同步的记忆/规则不写死机器专属路径或本机配置状态；`D:\Local_RAG`、`D:\Local_LLM` 两台电脑目录一致，可直接写；其他可能因机器不同的路径按本机实际（必要时用占位符注明）。本机差异只放非跟踪文件（`.mcp.json`、`.vscode/`、`.streamlit/`、`.claude/`、`mysql_pool.py`、`.mysql.cnf`、`.fernet.key`、本机启动脚本/junction）与 CodeBuddy 本机记忆（不随 Git 同步）。

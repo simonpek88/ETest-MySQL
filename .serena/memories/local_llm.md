@@ -5,7 +5,7 @@
 - 练习解析探活：登录成功时用 socket TCP 连接一次，结果存 `K.local_llm_available`，用于显示练习解析的本地模型选项。企业知识库选项始终可见，命中历史答案可直接显示，需要实时生成时再检查本地模型服务。
 - `app/services/ai_local.py`：`get_local_config()`、`local_server_available()`、`strip_think()`；地址可用环境变量 `ETEST_LOCAL_LLM_URL` 覆盖，模型别名用 `ETEST_LOCAL_LLM_MODEL`。
 - 请求：`app/services/ai_judge.py::_callAIModelJson()` 对本地模型用缓存客户端（`make_cached_openai_client`）、`chat_template_kwargs={"enable_thinking": false}` 关闭思考、`max_tokens=1024`、本地路径不重试。正文末尾 `/no_think` 对 Qwen3.5 模板无效（实测 content 为空、reasoning 占满 token），必须用 `chat_template_kwargs`。
-- 本地解析提示词：`LOCAL_AI_ANALYSIS_PROMPT` / `LOCAL_AI_ANALYSIS_BLIND_PROMPT` 是专用短提示词，强制固定 JSON、`analysisMarkdown` ≤120 汉字、禁止逐项展开；在线模型继续用长提示词，不要混用。最早复用在线长提示词导致输出超过 1024、JSON 截断，实测短提示词约 12.7 秒完成。
+- 本地解析提示词：`LOCAL_AI_ANALYSIS_BLIND_PROMPT` 是本地解析唯一短提示词，强制固定 JSON、`analysisMarkdown` ≤120 汉字、禁止逐项展开；在线模型继续用 `AI_ANALYSIS_BLIND_PROMPT` + 逐项 schema，不要混用。最早复用在线长提示词导致输出超过 1024、JSON 截断，实测短提示词约 12.7 秒完成。
 - 原始返回：本地模型每次调用把 content 写入 `D:\Local_LLM\last_raw.txt`（可用 `ETEST_LOCAL_RAW_DUMP` 覆盖）；解析失败先看该文件。
 - 企业知识库本地实时问答走 `project_rag.local_model_rag_answer()`，8765 检索 + 8766 生成，`max_tokens=1024`，会话键 `K.project_local_llm_messages`。历史复用与站室开关见 `mem:knowledge_qa`。
 - 本地服务在登录之后启动时，练习解析需重新登录才会刷新探活结果。

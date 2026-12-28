@@ -67,7 +67,7 @@ from app.services.ai_judge import (MANUAL_ANALYSIS_MARKER, aiAnalysisJson_AI,
                                    normalize_markdown_text,
                                    render_option_analysis_markdown,
                                    save_manual_analysis,
-                                   save_question_analysis, save_rag_analysis)
+                                   save_rag_analysis)
 from app.services.ai_mode import is_local_mode
 from app.services.auto_audit import _build_eval_q, judge_rag_hit
 from app.services.exam_paper import ensureExamPaperSchema, markExamAttemptSubmitted
@@ -93,7 +93,7 @@ from app.ui.query import displayKeyAction, page_query, userStatus
 from app.ui.questions import (_ensure_question_audit_column,
                               _ensure_question_manual_verified_column, dbfunc,
                               quesModify)
-from app.ui.rag_settings import get_rag_enabled, page_rag_settings
+from app.ui.rag_settings import page_rag_settings
 from app.ui.settings import (dbBackup, dboutput, ensureAIModelSubParams,
                              getAllStations, page_data_entry, page_settings,
                              updateAIModelSetting)
@@ -524,7 +524,7 @@ def exam(row):
         singleKey = f"singleChosen_{row[0]}"
         st.radio(" ", option, index=int(savedAnswer) if savedAnswer != "" else None, key=singleKey,
                  on_change=updateSingleAnswer, args=(row[0], option, singleKey,),
-                 label_visibility="collapsed", horizontal=True)
+                 label_visibility="collapsed")
     elif row[4] == '多选题':
         for index, value in enumerate(row[2].replace("；", ";").split(";")):
             value = value.replace("\n", "").replace("\t", "").strip()
@@ -701,15 +701,6 @@ def exam(row):
             st.session_state[K.ai_applied_provider_index] = selectedProviderIndex
             st.session_state[K.ai_applied_sub_index] = selectedSubIndex
 
-        # 知识库检索开关: 首次用 rag_config 默认值初始化, 之后本次会话内可随时切换便于对比
-        if K.analysis_rag not in st.session_state:
-            ragEnabled = get_rag_enabled(st.session_state[K.StationCN])
-            st.session_state[K.analysis_rag] = ragEnabled
-        st.toggle(
-            "知识库背景检索",
-            key=K.analysis_rag,
-            help="开启后从本地知识库检索相关条款作为 A.I. 解析背景材料；关闭则只依据题干和标准答案。可随时切换对比。若服务未启动或未建索引，将无背景材料可用。",
-        )
         if localMode:
             st.caption(":gray[本地模式：生成的解析仅供展示，不会自动写回题库]")
 
@@ -883,31 +874,27 @@ def exam(row):
             st.subheader(f"标准答案：{standardAnswer}", divider="gray")
             st.markdown(normalize_markdown_text(existingAnalysis))
         elif buttonAnalysis and AIModelFamily:
-            useRAG = bool(st.session_state.get(K.analysis_rag, False))
             ragContext, ragRefs = "", []
             chapterHint = getQuestionChapter(row)
-            if useRAG:
-                with st.spinner("正在检索本地知识库..."):
-                    ragContext, ragRefs = retrieve_for_practice(
-                        row[1], station=st.session_state[K.StationCN],
-                        chapter_hint=chapterHint, options=row[2], question_type=row[4],
-                    )
-                if ragRefs:
-                    st.caption(f":blue[知识库检索已启用 · 盲测] 本次检索到 {len(ragRefs)} 条本地知识库条款，A.I. 将依据材料独立判断，不提供题库答案。")
-                else:
-                    st.caption(":orange[知识库检索已启用 · 盲测，但未检索到相关条款] A.I. 将仅依据题干独立判断，请确认本地知识库服务已启动并建立索引。")
+            with st.spinner("正在检索本地知识库..."):
+                ragContext, ragRefs = retrieve_for_practice(
+                    row[1], station=st.session_state[K.StationCN],
+                    chapter_hint=chapterHint, options=row[2], question_type=row[4],
+                )
+            if ragRefs:
+                st.caption(f":blue[知识库检索 · 盲测] 本次检索到 {len(ragRefs)} 条本地知识库条款，A.I. 将依据材料独立判断，不提供题库答案。")
             else:
-                st.caption(":gray[知识库检索已关闭] 本次提供题库标准答案，仅作参考解析。")
+                st.caption(":orange[知识库检索 · 盲测，但未检索到相关条款] A.I. 将仅依据题干独立判断，请确认本地知识库服务已启动并建立索引。")
             with st.spinner(f"正在使用 {AIModelLabel} 生成解析..."):
                 analysisResult = aiAnalysisJson_AI(
-                    row[1], option, row[4], standardAnswer,
-                    qid=row[0], chapter=chapterHint, existingAnalysis=existingAnalysis,
-                    context=ragContext, blind=useRAG,
+                    row[1], option, row[4],
+                    qid=row[0], chapter=chapterHint,
+                    context=ragContext,
                     AIModelName=AIModelFamily, useModel=AIModelValue, thinking=AIModelThinking,
-                    references=ragRefs if useRAG else None,
+                    references=ragRefs,
                 )
             # 证据不足二次检索：首次解析标了缺失依据/无证据时，按缺选项定向补检一次重答
-            if useRAG and not analysisResult.get("_error"):
+            if not analysisResult.get("_error"):
                 missingTargets = missing_targets_from_result(analysisResult, option, row[4])
                 if missingTargets:
                     with st.spinner("首次解析证据不足，正在针对缺失选项/考点补充检索..."):
@@ -921,12 +908,12 @@ def exam(row):
                         ragContext = (ragContext + "\n\n" + extraContext).strip()
                         ragRefs = ragRefs + extraRefs
                         rerun = aiAnalysisJson_AI(
-                            row[1], option, row[4], standardAnswer,
-                            qid=row[0], chapter=chapterHint, existingAnalysis=existingAnalysis,
-                            context=ragContext, blind=useRAG,
+                            row[1], option, row[4],
+                            qid=row[0], chapter=chapterHint,
+                            context=ragContext,
                             AIModelName=AIModelFamily, useModel=AIModelValue,
                             thinking=AIModelThinking,
-                            references=ragRefs if useRAG else None,
+                            references=ragRefs,
                         )
                         if not rerun.get("_error"):
                             analysisResult = rerun
@@ -954,20 +941,19 @@ def exam(row):
                     st.warning(f":orange[解析结构校验未通过] 逐项答案或依据与检索材料对不上：{'；'.join(issues[:3])}，已标记存疑等待复核")
                 # 先算客观命中，再和模型主观判断交叉分流（避免把检索问题误登记为知识缺口）
                 ragHit, ragHitRank = False, 0
-                if useRAG:
-                    try:
-                        evalQ = _build_eval_q(row[0], row[1], row[2], row[3], row[4], row[5])
-                        ragHit, ragHitRank = judge_rag_hit(evalQ, ragRefs)
-                    except Exception:
-                        ragHit, ragHitRank = False, 0
-                    if ragHit:
-                        st.caption(f":blue[知识库命中] 判题规则在第 {ragHitRank} 条找到支持证据。")
-                    else:
-                        st.caption(":orange[知识库未命中] 检索条款未能匹配本题，将按未命中流程处理。")
+                try:
+                    evalQ = _build_eval_q(row[0], row[1], row[2], row[3], row[4], row[5])
+                    ragHit, ragHitRank = judge_rag_hit(evalQ, ragRefs)
+                except Exception:
+                    ragHit, ragHitRank = False, 0
+                if ragHit:
+                    st.caption(f":blue[知识库命中] 判题规则在第 {ragHitRank} 条找到支持证据。")
+                else:
+                    st.caption(":orange[知识库未命中] 检索条款未能匹配本题，将按未命中流程处理。")
                 missingBasis = bool(analysisResult.get("missing_basis", False))
-                if useRAG and missingBasis and not ragHit and not ragRefs:
+                if missingBasis and not ragHit and not ragRefs:
                     st.caption(":gray[知识库无召回内容，可能是检索服务不可用；不登记为知识缺口。]")
-                elif useRAG and missingBasis and not ragHit:
+                elif missingBasis and not ragHit:
                     try:
                         upsert_gap(
                             st.session_state[K.StationCN], row[9] if len(row) > 9 else "",
@@ -976,23 +962,18 @@ def exam(row):
                         st.info(":blue[知识库缺口已登记] 管理员审核后可在「知识点补充」中补充该考点材料；不修改本题解析。")
                     except Exception:
                         pass
-                elif useRAG and missingBasis and ragHit:
+                elif missingBasis and ragHit:
                     st.caption(":gray[模型称依据不足，但判题规则已在条款中命中；按提示词/上下文问题处理，不登记知识缺口。]")
                 if not canManageAnalysis:
                     st.info("以下内容由 AI 临时生成，仅供学习参考，不会保存到题库。")
                 if not answerOk:
-                    if useRAG:
-                        st.warning("【存疑】A.I. 依据知识库条款独立判断的答案与题库标准答案不一致，将追加 A.I. 解析并标记存疑入库，等待复核；学员仍按题库标准答案学习。")
-                    else:
-                        st.warning("提示：本次 AI 分析与题库标准答案不一致，请以题库标准答案为准。")
-                elif not useRAG and ("【答案存疑】" in analysisText or analysisResult.get("answerCheck") == "存疑"):
-                    st.info("AI 对题库答案提出了疑问，但本次结论答案与题库标准答案一致，按规则可保存。")
+                    st.warning("【存疑】A.I. 依据知识库条款独立判断的答案与题库标准答案不一致，将追加 A.I. 解析并标记存疑入库，等待复核；学员仍按题库标准答案学习。")
 
                 st.subheader(
                     f"标准答案：{standardAnswer}　｜　A.I.解析答案：{aiAnswer}",
                     divider="gray",
                 )
-                optionMd = render_option_analysis_markdown(analysisResult, row[4], option, use_rag=useRAG)
+                optionMd = render_option_analysis_markdown(analysisResult, row[4], option)
                 st.markdown(displayifyText(optionMd if optionMd else analysisText))
                 if ragRefs:
                     with st.expander(f"本次引用的知识库条款（{len(ragRefs)}）", expanded=False):
@@ -1007,69 +988,55 @@ def exam(row):
 
                 analysisStored = False
                 if canManageAnalysis and flagAIUpdate and row[4] != "简答题" and sourceTable and sourceID:
-                    if not useRAG:
-                        # 未开启知识库检索: 保持原有入库规则
-                        if answerOk:
-                            if save_question_analysis(sourceTable, sourceID, analysisText, AIModelLabel):
-                                _sync_exam_and_state(
-                                    get_question_analysis(sourceTable, sourceID),
-                                    "A.I.答案解析内容已更新至题库",
-                                    aiAnswer=aiAnswer,
-                                    modelName=AIModelLabel,
-                                )
-                                analysisStored = True
-                            else:
-                                st.warning("题库中已有人工解析，AI 解析未覆盖。")
-                    else:
-                        stamp = time.strftime("%Y-%m-%d %H:%M")
-                        manualExists = MANUAL_ANALYSIS_MARKER in existingAnalysis
-                        if ragHit and manualExists:
-                            # 已命中且有人工解析: 存疑时在人工解析后追加 AI 解析并标记复核
-                            if not answerOk or not basisOk or not numberOk or not structOk:
-                                marker = f"【AI解析｜存疑｜{AIModelLabel}｜{stamp}】"
-                                if save_rag_analysis(
-                                    sourceTable, sourceID, marker, analysisText, True, append=True,
-                                ):
-                                    _sync_exam_and_state(
-                                        get_question_analysis(sourceTable, sourceID),
-                                        "A.I.解析已追加并标记存疑，等待管理员复核",
-                                        aiAnswer=aiAnswer,
-                                        modelName=AIModelLabel,
-                                    )
-                                    analysisStored = True
-                                else:
-                                    st.warning("A.I.解析追加失败，请检查题目来源信息")
-                            else:
-                                st.info("已有人工解析且 A.I. 结论一致，未改动题库解析。")
-                        else:
-                            needDoubt = (not answerOk or not basisOk or not numberOk
-                                         or not structOk)
-                            if ragHit:
-                                marker = f"【AI解析{'｜存疑' if needDoubt else ''}｜{AIModelLabel}｜{stamp}】"
-                            else:
-                                marker = (f"【AI解析｜未命中{'且存疑' if needDoubt else ''}"
-                                          f"｜{AIModelLabel}｜{stamp}】")
-                            appendBlock = not ragHit and manualExists
-                            setDoubt = True if not ragHit else needDoubt
+                    stamp = time.strftime("%Y-%m-%d %H:%M")
+                    manualExists = MANUAL_ANALYSIS_MARKER in existingAnalysis
+                    if ragHit and manualExists:
+                        # 已命中且有人工解析: 存疑时在人工解析后追加 AI 解析并标记复核
+                        if not answerOk or not basisOk or not numberOk or not structOk:
+                            marker = f"【AI解析｜存疑｜{AIModelLabel}｜{stamp}】"
                             if save_rag_analysis(
-                                sourceTable, sourceID, marker, analysisText, setDoubt,
-                                append=appendBlock,
+                                sourceTable, sourceID, marker, analysisText, True, append=True,
                             ):
-                                if appendBlock:
-                                    toastText = "A.I.解析已追加到题库，等待人工复核"
-                                elif setDoubt:
-                                    toastText = "已标记存疑入库，等待管理员复核"
-                                else:
-                                    toastText = "A.I.答案解析内容已更新至题库"
                                 _sync_exam_and_state(
                                     get_question_analysis(sourceTable, sourceID),
-                                    toastText,
+                                    "A.I.解析已追加并标记存疑，等待管理员复核",
                                     aiAnswer=aiAnswer,
                                     modelName=AIModelLabel,
                                 )
                                 analysisStored = True
                             else:
-                                st.warning("题库解析写入失败，请检查题目来源信息")
+                                st.warning("A.I.解析追加失败，请检查题目来源信息")
+                        else:
+                            st.info("已有人工解析且 A.I. 结论一致，未改动题库解析。")
+                    else:
+                        needDoubt = (not answerOk or not basisOk or not numberOk
+                                     or not structOk)
+                        if ragHit:
+                            marker = f"【AI解析{'｜存疑' if needDoubt else ''}｜{AIModelLabel}｜{stamp}】"
+                        else:
+                            marker = (f"【AI解析｜未命中{'且存疑' if needDoubt else ''}"
+                                      f"｜{AIModelLabel}｜{stamp}】")
+                        appendBlock = not ragHit and manualExists
+                        setDoubt = True if not ragHit else needDoubt
+                        if save_rag_analysis(
+                            sourceTable, sourceID, marker, analysisText, setDoubt,
+                            append=appendBlock,
+                        ):
+                            if appendBlock:
+                                toastText = "A.I.解析已追加到题库，等待人工复核"
+                            elif setDoubt:
+                                toastText = "已标记存疑入库，等待管理员复核"
+                            else:
+                                toastText = "A.I.答案解析内容已更新至题库"
+                            _sync_exam_and_state(
+                                get_question_analysis(sourceTable, sourceID),
+                                toastText,
+                                aiAnswer=aiAnswer,
+                                modelName=AIModelLabel,
+                            )
+                            analysisStored = True
+                        else:
+                            st.warning("题库解析写入失败，请检查题目来源信息")
                 elif canManageAnalysis and row[4] == "简答题" and answerOk:
                     st.info("简答题不自动入库，如需保存请由管理员人工确认。")
                 if canManageAnalysis and not analysisStored and sourceTable and sourceID:

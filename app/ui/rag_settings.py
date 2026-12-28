@@ -45,20 +45,6 @@ def _get_rag_params(station):
     return {row[0]: row[1] for row in rows}
 
 
-def get_rag_enabled(station):
-    """读取站室的知识库检索开关；未配置时回退到「默认」行。"""
-    params = _get_rag_params(station)
-    defaults = _get_rag_params("默认")
-    merged = {**defaults, **params}
-    raw = merged.get("启用RAG", "1")
-    if raw is None or str(raw).strip() == "":
-        return True
-    try:
-        return bool(int(str(raw).strip()))
-    except (TypeError, ValueError):
-        return str(raw).strip().lower() not in ("false", "no", "off")
-
-
 def get_station_weights(station):
     """读取站室 5 项权重原始值：站室行 → 默认行 → 内置默认。"""
     params = _get_rag_params(station)
@@ -154,7 +140,6 @@ def page_rag_settings():
     st.markdown("配置 A.I. 解析和知识库+Qwen 自由问答时本地知识库各来源的权重。按当前站室独立保存；未保存的项使用默认权重。")
 
     station = st.session_state[K.StationCN]
-    enabled = get_rag_enabled(station)
     weights = get_station_weights(station)
     sources = _fetch_sources()
     if not sources:
@@ -164,12 +149,6 @@ def page_rag_settings():
     source_name = {s["code"]: s["name"] for s in sources}
     self_code = _station_code(station, sources)
     is_center = station == "调控中心"
-
-    enabled_key = f"rag_cfg_enabled_{station}"
-    if enabled_key not in st.session_state:
-        st.session_state[enabled_key] = enabled
-    st.toggle("启用知识库检索", key=enabled_key,
-              help="开启后 A.I. 解析先检索知识库条款作为背景材料；关闭则只用题干和标准答案。")
 
     st.markdown("#### 来源权重")
     st.markdown("权重范围 0~1：越大引用优先级越高；设为 0 表示该类来源不参与检索。"
@@ -238,8 +217,7 @@ def page_rag_settings():
         )
 
     if saveClicked:
-        values = {"启用RAG": "1" if st.session_state[enabled_key] else "0"}
-        values.update(_weight_values(current))
+        values = _weight_values(current)
         _save_rag_params(station, values)
         updateKeyAction("保存知识库检索设置")
         st.success("已保存，下次解析即生效。")

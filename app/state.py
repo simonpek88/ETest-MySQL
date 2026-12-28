@@ -123,7 +123,5 @@ class K:
     project_local_llm_messages = "project_local_llm_messages"
     project_hy4_messages = "project_hy4_messages"
     project_ds_messages = "project_ds_messages"
-    # 练习解析 RAG 开关（会话级，便于即时对比）
-    analysis_rag = "analysis_rag"
     # 参数缓存
     paramCache = "paramCache"

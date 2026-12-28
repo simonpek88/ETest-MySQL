@@ -57,13 +57,12 @@
 - `app/services/rag_client.py`：`retrieve_context(question, chapter, top_k=8, source="", mode="filter")` 走 httpx 调 `/v1/search`，MAX_CONTEXT_CHARS=4000，服务不可用/超时返回 ("",[])，调用方降级为无背景解析。`source` 为站室名（rank 模式）或来源代码（filter 模式），`mode` 为 `filter`/`rank`。
 - `project_rag.py`：企业知识库实时问答经 `local_rag_answer`（Qwen、Hy4-Flash、DeepSeek）或 `local_model_rag_answer`（本机 llama-server）调用生成。两者均使用 8765 检索服务。
 - 企业知识库页面 `app/ui/knowledge_qa.py` 的站室开关、复用范围、引用失效和留痕约定见 `mem:knowledge_qa`。
-- `etest.py` 解析区：RAG 开关 `st.toggle("RAG 背景检索", key=K.analysis_rag)`（会话级，首次读 setup 表默认值 `RAG检索背景材料`，之后用户可即时切换对比）。开 RAG → 按当前站室 `source` + `mode="rank"` 检索再解析（公共题库 `commquestions` 传空走默认 `DKZX>GSTX>GJBZ`）；空结果统一提示"未检索到相关条款，请确认服务已启动并建立索引"。**不在切题时轮询 `/health`**（用户明确要求：检测慢且状态显示不准）；服务状态提示只在 toggle 的 help 文本里静态说明，不做运行时检查。解析下方 expander 展示"本次引用的条款"（文件名/条款号）。
-- `app/state.py`：`K.analysis_rag`、`K.project_local_messages`、`K.project_local_llm_messages`、`K.local_llm_available` 键。切开 widget 时 `value` 与 `key` 不可同时传，初始化只判断 `K.analysis_rag not in st.session_state`（踩过坑，见 mem:conventions）。
-- 开关参数 `RAG检索背景材料` 在 `setup_默认` 与 5 个站室表，2026-12-14 起 6 表全部 `param=1`（默认打开，供演示）；设置页 `app/ui/settings.py` 有 toggle。会话内首次进解析区读该值初始化，之后可切换对比，老会话需重新登录才拿到新默认值。
+- `etest.py` 解析区：知识库背景检索固定开启，不再有页面开关；每次解析都按当前站室权重检索作为背景材料，检索为空时统一提示"未检索到相关条款，请确认服务已启动并建立索引"。**不在切题时轮询 `/health`**（用户明确要求：检测慢且状态显示不准），不做运行时服务检查。解析下方 expander 展示"本次引用的条款"（文件名/条款号）。
+- `app/state.py`：`K.analysis_rag` 已删除；保留 `K.project_local_messages`、`K.project_local_llm_messages`、`K.local_llm_available` 键。
+- 2026-12-28 起删除练习页「知识库背景检索」开关、设置页「启用知识库检索」开关及 `get_rag_enabled()`/`rag_config.启用RAG` 读取；保存设置只写权重。历史遗留的 `setup_*` 表 `RAG检索背景材料` 行与 `rag_config` 表 `启用RAG` 行不再被读取，由用户自行在数据库清理。
 
 ## 盲测存疑质检（核心不变量）
-- **开 RAG = 盲测**：`aiAnalysisJson_AI(blind=True)` 用 `AI_ANALYSIS_BLIND_PROMPT`，`build_ai_analysis_content(include_answer=False, include_existing=False)` —— 不给模型题库标准答案和已有解析，让它依据题干+选项+RAG材料独立判断。AI 自评的 answerCheck 被置空，**以代码 `is_answer_consistent(aiAnswer, standardAnswer, qType)` 为准**。
-- **关 RAG = 非盲测**：提供标准答案，行为同旧版；不一致不入库、不改题目状态。
+- **始终检索 + 盲测**：练习解析固定走 RAG 检索与盲测，`aiAnalysisJson_AI(question, options, qType, qid, chapter, context, ...)` 无 `blind` 参数，始终用 `AI_ANALYSIS_BLIND_PROMPT`/`LOCAL_AI_ANALYSIS_BLIND_PROMPT`，`build_ai_analysis_content(question, options, qType, qid, chapter, context)` 不给模型题库标准答案和已有解析，让它依据题干+选项+RAG材料独立判断。结果不含 answerCheck/_blind，**以代码 `is_answer_consistent(aiAnswer, standardAnswer, qType)` 为准**。非盲测提示词 `AI_ANALYSIS_PROMPT`/`LOCAL_AI_ANALYSIS_PROMPT`、`use_rag` 参数与旧入库函数 `save_question_analysis` 已删除。
 - 选择题答案映射：AI 可能返回选项文本（如"1.0 MPa"）而非字母，`_map_answer_to_option_letter()` 映射成字母；题库答案存数字索引（0=A），`_extract_option_letters()` 已兼容数字→字母。
 - **盲测不一致**：`save_doubt_analysis()` 写固定文案 `【存疑｜AI 依据 RAG 判断答案为 X，与题库答案 Y 不一致，存疑｜模型｜时间】` 并置 `doubtFlag=1`，**不改 auditStatus**；人工解析（含 `【人工解析】`）不覆盖。
 - **存疑题不影响出题**：组卷/练习/自适应 SQL（commFunc.py）只认 `auditStatus='已审核'`，不认 doubtFlag；`doubtFlag` 只出现在审核模块和存疑入库函数。存疑题保持已审核，正常参与抽题，同时进入复核列表。
@@ -71,8 +70,7 @@
 - `doubtFlag` 只加在 `questions`/`commquestions`（有 auditStatus）；morepractise/favques 无审核字段，存疑只写文案不置标记。
 
 ## 已知限制
-- 参数记忆题（设计压力/阀号/距离）关 RAG 时 AI 只能复述答案或无依据判断（如"数值偏低"）——本质限制，prompt 已要求老实说"设备参数题给答案、不要编推理"，无需再调。
-- 通义千问关 RAG 仍会偷懒复述"根据题库标准答案"，DeepSeek 较守规矩——模型执行力差异，非 prompt 问题。
+- 知识库服务未启动或无召回时，A.I. 只能依据题干独立判断（参数记忆类题目如设计压力/阀号/距离容易失准），页面提示"未检索到相关条款"，不登记知识缺口。
 - 图片未进索引：P&ID 工艺流程图（设备编号5101/XV9104等）、站区平面图、接地电阻接线图的信息在文字切片里找不到；若涉及设备编号的题解析变差，再考虑 OCR 或人工转写。
 
 ## A.I. 解析质量治理与知识缺口闭环（2026-12-20/21）

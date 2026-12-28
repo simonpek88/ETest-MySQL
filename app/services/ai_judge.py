@@ -23,38 +23,6 @@ from commFunc import (
     getEncryptKeys,
 )
 
-AI_ANALYSIS_PROMPT = (
-    "你是考试题库解析助手。题库标准答案用于核对结论，不得推翻；但解释必须从题干、选项和背景材料中找依据，不能以标准答案本身作为理由。\n"
-    "【写作顺序】先给出依据（材料原文或题干事实），再落到正确选项。禁止用“与题库标准答案一致”“根据题库标准答案”“标准答案为X所以选X”作为解释。\n"
-    "【题型处理】\n"
-    "判断题：标准答案为“正确”时，提炼题干表述的核心要求；为“错误”时，指出与题库认定不符之处。\n"
-    "选择题：说明正确选项对应题干中的哪类要求，并逐项说明干扰项为何不符。\n"
-    "填空题：说明答案对应题干中的哪个空或关键要求。\n"
-    "【背景材料的使用规则】\n"
-    "- 提供了【背景材料或题库依据】时，优先引用其中内容作答，在相关句末用「依据：文件名 v版本 §条款号」标注。干扰项也要依据材料说明错在哪里，例如某数值在材料中对应的是另一种参数。\n"
-    "- 数值、阀号、仪表位号、条款号必须逐字来自背景材料或题干；不得补齐材料中没有的数值、步骤或条款，不得凭常识推断设备参数。\n"
-    "- 若材料与题库标准答案冲突，以题库标准答案为准，不输出【答案存疑】，并在末尾注明资料条款与题库答案存在差异。\n"
-    "- 未提供背景材料时：参数记忆类题目（数值、编号、距离等）说明该题考查设备参数、给出题库标准答案，不要编造推理过程；理解类题目依据题干与选项的语义关系说明。\n"
-    "【依据不足时的处理】\n"
-    "- 整体结论必须落到题库标准答案，不得以“资料未提供依据”“无法确定”“无法判断”回避给出解析。\n"
-    "- 但对某个具体论点（如某干扰项的排除理由、某参数出处），若背景材料确实未覆盖，允许写“材料未覆盖该点”，不要编造条款、数值或操作步骤来填充。\n"
-    "【禁止】\n"
-    "禁止“数值偏高/偏低”“不符合标准答案”这类没有具体依据的判断。\n"
-    "禁止输出【答案存疑】，除非题干中存在与标准答案直接字面矛盾的信息。\n"
-    "解析至少包含一句实质性说明，不要只复述“以题库标准答案为准”。\n"
-    "尽量使用客观表述，避免使用“完全”“无任何”“严格遵循”“确保”等绝对化或评价性词语。\n"
-    "只输出一个合法 JSON 对象，不要输出 Markdown 代码块或额外解释。\n"
-    "JSON 结构固定如下：\n"
-    "{\n"
-    "  \"answerCheck\": \"一致\",\n"
-    "  \"conclusionAnswer\": \"标准答案对应的答案\",\n"
-    "  \"analysisMarkdown\": \"解析正文\",\n"
-    "  \"hasEvidence\": true\n"
-    "}\n"
-    "answerCheck 只能是：一致 / 不一致 / 存疑；conclusionAnswer 只用于核对标准答案；hasEvidence 表示是否基于题干、选项和标准答案完成了实质解释。"
-)
-
-
 # 盲测: 不提供题库标准答案, 由 A.I. 依据题干/选项/背景材料独立判断
 AI_ANALYSIS_BLIND_PROMPT = (
     "你是一名安全生产培训试题解析老师。你没有被告知标准答案，请仅依据题干、选项和提供的背景材料独立判断，不要猜测题库预设答案。\n"
@@ -79,17 +47,6 @@ AI_ANALYSIS_BLIND_PROMPT = (
 )
 
 # 本地 4B 小模型严格 JSON 能力弱、输出长了会截断；用短提示词强制短答案
-LOCAL_AI_ANALYSIS_PROMPT = (
-    "你是题库解析助手。只输出一个合法 JSON 对象，不要 Markdown，不要解释，不要思考过程。\n"
-    "必须严格按这个结构输出：{\"answerCheck\":\"一致\",\"conclusionAnswer\":\"题库标准答案\",\"analysisMarkdown\":\"简短解析\",\"hasEvidence\":false}\n"
-    "规则：\n"
-    "- answerCheck 只能填“一致”。\n"
-    "- conclusionAnswer 必须填题库标准答案，不要改写。\n"
-    "- analysisMarkdown 不超过 120 个汉字，先写依据再写结论；禁止逐项展开，禁止复述标准答案作为理由。\n"
-    "- 有背景材料时，在依据句末写「依据：文件名 §条款号」；没有材料则 hasEvidence=false。\n"
-    "- 只输出 JSON，不要代码块，不要多余文字。"
-)
-
 LOCAL_AI_ANALYSIS_BLIND_PROMPT = (
     "你是题库解析助手。只输出一个合法 JSON 对象，不要 Markdown，不要解释，不要思考过程。\n"
     "必须严格按这个结构输出：{\"conclusionAnswer\":\"你判断的答案\",\"analysisMarkdown\":\"简短解析\",\"hasEvidence\":false}\n"
@@ -336,11 +293,10 @@ def verify_numbers(analysis_text, references, question="", options=""):
 _VALID_FLAWS = {"数值偏差", "顺序颠倒", "概念混淆", "条件缺失", "张冠李戴"}
 
 
-def render_option_analysis_markdown(result, qType, options, use_rag=False):
+def render_option_analysis_markdown(result, qType, options):
     """把逐项解析结构渲染成 Markdown；无新字段时返回空串（前端回退旧 analysisMarkdown）。
 
     只在有 optionAnalysis 或 errorSpan 时渲染，避免影响本地 4B（不提供新字段）。
-    use_rag=False 时（未开知识库背景检索）不声称已登记知识缺口——缺口只在开 RAG 时登记。
     """
     option_analysis = result.get("optionAnalysis")
     basis = result.get("basis") if isinstance(result.get("basis"), list) else []
@@ -389,10 +345,7 @@ def render_option_analysis_markdown(result, qType, options, use_rag=False):
 
     if missing_basis:
         lines.append("")
-        if use_rag:
-            lines.append(":orange[知识库材料未覆盖该考点，已登记知识缺口（管理员可在「知识点补充」中补充材料）]")
-        else:
-            lines.append(":orange[知识库材料未覆盖该考点；如需补充材料，请开启知识库背景检索后重新解析。]")
+        lines.append(":orange[知识库材料未覆盖该考点，已登记知识缺口（管理员可在「知识点补充」中补充材料）]")
     return "\n".join(lines)
 
 
@@ -675,8 +628,7 @@ def is_answer_consistent(conclusionAnswer, standardAnswer, qType):
     return False
 
 
-def build_ai_analysis_content(question, options, qType, standardAnswer, qid="", chapter="", existingAnalysis="",
-                              context="", include_answer=True, include_existing=True):
+def build_ai_analysis_content(question, options, qType, qid="", chapter="", context=""):
     lines = [
         f"【题号】{_toText(qid, '未知')}",
         f"【题型】{_toText(qType, '未知')}",
@@ -684,29 +636,21 @@ def build_ai_analysis_content(question, options, qType, standardAnswer, qid="", 
         f"【题目】{_toText(question)}",
         f"【选项】{_toText(options, '无')}",
     ]
-    # 盲测时不泄露题库答案与已有解析, 避免 A.I. 据此回推
-    if include_answer:
-        lines.append(f"【题库标准答案】{_toText(standardAnswer, '未提供')}")
-    if include_existing:
-        lines.append(f"【已有解析】{normalize_markdown_text(_toText(existingAnalysis, '无'))}")
-    # 关闭 RAG 时不输出该字段, 避免"未提供"字样干扰模型; 开启时才附带检索到的条款
+    # 始终盲测: 不泄露题库答案与已有解析, 避免 A.I. 据此回推
     if _toText(context).strip():
         lines.append(f"【背景材料或题库依据】{_toText(context)}")
     return "\n".join(lines)
 
 
-def aiAnalysisJson_AI(question, options, qType, standardAnswer, qid="", chapter="", existingAnalysis="",
-                      context="", AIModelName="通义千问", useModel="", thinking=False, blind=False,
+def aiAnalysisJson_AI(question, options, qType, qid="", chapter="",
+                      context="", AIModelName="通义千问", useModel="", thinking=False,
                       references=None):
-    content = build_ai_analysis_content(
-        question, options, qType, standardAnswer, qid, chapter, existingAnalysis, context,
-        include_answer=not blind, include_existing=not blind,
-    )
+    content = build_ai_analysis_content(question, options, qType, qid, chapter, context)
     isLocal = AIModelName == "本地大模型"
     systemPrompt = (
-        (LOCAL_AI_ANALYSIS_BLIND_PROMPT if blind else LOCAL_AI_ANALYSIS_PROMPT)
+        LOCAL_AI_ANALYSIS_BLIND_PROMPT
         if isLocal else
-        (AI_ANALYSIS_BLIND_PROMPT if blind else AI_ANALYSIS_PROMPT) + "\n\n" + OPTION_ANALYSIS_SCHEMA_NOTE
+        AI_ANALYSIS_BLIND_PROMPT + "\n\n" + OPTION_ANALYSIS_SCHEMA_NOTE
     )
     raw = _callAIModelJson(
         AIModelName,
@@ -722,17 +666,13 @@ def aiAnalysisJson_AI(question, options, qType, standardAnswer, qid="", chapter=
     conclusion = _toText(raw.get("conclusionAnswer"))
     # 盲测时 A.I. 可能返回选项内容(如"1.0 MPa")而非字母, 按选项列表映射成字母
     qtype_text = _toText(qType)
-    if blind and any(k in qtype_text for k in ("选择", "单选", "多选")):
+    if any(k in qtype_text for k in ("选择", "单选", "多选")):
         conclusion = _map_answer_to_option_letter(conclusion, options)
     result = {
-        "answerCheck": _normalizeEnum(
-            raw.get("answerCheck"), ("一致", "不一致", "存疑"), "存疑", "答案一致性"
-        ),
         "conclusionAnswer": conclusion,
         "analysisMarkdown": normalize_markdown_text(_toText(raw.get("analysisMarkdown"))),
         "hasEvidence": bool(raw.get("hasEvidence", False)),
         "_model": _toText(raw.get("_model"), AIModelName),
-        "_blind": bool(blind),
     }
     # 逐项解析结构（可选字段，在线模型提供；本地 4B 不提供时保持旧行为）
     for field in ("optionAnalysis", "basis", "missing_basis", "errorSpan", "correctForm"):
@@ -756,9 +696,6 @@ def aiAnalysisJson_AI(question, options, qType, standardAnswer, qid="", chapter=
         result["_numberCheck"] = number_check
         if not number_check.get("ok"):
             result["hasEvidence"] = False
-    # 盲测下 A.I. 看不到题库答案, 它自评的 answerCheck 无意义, 由调用方代码对比
-    if blind:
-        result["answerCheck"] = ""
     return result
 
 
@@ -800,19 +737,6 @@ def get_question_analysis(sourceTable, sourceID):
     sql = f"SELECT qAnalysis FROM {source} WHERE ID = %s"
     rows = execute_sql(cur2, sql, (sourceID,))
     return normalize_markdown_text(_toText(rows[0][0])) if rows else ""
-
-
-def save_question_analysis(sourceTable, sourceID, analysisText, modelName=""):
-    conn2, cur2 = session()
-    source = normalize_question_source_table(sourceTable)
-    if not source or not sourceID:
-        return False
-    if "【人工解析】" in get_question_analysis(source, sourceID):
-        return False
-    marker = f"【AI解析｜{_toText(modelName, 'AI')}｜{time.strftime('%Y-%m-%d %H:%M')}】"
-    content = marker + "\n" + normalize_markdown_text(_toText(analysisText))
-    sql = f"UPDATE {source} SET qAnalysis = %s WHERE ID = %s"
-    return execute_sql_and_commit(conn2, cur2, sql, (content, sourceID))
 
 
 def save_doubt_analysis(sourceTable, sourceID, aiAnswer, standardAnswer, modelName=""):
